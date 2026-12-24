@@ -36,7 +36,7 @@ public enum ColorLabel: String, Codable, CaseIterable, Sendable {
 }
 
 /// A photo's (or virtual copy's) library metadata: star rating, pick flag, colour label, keywords,
-/// Quick Collection membership and stack. Kept in the sidecar's own `metadata` object, never in the
+/// Quick Collection membership, stack and a location set over the photo's own. Kept in the sidecar's own `metadata` object, never in the
 /// edit settings, so presets, Copy/Paste Settings, Sync and snapshots never carry it.
 public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
     public var rating: Int { didSet { rating = Self.clamp(rating) } }
@@ -48,11 +48,14 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
     public var quick: Bool
     /// The stack this photo belongs to (⌘G).
     public var stack: PhotoStack?
+    /// The location set (or taken away) in Photon; nil: the one in the photo's files, which isn't
+    /// copied here (`PhotoLocation.shown`).
+    public var location: LocationOverride?
 
     public init(rating: Int = 0, flag: PhotoFlag = .none, label: ColorLabel = .none,
-                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil) {
+                keywords: [String] = [], quick: Bool = false, stack: PhotoStack? = nil, location: LocationOverride? = nil) {
         self.rating = Self.clamp(rating); self.flag = flag; self.label = label
-        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack
+        self.keywords = Self.cleanKeywords(keywords); self.quick = quick; self.stack = stack; self.location = location
     }
 
     public static func clamp(_ r: Int) -> Int { min(max(r, 0), 5) }
@@ -83,13 +86,14 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         if old.keywords != new.keywords { m.keywords = new.keywords }
         if old.quick != new.quick { m.quick = new.quick }
         if old.stack != new.stack { m.stack = new.stack }
+        if old.location != new.location { m.location = new.location }
         return m
     }
 
-    /// No rating, flag, label, keywords, Quick Collection or stack.
-    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil }
+    /// No rating, flag, label, keywords, Quick Collection, stack or location.
+    public var isEmpty: Bool { rating == 0 && flag == .none && label == .none && keywords.isEmpty && !quick && stack == nil && location == nil }
 
-    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack }
+    private enum CodingKeys: String, CodingKey { case rating, flag, label, keywords, quick, stack, location }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -99,6 +103,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         keywords = Self.cleanKeywords((try? c.decodeIfPresent([String].self, forKey: .keywords)) ?? [])
         quick = (try? c.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
         stack = (try? c.decodeIfPresent(PhotoStack.self, forKey: .stack)) ?? nil
+        location = (try? c.decodeIfPresent(LocationOverride.self, forKey: .location)) ?? nil
     }
 
     /// The newer fields are only written when set, so older sidecars stay as they were.
@@ -110,6 +115,7 @@ public struct LibraryMetadata: Codable, Equatable, Hashable, Sendable {
         if !keywords.isEmpty { try c.encode(keywords, forKey: .keywords) }
         if quick { try c.encode(quick, forKey: .quick) }
         try c.encodeIfPresent(stack, forKey: .stack)
+        try c.encodeIfPresent(location, forKey: .location)
     }
 }
 

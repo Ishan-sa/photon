@@ -1139,10 +1139,15 @@ final class LibraryModel {
     }
 
     /// Sets photos' marks (rating, flag, label, keywords, Quick Collection, stack) as one step ⌘Z
-    /// takes back, as in Lightroom; returns a failure message.
+    /// takes back, as in Lightroom; returns a failure message. `locationsBefore`: what undo gives
+    /// back to photos whose `.xmp` had the location this changes.
     @discardableResult
-    func changeMarks(_ list: [(PhotoItem, LibraryMetadata)], name: String) -> String? {
-        let changes = list.map { (item: $0.0, before: metadata($0.0.id), after: $0.1) }.filter { $0.before != $0.after }
+    func changeMarks(_ list: [(PhotoItem, LibraryMetadata)], name: String, locationsBefore: [URL: LocationOverride] = [:]) -> String? {
+        let changes = list.map { (item: $0.0, before: metadata($0.0.id), after: $0.1) }.filter { $0.before != $0.after }.map { c in
+            var c = c
+            if let l = locationsBefore[c.item.id] { c.before.location = l }
+            return c
+        }
         let failure = catalog.set(list)
         let made = changes.filter { metadata($0.item.id) == $0.after }
         guard !made.isEmpty else { return failure }
@@ -1173,6 +1178,7 @@ final class LibraryModel {
     private var moduleSteps: (any ModuleUndoing)? {
         switch module {
         case .library, .develop: nil
+        case .map: MapSession.shared                 // (its saved locations; a photo's place is the library's step)
         case .book: BookSession.shared
         case .slideshow: SlideshowSession.shared
         case .print: PrintSession.shared

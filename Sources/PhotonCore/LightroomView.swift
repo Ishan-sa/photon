@@ -24,6 +24,9 @@ public struct PhotoInfo: Equatable, Sendable {
     public var flashFired: Bool?
     /// Whether the photo has GPS coordinates. For smart collections' GPS Data.
     public var hasGPS = false
+    /// Where its files say it was taken (its `.xmp` sidecar's first); one set in Photon is in its
+    /// library metadata.
+    public var location: GPSLocation? { didSet { hasGPS = location != nil } }
 
     public init(fileName: String, captureDate: Date? = nil, pixelSize: CGSize? = nil, exposureTime: Double? = nil,
                 fNumber: Double? = nil, iso: Int? = nil, focalLength: Double? = nil, lens: String? = nil, camera: String? = nil) {
@@ -51,7 +54,7 @@ public struct PhotoInfo: Equatable, Sendable {
         let model = (tiff[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         info.camera = model.isEmpty ? (make.isEmpty ? nil : make) : (model.lowercased().hasPrefix(make.lowercased()) || make.isEmpty ? model : "\(make) \(model)")
         info.flashFired = (exif[kCGImagePropertyExifFlash] as? Int).map { $0 & 1 == 1 }
-        if let gps = p[kCGImagePropertyGPSDictionary] as? [CFString: Any], gps[kCGImagePropertyGPSLatitude] != nil { info.hasGPS = true }
+        info.location = PhotoLocation.inSidecar(url) ?? PhotoLocation.embedded(src, p)
         if let s = (exif[kCGImagePropertyExifDateTimeOriginal] ?? tiff[kCGImagePropertyTIFFDateTime]) as? String {
             info.captureDate = exifDate(s)
         }

@@ -121,6 +121,7 @@ enum LRContextMenu {
                 .action("Expand All Stacks") { p(); m.foldAllStacks(false) },
                 .action("Auto-Stack by Capture Time…", enabled: m.items.count > 1) { p(); m.openAutoStack() },
             ]),
+            gps(m, item, prepare: p, count: count),
             .action("Create Virtual Copy  (⌘')") { p(); m.whenSourceReady { m.createVirtualCopy() } },
             .divider,
             .menu("Develop Settings", developSettings(m, prepare: p, count: count)),
@@ -141,6 +142,17 @@ enum LRContextMenu {
             .action((count > 1 ? "Remove Photos…" : "Remove Photo…") + (inCollection ? "" : "  (Delete)")) { p(); m.confirmRemovePhotos() },
         ]
         return items
+    }
+
+    /// GPS ▸: the Map module's, on any photo.
+    private static func gps(_ m: LibraryModel, _ item: PhotoItem, prepare p: @escaping @MainActor () -> Void, count: Int) -> LRMenuItem {
+        let s = MapSession.shared, has = m.location(item) != nil
+        return .menu("GPS", [
+            .action("Show on Map", enabled: has) { p(); m.showOnMap(item) },
+            .action("Copy GPS Coordinates", enabled: has) { p(); s.copy(m) },
+            .action("Paste GPS Coordinates", enabled: s.copied != nil) { p(); s.paste(m) },
+            .action("Delete GPS Coordinates", enabled: has || count > 1) { p(); s.remove(m) },
+        ])
     }
 
     /// Set Flag ▸, Set Rating ▸, Set Color Label ▸ (also the Photo menu's).

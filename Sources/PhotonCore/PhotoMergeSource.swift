@@ -62,7 +62,7 @@ public struct MergeSource: @unchecked Sendable {
             asShot = (i.asShotKelvin, i.asShotTint)
             size = turned(CGSize(width: p.width, height: p.height))
             var e = (try? LinearDNG.read(url, maxDimension: 64))?.exif ?? LinearDNG.Exif()
-            e.owner = DNGOwner(properties: properties)
+            e.owner = DNGOwner(photo: url, properties: properties)
             exif = e
             exposureEV = nil
             white = nil
@@ -70,6 +70,7 @@ public struct MergeSource: @unchecked Sendable {
             return
         }
         var e = LinearDNG.Exif(properties: properties)
+        e.owner = DNGOwner(photo: url, properties: properties)
         if isRAW, let f = CIRAWFilter(imageURL: url) {
             asShot = (Double(f.neutralTemperature), Double(f.neutralTint))
             size = turned(f.outputImage?.extent.size ?? .zero)
