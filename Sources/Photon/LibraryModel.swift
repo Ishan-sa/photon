@@ -697,7 +697,7 @@ final class LibraryModel {
                 self.loadingSource = false
                 self.loadingPreview = nil
                 if decoded.source == nil { self.alert = "Can't read \(item.master.lastPathComponent)." }
-                else if self.edit.transform.upright.isPending { self.workOutUpright(item.id) }
+                else if self.edit.isPending { self.workOutUpright(item.id) }
                 self.prefetchNeighbours()
             }
         }
@@ -915,7 +915,7 @@ final class LibraryModel {
         // back to no edits: the RAW's own picture, where its camera preview stood in for it
         if !edited, developed[id] != nil, let item = items.first(where: { $0.id == id }), item.isRAW, item.companion == nil { loadThumbnails([item], fresh: false, own: true) }
         developedThumbnails.settingsChanged(id, edited: edited)
-        if s.transform.upright.isPending { workOutUpright(id) }
+        if s.isPending { workOutUpright(id) }
     }
 
     nonisolated static func sidecarDate(_ id: URL) -> Date? {

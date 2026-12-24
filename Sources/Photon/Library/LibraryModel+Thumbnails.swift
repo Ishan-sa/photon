@@ -141,7 +141,7 @@ import PhotonCore
     private func startFromPreview(_ item: PhotoItem) -> Bool {
         guard let model, let src = model.source, src.url == item.master, !model.loadingSource else { return false }
         let e = model.settings(for: item.id)
-        guard !e.transform.upright.isPending else { return true }              // comes back when it's worked out
+        guard !e.isPending else { return true }              // comes back when it's worked out
         let job = Job(isRAW: false, change: changes[item.id] ?? 0)
         running[item.id] = job
         // (described here, as the source is the main thread's; drawn off it)

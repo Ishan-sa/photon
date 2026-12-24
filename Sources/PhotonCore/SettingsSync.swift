@@ -61,9 +61,9 @@ public struct SettingsChange: Sendable {
         var out = target.filter { was[$0.id] == nil || now.contains($0.id) }
         for (i, l) in after.layers.enumerated() where was[l.id] != l {
             if let j = out.firstIndex(where: { $0.id == l.id }) {
-                out[j] = Self.own(l, fills: Self.fills(out[j]))
+                out[j] = Self.own(l, fills: Self.fills(out[j])).movedSpots(onto: [out[j]])
             } else if was[l.id] == nil {
-                let new = Self.own(l, fills: [])
+                let new = Self.own(l, fills: []).movedSpots(onto: target)
                 if case .retouch(let r) = new.adjustment, r.strokes.isEmpty, case .retouch(let mine) = l.adjustment, !mine.fills.isEmpty { continue }
                 // above the layer it's above here
                 let under = after.layers[..<i].last { u in out.contains { $0.id == u.id } }

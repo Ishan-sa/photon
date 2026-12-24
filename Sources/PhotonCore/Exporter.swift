@@ -141,7 +141,7 @@ public final class Exporter: @unchecked Sendable {
         var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
-            let edited = Pipeline.render(src, Upright.resolved(job.settings, src), maxDimension: nil)
+            let edited = Pipeline.render(src, job.settings.resolved(src), maxDimension: nil)
             let target = options.targetSize(for: edited.extent.size)
             guard max(target.width, target.height) <= Self.longestEdge else {
                 result.error = "\(Int(target.width)) × \(Int(target.height)) is too large: \(Int(Self.longestEdge)) px is the longest edge."

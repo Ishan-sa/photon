@@ -197,7 +197,7 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-fileprivate extension Layer {
+extension Layer {
     var isRetouch: Bool {
         if case .retouch = adjustment { return true }
         return false
