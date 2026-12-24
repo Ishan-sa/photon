@@ -117,6 +117,7 @@ import SwiftUI
     /// Until the canvas shows the document as it is.
     private func settle(_ d: DocumentModel) async {
         await ChannelPreview.shared.lastTask?.value
+        for _ in 0..<300 where GreysWork.shared.isPending { await pause(20) }
         await pause(300)
         for _ in 0..<80 where CanvasContextMenuProbe.canvas(d)?.isRendering == true || ChannelsPicture.isDrawing || MaskPreview.shared.isDrawing { await pause(50) }
         await pause(150)
@@ -604,6 +605,27 @@ import SwiftUI
         check("Blur softens its edge, live too", m(447, 400) < 250 && m(452, 400) > 5 && m(447, 500) == 255 && (shown.dropFirst().first ?? 255) < 253, "\(m(447, 400)) \(m(452, 400)) \(shown)")
         session.tool = .smudge
         await stroke(d, [CGPoint(x: 380, y: 300), CGPoint(x: 450, y: 300), CGPoint(x: 510, y: 300)])
+        // two strokes, the second and ⌘Z while the first may still be going in
+        do {
+            let held = d.document
+            guard let v = CanvasContextMenuProbe.canvas(d), let w = v.window else { return }
+            func quick(_ y: Double) {
+                for (t, x) in [(NSEvent.EventType.leftMouseDown, 200.0), (.leftMouseDragged, 230), (.leftMouseUp, 260)] {
+                    if let e = NSEvent.mouseEvent(with: t, location: v.convert(v.mapping.toView(CGPoint(x: x, y: y)), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
+                }
+            }
+            session.tool = .burn
+            quick(440)
+            let waiting = GreysWork.shared.isPending
+            quick(540)
+            d.undo()
+            await settle(d)
+            check("quick strokes go in in order", waiting && m(230, 440) < 200 && m(230, 540) == 255, "\(waiting) \(m(230, 440)) \(m(230, 540))")
+            d.undo(); await settle(d)
+            check("and come out one by one", d.document == held)
+            session.tool = .smudge
+        }
         check("Smudge drags it", m(470, 300) > 60 && d.undoLabel == "Smudge Tool", "\(m(470, 300))")
         session.tool = .cloneStamp; d.retouchState = RetouchToolState()
         await stroke(d, [CGPoint(x: 200, y: 520)], .option)

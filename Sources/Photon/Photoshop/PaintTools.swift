@@ -277,6 +277,7 @@ final class PaintToolHandler: CanvasToolHandler {
     }
 
     private func beginAlpha(_ e: CanvasEvent, _ ids: [UUID], doc: DocumentModel, session: DocumentSession) {
+        GreysWork.shared.land()
         let tool = session.tool, c = doc.document.canvas
         standIn = DocLayer(.paint(PaintContent(width: c.width, height: c.height, transform: .centred(in: c))))
         alphas = ids
@@ -300,8 +301,7 @@ final class PaintToolHandler: CanvasToolHandler {
     /// The finished paint into the alpha channels, one History step.
     private func paintAlphas(_ item: PaintItem, label: String, doc: DocumentModel) {
         let pkg = doc.package
-        doc.editAlphas(label) { try DocumentChannels.paint([item], on: $0, in: &$1, package: pkg) }
-        ChannelPreview.shared.clear()
+        GreysWork.shared.start(label, doc) { try DocumentChannels.paint([item], on: $0, in: &$1, package: pkg) }
     }
 
     /// Pen pressure is read when it controls anything (a mouse reads as full pressure anyway).

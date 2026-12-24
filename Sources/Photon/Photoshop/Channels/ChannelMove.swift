@@ -43,6 +43,7 @@ import PhotonCore
     // MARK: The piece
 
     private func prepare(_ doc: DocumentModel, duplicate: Bool) -> Float? {
+        GreysWork.shared.land()
         let mask = doc.movingMask, ids = mask.map { [$0] } ?? doc.channels.alphas
         if let mask, let l = doc.document.layer(mask), !l.locks.canMove {
             DocumentSession.shared.alert = "Could not move the mask because the layer “\(l.name)” is locked."

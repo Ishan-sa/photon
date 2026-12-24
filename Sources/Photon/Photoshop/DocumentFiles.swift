@@ -158,6 +158,7 @@ extension DocumentSession {
 
     /// ⌘S. Untitled documents ask where to go (Save As). Only ever writes the `.photon` package.
     @discardableResult func save(_ doc: DocumentModel) -> Bool {
+        GreysWork.shared.land()
         guard let url = doc.fileURL, !doc.package.isUntitled else { return saveAs(doc) }
         files.checkOutsideChanges()          // photon-cli may have just saved it: ask before saving over that
         do {
@@ -189,6 +190,7 @@ extension DocumentSession {
 
     /// Save As without a panel (the harness and agents). `url` gets the `.photon` extension.
     @discardableResult func saveAs(_ doc: DocumentModel, to url: URL) -> Bool {
+        GreysWork.shared.land()                 // its mask goes into the package that's copied
         var url = url.standardizedFileURL
         if url.pathExtension.lowercased() != DocumentPackage.pathExtension { url = url.appendingPathExtension(DocumentPackage.pathExtension) }
         if let other = documents.first(where: { $0 !== doc && SafeFiles.same($0.package.directory, url) }) {

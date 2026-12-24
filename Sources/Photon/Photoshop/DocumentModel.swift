@@ -135,6 +135,7 @@ final class DocumentModel: Identifiable {
 
     /// One undoable step.
     func change(label: String, _ body: (inout PhotonDocument) -> Void) {
+        GreysWork.shared.land()                         // a stroke still going in comes first
         // Photoshop applies an open Free Transform before any other edit, so each stays its own step
         if transformState.isActive { commitTransform() }
         // and what a burst was gathering is a step of its own, not part of this one
@@ -153,6 +154,7 @@ final class DocumentModel: Identifiable {
 
     /// Changes during a drag or slider; `endGesture` records them as one step.
     func beginGesture(label: String? = nil) {
+        GreysWork.shared.land()
         if gestureStart == nil { gestureStart = document; gestureLabel = label; gestureSelection = selection; gestureActive = activeLayerID }
     }
 
@@ -264,6 +266,7 @@ final class DocumentModel: Identifiable {
     /// become their step now, so Undo takes back what was just done. False when History can't
     /// move: Free Transform's box was up (Undo takes the transform back instead) or a drag is under way.
     private func settle(undoing: Bool = false) -> Bool {
+        GreysWork.shared.land()
         NudgeBurst.finish(self)
         CoalescedEdits.finish(self)
         if transformState.isActive {

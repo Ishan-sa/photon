@@ -219,6 +219,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         if tool == .blur, e.modifiers.contains(.option) { tool = .sharpen } else if tool == .sharpen, e.modifiers.contains(.option) { tool = .blur }
         if tool != .mixerBrush, doc.maskIsLocked(for: session.tool) { return }
         alphas = tool != .mixerBrush ? doc.greyTargets : []
+        if !alphas.isEmpty { GreysWork.shared.land() }
         if alphas.isEmpty {
             guard let w = resolve(doc: doc, session: session) else { return }
             target = w
@@ -264,8 +265,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         extend(curve.finish())
         if !alphas.isEmpty {
             let j = job(session: session), pkg = doc.package, sel = clip(doc: doc)
-            doc.editAlphas(label) { try DocumentChannels.brush(j, on: $0, selection: sel, in: &$1, package: pkg) }
-            ChannelPreview.shared.clear()
+            GreysWork.shared.start(label, doc) { try DocumentChannels.brush(j, on: $0, selection: sel, in: &$1, package: pkg) }
             channelPreview = nil; alphas = []
             doc.maskToolState.lastPoint = points.last
             return

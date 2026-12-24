@@ -13,6 +13,7 @@ import PhotonCore
 
     init(_ s: RetouchStroke, spot: Bool, label: String, doc: DocumentModel) {
         self.doc = doc; self.label = label; self.spot = spot; stroke = s
+        GreysWork.shared.land()
         guard let id = doc.greyTargets.first else { return }
         let mask = doc.greyMask != nil
         // a big channel takes a moment to read, and the last stroke may still be going in: this one

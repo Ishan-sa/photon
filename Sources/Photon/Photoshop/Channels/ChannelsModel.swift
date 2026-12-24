@@ -153,7 +153,7 @@ extension DocumentModel {
 
     // MARK: Selections and channels
 
-    private func channelFailed(_ e: Error) { DocumentSession.shared.alert = e.localizedDescription }
+    func channelFailed(_ e: Error) { DocumentSession.shared.alert = e.localizedDescription }
 
     /// Load channel as selection.
     func loadChannel(_ r: ChannelRow, op: SelectionOp = .replace) {
@@ -283,6 +283,7 @@ extension DocumentModel {
     /// A filter or an adjustment on the selected alpha channels: worked out off the main thread at
     /// full size, then one step, after any that is still going. `quiet`: a stroke, without the note.
     func runOnAlphas(_ label: String, quiet: Bool = false, _ body: @escaping @Sendable (UUID, inout PhotonDocument, DocumentRenderer) throws -> Void) {
+        GreysWork.shared.land()
         let mask = greyMask, ids = greyTargets, r = renderer, last = ChannelPreview.shared.lastTask
         guard !ids.isEmpty else { NSSound.beep(); return }
         if !quiet { ContentAwareUI.shared.busy = "\(label)…" }
@@ -300,10 +301,7 @@ extension DocumentModel {
             switch out {
             case .failure(let e): channelFailed(e)
             case .success(let made):
-                change(label: label) { d in
-                    if let mask { d.update(mask) { $0.mask = made.layer(mask)?.mask }; return }
-                    for s in made.savedSelections where ids.contains(s.id) { if let i = d.savedSelections.firstIndex(where: { $0.id == s.id }) { d.savedSelections[i].mask = s.mask } }
-                }
+                take(made, mask: mask, ids: ids, label: label)
             }
             ChannelPreview.shared.clear()
         }

@@ -112,6 +112,7 @@ final class DocumentFileState {
     /// Writes each dirty document's state to Recovery (once per change), and clears it for clean ones.
     func autosave() {
         guard let session, Self.keepsRecovery else { return }
+        GreysWork.shared.land()
         for doc in session.documents {
             if doc.isDirty {
                 guard recovered[doc.id] != doc.revision else { continue }
