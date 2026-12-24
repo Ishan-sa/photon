@@ -418,6 +418,8 @@ public struct ImageContent: Codable, Equatable, Sendable {
     public var transform: LayerTransform
     /// Eraser strokes, normalised to the layer's own content (non-destructive erasing).
     public var erase: [BrushStroke] = []
+    /// What the Background and Magic Eraser took out (DocumentErasers.swift), in the same space; nil = nothing.
+    public var eraseAreas: [EraseArea]?
     /// A linked smart object (File ▸ Place Linked…): the file on disk it shows instead of an
     /// embedded asset (absolute path). nil = embedded. See LinkedAssets.swift.
     public var linkedPath: String?

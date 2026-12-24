@@ -884,6 +884,10 @@ final class DocumentRenderPass {
             if !i.erase.isEmpty {
                 enc = DocKernels.erase(enc, MaskRenderer.vector(i.erase.map { MaskItem(.add, .stroke($0)) }, extent: dev.extent))
             }
+            for a in i.eraseAreas ?? [] {                                       // Background and Magic Eraser
+                let m = MaskRenderer.render(a.area, base: CIImage(color: .black).cropped(to: dev.extent), subject: nil, rasters: r.maskLoader)
+                enc = DocKernels.erase(enc, a.opacity.map { DocKernels.scale(m, by: nil, $0) } ?? m)
+            }
             let size = i.contentSize
             return Raster(image: enc, rect: CGRect(origin: .zero, size: size), size: size, transform: i.transform, own: dev)
 

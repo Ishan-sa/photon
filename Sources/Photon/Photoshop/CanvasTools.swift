@@ -113,6 +113,8 @@ extension CanvasToolHandler {
         // Brush/Pencil/Eraser/Gradient decide per target: paint layer pixels, or a mask (painting agent)
         case .brush, .pencil, .eraser, .gradient: return PaintToolHandler.shared
         case .paintBucket: return PaintBucketToolHandler.shared
+        case .backgroundEraser: return BackgroundEraserToolHandler.shared     // Paint/EraserTools.swift
+        case .magicEraser: return MagicEraserToolHandler.shared
         case .dodge, .burn, .sponge: return DodgeBurnToolHandler.shared        // shortcuts agent
         case .blur, .sharpen, .smudge, .mixerBrush: return PixelBrushToolHandler.shared   // Paint/PixelBrushTools.swift
         case .type, .verticalType: return TypeToolHandler.shared

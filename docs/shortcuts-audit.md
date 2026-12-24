@@ -30,7 +30,7 @@ Rows: 205 — works 97, fixed 13, new feature 95, not applicable 0
 | B | Brush / Pencil / Mixer Brush | new feature | The Mixer Brush is new (Wet, Load, Mix, Flow, load / clean after each stroke). Color Replacement doesn't exist. |
 | S | Clone Stamp Tool | works | Pattern Stamp doesn't exist. |
 | Y | History Brush | new feature | Paints the History panel's source state or snapshot back, non-destructively: strokes on a pixel layer draw its earlier pixels; on other layers a History Brush layer paints the old composite. Art History Brush doesn't exist. |
-| E | Eraser Tool | works | Background and Magic Eraser don't exist. |
+| E | Eraser / Background Eraser / Magic Eraser | works | ⇧E cycles. The Background and Magic Eraser make pixels transparent without losing them, and turn a Background into “Layer 0”. |
 | G | Gradient / Paint Bucket | works |  |
 | O | Dodge / Burn / Sponge | new feature | Built non-destructively: Dodge and Burn paint white/black onto a 50% grey Overlay layer; Sponge paints the mask of a Hue/Saturation layer. ⇧O cycles. |
 | P | Pen / Freeform Pen | works | Curvature Pen doesn't exist. |

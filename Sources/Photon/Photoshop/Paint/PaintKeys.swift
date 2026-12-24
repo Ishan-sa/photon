@@ -7,7 +7,7 @@ import PhotonCore
 
 @MainActor enum PaintKeys {
     /// Tools whose own opacity the number keys set.
-    static let paintingTools: Set<PSTool> = [.brush, .pencil, .eraser, .gradient, .paintBucket, .cloneStamp, .healing,
+    static let paintingTools: Set<PSTool> = [.brush, .pencil, .eraser, .magicEraser, .gradient, .paintBucket, .cloneStamp, .healing,
                                              .dodge, .burn, .sponge]     // O tools: Exposure / Flow (shortcuts agent)
     /// How long a first digit waits for a second one.
     static let window: TimeInterval = 0.8
@@ -48,7 +48,8 @@ import PhotonCore
             switch (tool, shift) {
             case (.gradient, false): s.gradientOpacity = max(1, value)
             case (.paintBucket, false): s.bucketOpacity = max(1, value)
-            case (.gradient, true), (.paintBucket, true): break
+            case (.magicEraser, false): EraserSettings.shared.magicOpacity = max(1, value)
+            case (.gradient, true), (.paintBucket, true), (.magicEraser, true): break
             case (_, false): session.brushOpacity = max(1, value)
             case (_, true): session.brushFlow = max(1, value)
             }

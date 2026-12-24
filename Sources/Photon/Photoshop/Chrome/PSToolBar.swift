@@ -37,6 +37,8 @@ extension PSTool {
         case .mixerBrush: "Paints by mixing its colour with the canvas, like wet paint. ⌥-click loads paint from the image."
         case .cloneStamp: "⌥-click a source, then paint to copy it exactly."
         case .eraser: "Erase a pixel layer's paint. On a smart object it erases non-destructively."
+        case .backgroundEraser: "Drag along an edge: the colour under the crosshair goes, the rest stays."
+        case .magicEraser: "Click a colour: the pixels like it become transparent."
         case .gradient: "Drag to draw a foreground-to-background gradient, or to fade the targeted mask."
         case .paintBucket: "Click to fill similar colours with the foreground colour."
         case .blur: "Paint to soften edges and detail. ⌥: Sharpen."

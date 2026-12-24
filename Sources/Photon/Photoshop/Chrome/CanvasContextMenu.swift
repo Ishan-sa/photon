@@ -15,7 +15,7 @@ import SwiftUI
         case .move: .move
         case .rectMarquee, .ellipseMarquee, .lasso, .polygonLasso, .objectSelection, .magicWand,
              .singleRowMarquee, .singleColumnMarquee, .magneticLasso: .selection
-        case .quickSelection, .brush, .pencil, .eraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
+        case .quickSelection, .brush, .pencil, .eraser, .backgroundEraser, .cloneStamp, .historyBrush, .spotHealing, .healing, .remove,
              .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush: .painting
         case .type, .verticalType: .type
         case .pen, .freeformPen, .addAnchor, .deleteAnchor, .convertPoint: .pen

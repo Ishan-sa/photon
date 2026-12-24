@@ -159,6 +159,8 @@ extension PSTool {
         case .brush: "brush"
         case .pencil: "pencil"
         case .eraser: "eraser"
+        case .backgroundEraser: "background eraser"
+        case .magicEraser: "magic eraser"
         case .gradient: "gradient"
         case .paintBucket: "paint bucket"
         default: label.lowercased()
@@ -178,6 +180,7 @@ extension PSTool {
         for t in [PSTool.brush, .pencil, .eraser] {
             PSOptionsBar.register(t) { s, d in AnyView(BrushOptionsBar(session: s, doc: d, settings: .shared)) }
         }
+        EraserOptions.install()                                    // Background and Magic Eraser
         PSOptionsBar.register(.gradient) { s, d in AnyView(GradientOptionsBar(session: s, doc: d, settings: .shared)) }
         PSOptionsBar.register(.paintBucket) { s, d in AnyView(BucketOptionsBar(session: s, doc: d, settings: .shared)) }
     }

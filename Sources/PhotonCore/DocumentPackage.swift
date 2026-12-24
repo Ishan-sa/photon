@@ -331,6 +331,8 @@ extension PhotonDocument {
             switch l.content {
             case .image(let i):
                 s.insert(i.assetID)
+                for a in i.eraseAreas ?? [] { mask(a.area) }
+                for e in i.erase { if let b = e.brush { s.formUnion(b.settings.files) } }
                 for x in i.settings.layers { if let m = x.mask { mask(m) } }
                 s.formUnion(i.settings.layers.flatMap { x -> [String] in
                     if case .retouch(let r) = x.adjustment { return r.fills.map(\.file) }

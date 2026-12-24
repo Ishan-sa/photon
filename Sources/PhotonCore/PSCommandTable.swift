@@ -234,7 +234,7 @@ public enum PSCommandTable {
         [("brush", "Brush", "b"), ("pencil", "Pencil", "b"), ("mixerBrush", "Mixer Brush", "b")],
         [("cloneStamp", "Clone Stamp", "s")],
         [("historyBrush", "History Brush", "y")],
-        [("eraser", "Eraser", "e")],
+        [("eraser", "Eraser", "e"), ("backgroundEraser", "Background Eraser", "e"), ("magicEraser", "Magic Eraser", "e")],
         [("gradient", "Gradient", "g"), ("paintBucket", "Paint Bucket", "g")],
         [("blur", "Blur", nil), ("sharpen", "Sharpen", nil), ("smudge", "Smudge", nil)],
         [("dodge", "Dodge", "o"), ("burn", "Burn", "o"), ("sponge", "Sponge", "o")],

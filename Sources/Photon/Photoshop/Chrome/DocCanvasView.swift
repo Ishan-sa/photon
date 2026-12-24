@@ -702,7 +702,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     /// Tools that paint along the pointer's path.
     private static let strokeTools: Set<PSTool> = brushTools.union([.historyBrush, .dodge, .burn, .sponge, .blur, .sharpen, .smudge, .mixerBrush])
-    private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .spotHealing, .healing, .remove, .cloneStamp]
+    private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .backgroundEraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
         // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
