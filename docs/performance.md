@@ -685,6 +685,20 @@ What was fixed:
   one was drawn. It's moved with the canvas now (`DocCanvasNSView.canvasMoved`), and
   again when the step is undone or redone (`DocumentModel.changeCanvas`).
 
+Letting go, 24 megapixels, release build: until the canvas settles, before (one run) and after (two):
+
+| | Before | After |
+|---|---|---|
+| Brush | 161 ms | 37–49 ms |
+| Eraser | 207 ms | 35–38 ms |
+| Brush with only Red selected | 343 ms | 28–36 ms |
+| Brush on an alpha channel | 340 ms | 139–142 ms |
+
+- **The Align menu measured the layer after every change,** to know whether its items are on: that draws a
+  pixel layer at full size. It goes by what the layers hold now (`DocumentRenderer.mayHaveBounds`).
+- **Grey PNGs (masks, channels, selections) were written by ImageIO** on one core. `PNGWriter` does them too.
+- **A stroke on an alpha channel** only reads and writes the rows it covers (`DocumentChannels.touchedRows`).
+
 ### Photos
 
 `--perf-photos-smooth` does the same in Develop, on a 900 × 1600 photo. Debug build:
