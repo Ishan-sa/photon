@@ -40,6 +40,26 @@ enum DocKernels {
         return float4(float3(decC(c.r), decC(c.g), decC(c.b)) * s.a, s.a);
     }
 
+    // Grayscale documents (DocumentGrayscale.swift): the light's luminance as one number, back, and
+    // numbers made grey. `g` is the profile's gamma.
+    static float lumY(float3 c) { return dot(c, float3(0.2225045, 0.7168786, 0.0606169)); }
+    [[stitchable]] float4 docEncodeGray(coreimage::sample_t s, float g) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        float v = pow(max(lumY(s.rgb / s.a), 0.0), 1.0 / g);
+        return float4(float3(v) * s.a, s.a);
+    }
+    [[stitchable]] float4 docDecodeGray(coreimage::sample_t s, float g) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        float y = lumY(pow(max(s.rgb / s.a, float3(0.0)), float3(g)));
+        return float4(float3(y) * s.a, s.a);
+    }
+    [[stitchable]] float4 docNeutral(coreimage::sample_t s, float g) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        if (s.r == s.g && s.g == s.b) { return s; }
+        float v = pow(lumY(pow(max(s.rgb / s.a, float3(0.0)), float3(g))), 1.0 / g);
+        return float4(float3(v) * s.a, s.a);
+    }
+
     // × the white input's alpha: Core Image evaluates a colour kernel wherever it's asked, not
     // only inside the extent given to apply(), so a kernel that ignored its input painted the
     // colour past its extent; the input (white cropped to the extent) is clear outside it.

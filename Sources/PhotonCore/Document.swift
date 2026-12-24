@@ -94,16 +94,24 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     }
     /// 16 for 16 (and anything above), else 8.
     public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
-    /// Photoshop's mode label for the tab title and status bar: "RGB/8", "RGB/16".
-    public var modeLabel: String { "RGB/\(bitDepth)" }
+    /// Image ▸ Mode ▸ Grayscale: the document has one Gray channel (DocumentGrayscale.swift).
+    public var isGray: Bool { colorSpace.isGray }
+    /// Photoshop's mode label for the tab title and status bar: "RGB/8", "Gray/16".
+    public var modeLabel: String { "\(isGray ? "Gray" : "RGB")/\(bitDepth)" }
 }
 
-/// A document's RGB profile (Photoshop's document profile). Colours inside the compositor are
+/// A document's profile (Photoshop's document profile): an RGB one, or a grey one, which makes it a
+/// Grayscale document. Colours inside the compositor are
 /// absolute (Core Image's working space), so the profile is what the document's numbers are
 /// written in: export, PSD, the Info panel, the status bar. See DocumentColorProfile.swift for
 /// Edit ▸ Convert to Profile / Assign Profile.
 public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
     case sRGB, displayP3, adobeRGB, proPhotoRGB
+    /// Grayscale documents' profiles (DocumentGrayscale.swift).
+    case grayGamma22, grayGamma18
+    /// The RGB profiles; `grays` are the others.
+    public static let allCases: [DocColorSpace] = [.sRGB, .displayP3, .adobeRGB, .proPhotoRGB]
+    public static let grays: [DocColorSpace] = [.grayGamma22, .grayGamma18]
     /// Short name (status bar "Display P3/8", New Document).
     public var label: String {
         switch self {
@@ -111,6 +119,8 @@ public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
         case .proPhotoRGB: "ProPhoto RGB"
+        case .grayGamma22: "Gray Gamma 2.2"
+        case .grayGamma18: "Gray Gamma 1.8"
         }
     }
     /// The profile's name as Photoshop's profile menus show it.
@@ -120,14 +130,19 @@ public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
         case .proPhotoRGB: "ProPhoto RGB"
+        case .grayGamma22, .grayGamma18: label
         }
     }
+    /// What the document's numbers are in. A grey profile's is an RGB space with its tone curve, so
+    /// equal numbers are that grey; files get `grayCGSpace`.
     public var cgSpace: CGColorSpace {
         switch self {
         case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)!
         case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)!
         case .adobeRGB: CGColorSpace(name: CGColorSpace.adobeRGB1998)!
         case .proPhotoRGB: CGColorSpace(name: CGColorSpace.rommrgb)!     // ProPhoto RGB is ROMM RGB
+        case .grayGamma22: GrayProfile.gamma22.rgb
+        case .grayGamma18: GrayProfile.gamma18.rgb
         }
     }
 }

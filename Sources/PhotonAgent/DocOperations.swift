@@ -254,11 +254,15 @@ public enum DocOperations {
         var note: String?
         let bits = try a.optInt("bits")
         if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
-        let space: DocColorSpace? = try a.optString("color_space").map { s in
+        var space: DocColorSpace? = try a.optString("color_space").map { s in
             guard let v = DocColorSpace.parse(s) else {
-                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB.")
+                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document).")
             }
             return v
+        }
+        if let gray = try DocModeTools.colorMode(a, "mode") {
+            if let s = space, s.isGray != gray { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(gray ? "Grayscale" : "RGB Color").") }
+            space = space ?? (gray ? .workingGray : .workingRGB)
         }
         if let from {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
@@ -368,6 +372,7 @@ public enum DocOperations {
                   kind != .retouch else {
                 throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
             }
+            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label).localizedDescription) }
             // as the app makes them: "Curves 1", with a white mask
             layer = DocumentLayerOps.makeAdjustmentLayer(kind, in: d.doc)
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
@@ -1258,7 +1263,7 @@ public enum DocOperations {
         let data: Data, size: CGSize
         do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
         try write(data, to: url, madeFrom: d.doc.sourceFiles)
-        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(o.colorProfile.rawValue),
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : o.colorProfile.rawValue),
                                  "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
         if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
         return ToolOutput(.object(r))

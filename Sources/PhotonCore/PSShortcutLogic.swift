@@ -112,8 +112,10 @@ public enum PSAutoLevels {
         return (low, high)
     }
 
-    public static func levels(_ kind: Kind, _ h: Histograms) -> Levels {
+    /// `gray`: a Grayscale document's one channel, whose Auto Tone and Auto Contrast are the same.
+    public static func levels(_ kind: Kind, _ h: Histograms, gray: Bool = false) -> Levels {
         var l = Levels()
+        let kind = gray ? .contrast : kind
         switch kind {
         case .contrast:
             // one black and one white point for all channels: hue stays put

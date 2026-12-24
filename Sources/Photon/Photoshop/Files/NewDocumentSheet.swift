@@ -15,7 +15,7 @@ struct NewDocumentSheet: View {
     @State private var background: DocumentBackground = .white
     @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
     @State private var colorSpace: DocColorSpace = .sRGB
-    /// Color Mode's bit depth (Photoshop's "8 bit" / "16 bit" beside RGB Color).
+    /// Color Mode's bit depth (Photoshop's "8 bit" / "16 bit" beside Grayscale or RGB Color, which `colorSpace` tells).
     @State private var bitDepth = 8
     @State private var suggestedName = ""
     /// Photoshop's Artboards checkbox: the document is made as one artboard.
@@ -75,7 +75,11 @@ struct NewDocumentSheet: View {
                 }
                 LabeledContent("Color Mode") {
                     HStack {
-                        Text("RGB Color")
+                        Picker("", selection: Binding(get: { colorSpace.isGray }, set: { colorSpace = $0 ? .workingGray : .workingRGB })) {
+                            Text("Grayscale").tag(true)
+                            Text("RGB Color").tag(false)
+                        }
+                        .labelsHidden().fixedSize()
                         Picker("", selection: $bitDepth) {
                             Text("8 bit").tag(8)
                             Text("16 bit").tag(16)
@@ -90,7 +94,7 @@ struct NewDocumentSheet: View {
                     ColorPicker("Colour", selection: $color, supportsOpacity: false)
                 }
                 Picker("Colour space", selection: $colorSpace) {
-                    ForEach(DocColorSpace.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(colorSpace.isGray ? DocColorSpace.grays : DocColorSpace.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
             .formStyle(.grouped)

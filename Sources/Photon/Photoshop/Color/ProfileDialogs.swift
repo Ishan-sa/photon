@@ -32,6 +32,19 @@ extension DocumentModel {
         change(label: "\(bits) Bits/Channel") { $0 = result }
     }
 
+    /// Image ▸ Mode ▸ Grayscale / RGB Color as one History step (named as the command).
+    func setColorMode(gray: Bool, flatten: Bool = false) {
+        guard gray != document.canvas.isGray else { return }
+        var d = document
+        do { try DocumentMode.setColorMode(&d, gray: gray, flatten: flatten, renderer: renderer) } catch {
+            DocumentSession.shared.alert = error.localizedDescription; return
+        }
+        let result = d
+        change(label: gray ? "Grayscale" : "RGB Color") { $0 = result }
+        let kept = selectedLayerIDs.filter { result.layer($0) != nil }
+        if kept.count != selectedLayerIDs.count { selectedLayerIDs = kept.isEmpty ? result.layers.last.map { [$0.id] } ?? [] : kept }
+    }
+
     /// Edit ▸ Assign Profile as one History step.
     func assignProfile(_ profile: DocColorSpace) {
         var d = document
@@ -58,8 +71,10 @@ extension DocumentModel {
         var choice: Choice = .profile
         var profile: DocColorSpace
         var preview = true
-        /// Don't Color Manage keeps the numbers as sRGB (a Photon document always has a profile).
-        var resolved: DocColorSpace { choice == .profile ? profile : .sRGB }
+        /// Don't Color Manage keeps the numbers as the working space's (a Photon document always has a profile).
+        /// A document takes a profile of its own mode, so `profile` tells which working space.
+        var working: DocColorSpace { profile.isGray ? .workingGray : .workingRGB }
+        var resolved: DocColorSpace { choice == .profile ? profile : working }
     }
 
     static var closeCurrent: (() -> Void)?
@@ -67,7 +82,8 @@ extension DocumentModel {
     /// Edit ▸ Convert to Profile…
     static func presentConvert(_ doc: DocumentModel) {
         let start = doc.document
-        let v = ConvertValues()          // Photoshop opens on the working RGB (sRGB)
+        // Photoshop opens on the working space of the document's mode
+        let v = ConvertValues(destination: start.canvas.isGray ? .workingGray : .workingRGB)
         doc.beginGesture(label: "Convert to Profile")
         PSDialog.present { close in
             closeCurrent = { close(); closeCurrent = nil }
@@ -127,9 +143,14 @@ extension DocumentModel {
 /// The profile popup's entries, as Photoshop names them.
 private struct ProfilePicker: View {
     @Binding var profile: DocColorSpace
+    /// Only the profiles of `profile`'s mode (Assign Profile); Convert to Profile can change the mode.
+    var sameMode = false
     var body: some View {
+        let gray = profile.isGray
         Picker("", selection: $profile) {
-            ForEach(DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) }
+            if !sameMode || !gray { ForEach(DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) } }
+            if !sameMode { Divider() }
+            if !sameMode || gray { ForEach(DocColorSpace.grays, id: \.self) { Text($0.profileName).tag($0) } }
         }
         .labelsHidden().frame(width: 260, alignment: .leading)
     }
@@ -166,7 +187,7 @@ struct ConvertToProfileView: View {
                                 ForEach(RenderingIntent.allCases, id: \.self) { Text($0.label).tag($0) }
                             }
                             .labelsHidden().frame(width: 200, alignment: .leading)
-                            .help("These four profiles are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result. Absolute Colorimetric keeps the source's white (sRGB and Adobe RGB are D65, ProPhoto D50), so converting between them tints the picture.")
+                            .help("Photon's profiles are matrix profiles: Perceptual and Saturation give Relative Colorimetric's result. Absolute Colorimetric keeps the source's white (sRGB and Adobe RGB are D65, ProPhoto D50), so converting between them tints the picture.")
                         }
                         GridRow {
                             Text("")
@@ -208,19 +229,19 @@ struct AssignProfileView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("", selection: $values.choice) {
                             Text("Don't Color Manage This Document").tag(ProfileDialogs.AssignValues.Choice.dontManage)
-                            Text("Working RGB: \(DocColorSpace.sRGB.profileName)").tag(ProfileDialogs.AssignValues.Choice.working)
+                            Text("Working \(values.profile.isGray ? "Gray" : "RGB"): \(values.working.profileName)").tag(ProfileDialogs.AssignValues.Choice.working)
                             Text("Profile:").tag(ProfileDialogs.AssignValues.Choice.profile)
                         }
                         .pickerStyle(.radioGroup).labelsHidden()
                         HStack {
                             Spacer().frame(width: 18)
-                            ProfilePicker(profile: $values.profile).disabled(values.choice != .profile)
+                            ProfilePicker(profile: $values.profile, sameMode: true).disabled(values.choice != .profile)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if values.choice == .dontManage {
-                    Text("Photon documents always carry a profile: this keeps the numbers as sRGB.")
+                    Text("Photon documents always carry a profile: this keeps the numbers as \(values.working.label).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -236,14 +257,69 @@ struct AssignProfileView: View {
     }
 }
 
-/// Image ▸ Mode: Photoshop's list with the modes Photon has (RGB Color) and the bit depths, the
+/// Image ▸ Mode ▸ Grayscale and RGB Color with Photoshop's questions: flatten first, when there are
+/// adjustment layers to lose or change, then "Discard color information?".
+@MainActor enum ColorModeCommand {
+    /// The open question's answers, for the harness: true goes on, false doesn't flatten, nil cancels.
+    static var answer: ((Bool?) -> Void)?
+
+    static func run(_ doc: DocumentModel, gray: Bool) {
+        guard gray != doc.document.canvas.isGray else { return }
+        let lost = gray ? DocumentMode.colorAdjustments(in: doc.document).count : 0
+        guard lost > 0 || doc.document.allLayers.contains(where: { if case .adjustment = $0.content { return true }; return false }) else {
+            return discard(doc, gray: gray, flatten: false)
+        }
+        ask(lost > 0 ? "Changing modes will discard \(lost) adjustment layer\(lost == 1 ? "" : "s") and can affect the appearance of layers. Flatten image before mode change?"
+                     : "Changing modes can affect the appearance of layers. Flatten image before mode change?", yes: "Flatten", no: "Don't Flatten") { a in
+            guard let a else { return }
+            discard(doc, gray: gray, flatten: a)
+        }
+    }
+
+    private static func discard(_ doc: DocumentModel, gray: Bool, flatten: Bool) {
+        guard gray else { return doc.setColorMode(gray: false, flatten: flatten) }
+        ask("Discard color information?", note: "To control the conversion, use\nImage > Adjustments > Black & White.", yes: "Discard", no: nil) { a in
+            if a == true { doc.setColorMode(gray: true, flatten: flatten) }
+        }
+    }
+
+    private static func ask(_ text: String, note: String = "", yes: String, no: String?, then: @escaping (Bool?) -> Void) {
+        PSDialog.present { close in
+            let done: (Bool?) -> Void = { a in answer = nil; close(); then(a) }
+            answer = done
+            return ColorModeQuestion(text: text, note: note, yes: yes, no: no, answer: done)
+        }
+    }
+}
+
+struct ColorModeQuestion: View {
+    let text: String, note: String, yes: String, no: String?
+    let answer: (Bool?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(text).font(.headline).fixedSize(horizontal: false, vertical: true)
+            if !note.isEmpty { Text(note).font(.callout).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { answer(nil) }.keyboardShortcut(.cancelAction)
+                if let no { Button(no) { answer(false) } }
+                Button(yes) { answer(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(width: 380)
+    }
+}
+
+/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color) and the bit depths, the
 /// current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
 struct ImageModeMenu: View {
     let doc: DocumentModel?
 
     var body: some View {
         Menu("Mode") {
-            Toggle("RGB Color", isOn: .constant(doc != nil)).disabled(doc == nil)
+            mode("Grayscale", gray: true).psKey("image.grayscale")
+            mode("RGB Color", gray: false).psKey("image.rgbColor")
             Divider()
             ForEach([8, 16], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
@@ -253,5 +329,10 @@ struct ImageModeMenu: View {
             Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
         }
         .disabled(doc == nil)
+    }
+
+    private func mode(_ title: String, gray: Bool) -> some View {
+        Toggle(title, isOn: Binding(get: { doc?.document.canvas.isGray == gray },
+                                    set: { on in if on, let doc { ColorModeCommand.run(doc, gray: gray) } }))
     }
 }

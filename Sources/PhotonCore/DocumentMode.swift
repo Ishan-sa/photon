@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-// Image ▸ Mode ▸ 8 Bits/Channel / 16 Bits/Channel.
+// Image ▸ Mode ▸ 8 Bits/Channel / 16 Bits/Channel (Grayscale and RGB Color: DocumentGrayscale.swift).
 //
 // - 8 → 16: the document's depth becomes 16. Pixels already stored keep their values (Photoshop
 //   converts each 8-bit value to its 16-bit equal, which adds nothing), and everything made from
@@ -57,7 +57,8 @@ extension DocumentPixels {
     /// A 16-bit bitmap as 8 bits in `space` (premultiplied). With `dither`, each value is rounded
     /// up or down at a threshold that varies from pixel to pixel (a fixed pattern, so the result
     /// doesn't change between runs), instead of always to the nearest step.
-    public static func eightBit(_ image: CGImage, space: DocColorSpace, dither: Bool) -> CGImage? {
+    /// `gray`: the picture is grey, so its channels dither as one and it stays grey.
+    public static func eightBit(_ image: CGImage, space: DocColorSpace, dither: Bool, gray: Bool = false) -> CGImage? {
         let w = image.width, h = image.height
         guard w > 0, h > 0,
               let wide = CGContext(data: nil, width: w, height: h, bitsPerComponent: 16, bytesPerRow: 0, space: space.cgSpace,
@@ -66,15 +67,15 @@ extension DocumentPixels {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let src = wide.data, let dst = out.data else { return nil }
         wide.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let sr = wide.bytesPerRow, dr = out.bytesPerRow
+        let sr = wide.bytesPerRow, dr = out.bytesPerRow, gray = gray || space.isGray
         for y in 0..<h {
             let s = (src + y * sr).assumingMemoryBound(to: UInt16.self), d = (dst + y * dr).assumingMemoryBound(to: UInt8.self)
             for x in 0..<w {
                 let a = Int((Double(s[x * 4 + 3]) / 257).rounded())
                 d[x * 4 + 3] = UInt8(a)
                 for c in 0..<3 {
-                    let v = Double(s[x * 4 + c]) / 257
-                    let t = dither ? threshold(x, y, c) : 0.5
+                    let v = Double(s[x * 4 + (gray ? 0 : c)]) / 257
+                    let t = dither ? threshold(x, y, gray ? 0 : c) : 0.5
                     d[x * 4 + c] = UInt8(min(Double(a), max(0, (v + t - 0.5).rounded())))
                 }
             }

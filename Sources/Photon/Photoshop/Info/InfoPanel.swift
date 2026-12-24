@@ -4,7 +4,7 @@ import PhotonCore
 import SwiftUI
 
 // Owner: info agent. Photoshop's Info panel (F8): the composite's colour under the pointer (RGB,
-// HSB, Lab), the pointer's X/Y in the ruler units, the selection's or Free Transform's W/H, the
+// or K in a Grayscale document, HSB, Lab), the pointer's X/Y in the ruler units, the selection's or Free Transform's W/H, the
 // colour samplers (Color Sampler tool, I), the document size, and the current tool's hint.
 
 /// Where the pointer is over the canvas, and what's under it (read for the Info panel only while
@@ -109,7 +109,7 @@ struct InfoPanelBody: View {
         let c = doc.document.canvas
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 0) {
-                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: "8-bit")
+                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: c.isGray ? "" : "8-bit")
                 Divider().frame(height: 52).padding(.horizontal, 8)
                 InfoBlock(symbol: "eyedropper.halffull", rows: hsbRows(s), footer: labLine(s))
             }
@@ -182,6 +182,7 @@ struct InfoPanelBody: View {
     }
 
     private func rgbRows(_ s: DocInfo.Sample?) -> [(String, String)] {
+        if doc.document.canvas.isGray { return [("K", s.flatMap { $0.alpha > 0 ? "\(DocumentPixels.inkPercent(number: $0.r))%" : nil } ?? "")] }
         guard let s, s.alpha > 0 else { return [("R", ""), ("G", ""), ("B", "")] }
         let e = s.eightBit
         return [("R", "\(e.r)"), ("G", "\(e.g)"), ("B", "\(e.b)")]

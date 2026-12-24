@@ -255,6 +255,14 @@ struct ContactSheetDialog: View {
         }
     }
 
+    /// The bits per channel, below 0 for Grayscale; the profile follows the mode.
+    private var mode: Binding<Int> {
+        Binding(get: { model.s.sheet.colorSpace.isGray ? -model.s.sheet.bitDepth : model.s.sheet.bitDepth }, set: { v in
+            model.s.sheet.bitDepth = abs(v)
+            if model.s.sheet.colorSpace.isGray != (v < 0) { model.s.sheet.colorSpace = v < 0 ? .workingGray : .workingRGB }
+        })
+    }
+
     private var document: some View {
         GroupBox("Document") {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -265,13 +273,16 @@ struct ContactSheetDialog: View {
                     }
                     .labelsHidden().frame(width: 90)
                     label("Mode:")
-                    Picker("", selection: $model.s.sheet.bitDepth) { Text("RGB Color, 8-bit").tag(8); Text("RGB Color, 16-bit").tag(16) }
+                    Picker("", selection: mode) {
+                        Text("Grayscale, 8-bit").tag(-8); Text("Grayscale, 16-bit").tag(-16)
+                        Text("RGB Color, 8-bit").tag(8); Text("RGB Color, 16-bit").tag(16)
+                    }
                         .labelsHidden().frame(width: 150)
                 }
                 GridRow {
                     label("Width:"); number($model.s.width)
                     label("Color Profile:")
-                    Picker("", selection: $model.s.sheet.colorSpace) { ForEach(DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) } }
+                    Picker("", selection: $model.s.sheet.colorSpace) { ForEach(model.s.sheet.colorSpace.isGray ? DocColorSpace.grays : DocColorSpace.allCases, id: \.self) { Text($0.profileName).tag($0) } }
                         .labelsHidden().frame(width: 150)
                 }
                 GridRow { label("Height:"); number($model.s.height); Color.clear.frame(width: 1, height: 1); Toggle("Flatten All Layers", isOn: $model.s.sheet.flatten) }

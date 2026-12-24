@@ -50,6 +50,8 @@ struct DocAdjustmentsPanel: View {
                                     .background(Color(white: 0.24), in: RoundedRectangle(cornerRadius: 4))
                             }
                             .buttonStyle(.plain)
+                            .disabled(session.active?.has(k) == false)
+                            .opacity(session.active?.has(k) == false ? 0.35 : 1)
                             .help(k.label)
                         }
                     }

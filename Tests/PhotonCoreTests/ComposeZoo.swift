@@ -10,6 +10,7 @@ struct ComposeZoo {
     static let formats: [DocPixelFormat] = [
         DocPixelFormat(space: .sRGB, bits: 8), DocPixelFormat(space: .sRGB, bits: 16),
         DocPixelFormat(space: .proPhotoRGB, bits: 8), DocPixelFormat(space: .proPhotoRGB, bits: 16),
+        DocPixelFormat(space: .grayGamma22, bits: 8), DocPixelFormat(space: .grayGamma22, bits: 16),
     ]
 
     let package: DocumentPackage

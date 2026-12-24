@@ -91,7 +91,7 @@ struct ImageSizeSheet: View {
             Text("Image Size").font(.headline)
             HStack {
                 Text("Image Size:").foregroundStyle(.secondary)
-                Text(megabytes(Int(pxWidth), Int(pxHeight), bits: doc.document.canvas.bitDepth))
+                Text(megabytes(Int(pxWidth), Int(pxHeight), doc.document.canvas))
                 Spacer()
                 Text("\(Int(pxWidth)) px × \(Int(pxHeight)) px").foregroundStyle(.secondary).monospacedDigit()
             }
@@ -195,9 +195,10 @@ struct ImageSizeSheet: View {
     }
 }
 
-/// Photoshop's image size: 3 channels at the document's bits per channel.
-func megabytes(_ w: Int, _ h: Int, bits: Int = 8) -> String {
-    let bytes = Double(w) * Double(h) * 3 * Double(max(bits, 8) / 8)
+/// Photoshop's image size: 3 channels (Grayscale 1) at the document's bits per channel.
+func megabytes(_ w: Int, _ h: Int, _ canvas: DocCanvas) -> String {
+    let bits = canvas.bitDepth
+    let bytes = Double(w) * Double(h) * (canvas.isGray ? 1 : 3) * Double(max(bits, 8) / 8)
     return bytes >= 1_048_576 ? String(format: "%.1fM", bytes / 1_048_576) : String(format: "%.0fK", bytes / 1024)
 }
 
@@ -220,10 +221,10 @@ struct CanvasSizeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Canvas Size").font(.headline)
-            GroupBox("Current Size: \(megabytes(W, H, bits: doc.document.canvas.bitDepth))") {
+            GroupBox("Current Size: \(megabytes(W, H, doc.document.canvas))") {
                 Text("Width: \(W) px    Height: \(H) px").monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
             }
-            GroupBox("New Size: \(megabytes(max(newW, 1), max(newH, 1), bits: doc.document.canvas.bitDepth))") {
+            GroupBox("New Size: \(megabytes(max(newW, 1), max(newH, 1), doc.document.canvas))") {
                 HStack(alignment: .top, spacing: 20) {
                     Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                         GridRow { Text("Width:"); field($width); Text("px").foregroundStyle(.secondary) }

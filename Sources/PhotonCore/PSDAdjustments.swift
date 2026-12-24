@@ -171,8 +171,7 @@ enum PSDAdjustments {
 
     /// A Solid Color fill layer's block.
     static func soco(_ c: RGB) -> PSDFile.Block {
-        let d = PSDDescriptor("null", [("Clr ", .object(PSDDescriptor("RGBC", [("Rd  ", .double(c.r * 255)), ("Grn ", .double(c.g * 255)),
-                                                                             ("Bl  ", .double(c.b * 255))])))])
+        let d = PSDDescriptor("null", [("Clr ", PSDEffects.color(c))])
         return PSDFile.Block(key: "SoCo", data: d.blockData)
     }
 

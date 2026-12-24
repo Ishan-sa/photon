@@ -77,6 +77,7 @@ public enum DocumentPixels {
     /// 0…1 when sRGB can't hold it). What layers keep in their `RGB`s.
     public static func compositorColor(_ n: RGB, from space: DocColorSpace) -> RGB {
         guard space != .sRGB else { return n }
+        if let g = space.gray { return g.color(n) }
         guard let c = CGColor(colorSpace: space.cgSpace, components: [CGFloat(n.r), CGFloat(n.g), CGFloat(n.b), 1])?
                 .converted(to: extendedSRGB, intent: .relativeColorimetric, options: nil)?.components, c.count >= 3 else { return n }
         return RGB(Double(c[0]), Double(c[1]), Double(c[2]))
@@ -86,6 +87,7 @@ public enum DocumentPixels {
     public static func documentNumbers(_ c: RGB, in space: DocColorSpace) -> RGB {
         func clip(_ v: CGFloat) -> Double { min(max(Double(v), 0), 1) }
         guard space != .sRGB else { return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b))) }
+        if let g = space.gray { return g.numbers(c) }
         guard let x = CGColor(colorSpace: extendedSRGB, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])?
                 .converted(to: space.cgSpace, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3 else {
             return RGB(clip(CGFloat(c.r)), clip(CGFloat(c.g)), clip(CGFloat(c.b)))
@@ -105,6 +107,7 @@ public enum DocumentPixels {
            image.alphaInfo == .premultipliedLast || image.alphaInfo == .last {
             return image
         }
+        if f.space.isGray { return cgImage(CIImage(cgImage: image), f) }
         let w = image.width, h = image.height
         let info = f.bits == 16 ? CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
                                 : CGImageAlphaInfo.premultipliedLast.rawValue
@@ -126,7 +129,10 @@ public enum DocumentPixels {
         let buf = MappedBytes()
         buf.resize(to: bpr * h)
         guard let base = buf.base else { return nil }
-        context.render(image, toBitmap: base, rowBytes: bpr, bounds: r, format: f.bits == 16 ? .RGBA16 : .RGBA8, colorSpace: f.space.cgSpace)
+        // a grey document's numbers are worked out here, so the three channels are exactly equal
+        let numbers = f.space.gray.map { $0.encode(image) }
+        context.render(numbers ?? image, toBitmap: base, rowBytes: bpr, bounds: r, format: f.bits == 16 ? .RGBA16 : .RGBA8,
+                       colorSpace: numbers == nil ? f.space.cgSpace : nil)
         var info = (image.isOpaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue
         if f.bits == 16 { info |= CGBitmapInfo.byteOrder16Little.rawValue }
         guard let provider = CGDataProvider(data: buf.data() as CFData) else { return nil }

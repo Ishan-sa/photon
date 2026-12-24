@@ -101,7 +101,8 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// A rendered image as an 8-bit CGImage in the document's colour space (previews, thumbnails).
     public func cgImage(_ image: CIImage, colorSpace: DocColorSpace) -> CGImage? {
-        DocumentRenderer.context.createCGImage(image, from: image.extent.integral, format: .RGBA8, colorSpace: colorSpace.cgSpace)
+        if colorSpace.isGray { return DocumentPixels.cgImage(image, DocPixelFormat(space: colorSpace, bits: 8)) }
+        return DocumentRenderer.context.createCGImage(image, from: image.extent.integral, format: .RGBA8, colorSpace: colorSpace.cgSpace)
     }
 
     /// A rendered image as a pixel layer stores it: the document's profile at its bit depth

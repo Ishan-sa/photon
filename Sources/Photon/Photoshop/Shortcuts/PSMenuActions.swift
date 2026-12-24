@@ -22,7 +22,7 @@ import SwiftUI
         let family = String(id[..<dot]), name = String(id[dot...].dropFirst())
         switch family {
         case "style": if let a = style(name) { return a }
-        case "adjustmentLayer": if let k = Adjustment.Kind(rawValue: name) { return on { $0.newAdjustmentLayer(k) } }
+        case "adjustmentLayer": if let k = Adjustment.Kind(rawValue: name) { return Action(enabled: { doc?.has(k) == true }, run: d { $0.newAdjustmentLayer(k) }) }
         case "layerMask", "vectorMask": return mask(family, name)
         case "smartObject": return smartObject(name)
         case "rasterize": if let k = LayerRasterize.Kind(rawValue: name) { return Action(enabled: { doc?.canRasterize(k) == true }, run: d { $0.rasterize(k) }) }
@@ -71,16 +71,18 @@ import SwiftUI
         case "edit.assignProfile": return on { ProfileDialogs.presentAssign($0) }
         case "edit.convertProfile": return on { ProfileDialogs.presentConvert($0) }
         // Image
+        case "image.grayscale": return on { ColorModeCommand.run($0, gray: true) }
+        case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":
-            return Action(enabled: { doc?.activeLayer != nil }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
+            return Action(enabled: { doc?.activeLayer != nil && doc?.has(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
         case "image.shadowsHighlights":
             return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
-        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.match, doc) }
-        case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.replace, doc) }
+        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.match, doc) }
+        case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }
         case "image.rotate180": return on { $0.rotateCanvas(quarterTurns: 2) }
         case "image.rotate90CW": return on { $0.rotateCanvas(quarterTurns: 1) }

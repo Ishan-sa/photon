@@ -12,7 +12,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `file.new` | `photon_doc_new` | Presets, artboards, profile and bit depth too |
+| `file.new` | `photon_doc_new` | Presets, artboards, Color Mode, profile and bit depth too |
 | `file.saveAs` · Save As… | `photon_doc_save_as` | |
 | `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
 | `file.exportAs` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3 |
@@ -63,7 +63,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
-| 8 Bits/Channel · 16 Bits/Channel | `photon_doc_mode` | |
+| Grayscale · RGB Color · 8 Bits/Channel · 16 Bits/Channel | `photon_doc_mode` | `mode`, `bits`; `flatten` answers the question about adjustment layers, and the colour goes without asking |
 | Duplicate… | `photon_doc_save_as` | `merged` = Duplicate Merged Layers Only |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Trim Away is `trim_sides`. Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |

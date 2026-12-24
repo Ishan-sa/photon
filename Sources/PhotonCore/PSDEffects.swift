@@ -15,8 +15,14 @@ enum PSDEffects {
     static func pct(_ v: Double) -> PSDValue { .unitFloat(unit: "#Prc", value: v) }
     static func ang(_ v: Double) -> PSDValue { .unitFloat(unit: "#Ang", value: v) }
 
-    static func color(_ c: RGB) -> PSDValue {
-        .object(PSDDescriptor("RGBC", [("Rd  ", .double(c.r * 255)), ("Grn ", .double(c.g * 255)), ("Bl  ", .double(c.b * 255))]))
+    /// Writing a Grayscale document: its colours are Photoshop's grey ones.
+    @TaskLocal static var grayscale = false
+
+    static func color(_ c: RGB) -> PSDValue { .object(colorDescriptor(c)) }
+
+    static func colorDescriptor(_ c: RGB) -> PSDDescriptor {
+        if grayscale { return PSDDescriptor("Grsc", [("Gry ", .double((1 - c.r) * 100))]) }           // per cent of ink
+        return PSDDescriptor("RGBC", [("Rd  ", .double(c.r * 255)), ("Grn ", .double(c.g * 255)), ("Bl  ", .double(c.b * 255))])
     }
 
     /// Photoshop's 'BlnM' enum values for every blend mode.
@@ -488,17 +494,17 @@ extension PSDEffects {
     static func pattBlock(_ patterns: [PatternFill], assets: URL?) -> PSDFile.Block? {
         var b = PSDBytes()
         for p in patterns {
-            guard let tile = PatternTiles.tile(p, assets: assets), let planes = rgbPlanes(tile) else { continue }
+            guard let tile = PatternTiles.tile(p, assets: assets), let planes = grayscale ? grayPlane(tile) : rgbPlanes(tile) else { continue }
             let w = tile.width, h = tile.height
             var one = PSDBytes()
-            one.u32(1); one.u32(3); one.u16(UInt16(h)); one.u16(UInt16(w))
+            one.u32(1); one.u32(grayscale ? 1 : 3); one.u16(UInt16(h)); one.u16(UInt16(w))
             one.unicode(p.name, nullTerminated: true)
             let id = Array(patternID(p).utf8.prefix(255))
             one.u8(UInt8(id.count)); one.bytes(id)
             // virtual memory array list
             var vm = PSDBytes()
             vm.u32(0); vm.u32(0); vm.u32(UInt32(h)); vm.u32(UInt32(w))
-            vm.u32(3)
+            vm.u32(UInt32(planes.count))
             for plane in planes {
                 var a = PSDBytes()
                 a.u32(8); a.u32(0); a.u32(0); a.u32(UInt32(h)); a.u32(UInt32(w)); a.u16(8); a.u8(0); a.bytes(plane)
@@ -510,6 +516,16 @@ extension PSDEffects {
             b.u32(UInt32(one.data.count)); b.bytes(one.data)
         }
         return b.data.isEmpty ? nil : PSDFile.Block(key: "Patt", data: b.data)
+    }
+
+    /// The tile in a Grayscale file: one plane of grey numbers (Gray Gamma 2.2's).
+    static func grayPlane(_ cg: CGImage) -> [[UInt8]]? {
+        let g = GrayProfile.gamma22
+        return rgbPlanes(cg)?.withUnsafeBufferPointer { p in
+            [(0..<p[0].count).map { i in
+                UInt8((g.numbers(RGB(Double(p[0][i]) / 255, Double(p[1][i]) / 255, Double(p[2][i]) / 255)).r * 255).rounded())
+            }]
+        }
     }
 
     /// An opaque-ish tile's R, G, B planes (straight colour).

@@ -53,4 +53,39 @@ import Testing
             #expect(c.r > 0.99 && c.b < 0.9, "\(c)")
         } else { Issue.record("Background fill") }
     }
+
+    /// `doc new --mode grayscale`, `doc mode --mode`, and what a Grayscale document refuses.
+    @Test func grayscaleAndBack() async throws {
+        let dir = Sandbox.dir(), url = dir.appendingPathComponent("grey.photon")
+        var r = try await cli(["doc", "new", url.path, "--width", "32", "--height", "16", "--mode", "grayscale", "--bits", "16", "--replace"])
+        #expect(try read(url).canvas == DocCanvas(width: 32, height: 16, ppi: try read(url).canvas.ppi, colorSpace: .grayGamma22, bitDepth: 16))
+        #expect(try await cli(["doc", "info", url.path])["canvas"]?["mode"] == "Gray/16")
+        for bad in [["doc", "new", url.path, "--width", "4", "--height", "4", "--mode", "grayscale", "--color-space", "sRGB", "--replace"],
+                    ["doc", "new", url.path, "--width", "4", "--height", "4", "--mode", "cmyk", "--replace"],
+                    ["doc", "mode", url.path, "--mode", "lab"], ["doc", "mode", url.path, "--flatten"],
+                    ["doc", "add-layer", url.path, "--adjustment", "hueSaturation"],
+                    ["doc", "assign-profile", url.path, "sRGB"]] {
+            await #expect(throws: AgentError.self, "\(bad)") { try await cli(bad) }
+        }
+
+        let rgb = dir.appendingPathComponent("rgb.photon")
+        _ = try await cli(["doc", "new", rgb.path, "--width", "32", "--height", "16", "--replace"])
+        _ = try await cli(["doc", "add-layer", rgb.path, "--fill", "#ff0000", "--name", "Red"])
+        _ = try await cli(["doc", "add-layer", rgb.path, "--adjustment", "vibrance"])
+        r = try await cli(["doc", "mode", rgb.path, "--mode", "grayscale", "--bits", "16"])
+        #expect(r["before"] == "RGB/8" && r["after"] == "Gray/16" && r["profile"] == "Gray Gamma 2.2" && r["mode"] == "grayscale")
+        if case .array(let gone)? = r["discarded"] { #expect(gone.count == 1) } else { Issue.record("discarded") }
+        #expect(try read(rgb).layers.count == 2)
+        // red's light is 22% of white's, which is number 129 in Gray Gamma 2.2
+        if case .array(let s)? = try await cli(["doc", "sample-color", rgb.path, "4,4"])["samples"] { #expect(s.first?["k"] == 49) } else { Issue.record("sample") }
+        // out as a Grayscale PSD, and in again
+        let psd = dir.appendingPathComponent("grey.psd"), back = dir.appendingPathComponent("back.photon")
+        _ = try await cli(["doc", "export-psd", rgb.path, "--out", psd.path])
+        #expect(try PSDFile.parse(Data(contentsOf: psd)).colorMode == 1)
+        _ = try await cli(["doc", "import-psd", psd.path, "--out", back.path])
+        #expect(try read(back).canvas.modeLabel == "Gray/16" && read(back).layers.map(\.name).contains("Red"))
+        r = try await cli(["doc", "mode", rgb.path, "--mode", "rgb", "--bits", "8"])
+        #expect(r["after"] == "RGB/8" && r["profile"] == "sRGB IEC61966-2.1")
+        if case .fill(let f) = try read(rgb).layers[1].content, case .solid(let c) = f.kind { #expect(abs(c.r - c.g) < 1e-6 && abs(c.g - c.b) < 1e-6) } else { Issue.record("fill") }
+    }
 }

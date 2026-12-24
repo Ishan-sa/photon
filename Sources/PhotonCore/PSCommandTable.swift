@@ -96,7 +96,7 @@ public enum PSCommandTable {
     ]
 
     private static let image: [Item] = [
-        .menu("Mode", [p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel")]),
+        .menu("Mode", [p("image.grayscale", "Grayscale"), p("image.rgbColor", "RGB Color"), p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel")]),
         .menu("Adjustments", [
             k("image.levels"), k("image.curves"), k("image.hueSaturation"), k("image.colorBalance"), k("image.blackWhite"),
             p("image.colorLookup", "Color Lookup…"), k("image.invert"), p("image.shadowsHighlights", "Shadows/Highlights…"), k("image.desaturate"),

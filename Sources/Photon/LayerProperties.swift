@@ -104,6 +104,8 @@ struct GestureSlider: View {
 struct AdjustmentEditor: View {
     let adjustment: Binding<Adjustment>
     let gesture: EditGesture
+    /// A Grayscale document's adjustment has one channel.
+    var gray = false
     @State private var channel = 0
     @State private var tone = 1
     @State private var range = -1
@@ -128,8 +130,8 @@ struct AdjustmentEditor: View {
 
         case .levels(let p):
             let b = bind(p) { .levels($0) }
-            channelPicker(["RGB", "Red", "Green", "Blue"])
-            let ch: Binding<LevelsChannel> = [b.rgb, b.red, b.green, b.blue][channel]
+            channelPicker(gray ? ["Gray"] : ["RGB", "Red", "Green", "Blue"])
+            let ch: Binding<LevelsChannel> = [b.rgb, b.red, b.green, b.blue][gray ? 0 : channel]
             slider("Input Black", ch.inBlack, 0...253)
             slider("Midtones (gamma)", ch.gamma, 0.1...9.99, step: 0.01, decimals: 2, def: 1)
             slider("Input White", ch.inWhite, 2...255, def: 255)
@@ -138,9 +140,9 @@ struct AdjustmentEditor: View {
 
         case .curves(let p):
             let b = bind(p) { .curves($0) }
-            channelPicker(["RGB", "Red", "Green", "Blue"])
-            let ch: Binding<[CurvePoint]> = [b.rgb, b.red, b.green, b.blue][channel]
-            CurveEditor(gesture: gesture, points: ch, tint: [Color.white, .red, .green, .blue][channel])
+            channelPicker(gray ? ["Gray"] : ["RGB", "Red", "Green", "Blue"])
+            let ch: Binding<[CurvePoint]> = [b.rgb, b.red, b.green, b.blue][gray ? 0 : channel]
+            CurveEditor(gesture: gesture, points: ch, tint: [Color.white, .red, .green, .blue][gray ? 0 : channel])
             Text("Click to add a point, drag to shape, drag a point off the box to remove it.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 

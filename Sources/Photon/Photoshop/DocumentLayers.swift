@@ -80,8 +80,12 @@ extension DocumentModel {
         addNew("New Layer", targetMask: false, below: below) { Ops.makePixelLayer(in: $0) }
     }
 
+    /// Whether the document's mode has this adjustment (Grayscale lacks the ones that need colour).
+    func has(_ kind: Adjustment.Kind) -> Bool { kind.available(in: document.canvas) }
+
     /// An adjustment layer (with a white mask) above the active layer, or inside its group.
     func newAdjustmentLayer(_ kind: Adjustment.Kind) {
+        guard has(kind) else { NSSound.beep(); return }
         addNew("New \(kind.label) Layer", targetMask: true) { Ops.makeAdjustmentLayer(kind, in: $0) }
         TypeMenuActions.showPanel(PanelID.properties)          // Photoshop: its settings come up in Properties
     }

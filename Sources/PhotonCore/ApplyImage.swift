@@ -98,9 +98,9 @@ public struct ApplyImage: Equatable, Sendable {
     /// Only documents with the same pixel dimensions can be blended, as in Photoshop.
     public static func fits(_ a: PhotonDocument, _ b: PhotonDocument) -> Bool { a.canvas.width == b.canvas.width && a.canvas.height == b.canvas.height }
 
-    /// The channels a picture of `layer` has.
+    /// The channels a picture of `layer` has (a Grayscale document's one is `.rgb`, called Gray).
     public static func channels(of layer: UUID?, in doc: PhotonDocument) -> [Channel] {
-        var out: [Channel] = [.rgb, .red, .green, .blue]
+        var out: [Channel] = doc.canvas.isGray ? [.rgb] : [.rgb, .red, .green, .blue]
         if let l = layer.flatMap({ doc.layer($0) }) {
             if !l.isBackground { out.append(.transparency) }
             if l.mask != nil { out.append(.layerMask) }
@@ -110,7 +110,7 @@ public struct ApplyImage: Equatable, Sendable {
 
     public static func label(_ c: Channel, in doc: PhotonDocument) -> String {
         if case .saved(let id) = c { return doc.savedSelections.first { $0.id == id }?.name ?? c.label }
-        return c.label
+        return c == .rgb && doc.canvas.isGray ? "Gray" : c.label
     }
 
     /// The layers with something to read, top first.

@@ -107,7 +107,7 @@ extension DocumentModel {
     /// The adjustment as a layer above the active one, clipped to it (Photon's non-destructive
     /// Image ▸ Adjustments), with its mask targeted and Properties open.
     func addClippedAdjustment(_ adjustment: Adjustment, kind: Adjustment.Kind, name: String? = nil) {
-        guard let active = activeLayer else { NSSound.beep(); return }
+        guard let active = activeLayer, has(kind) else { NSSound.beep(); return }
         var newID: UUID?
         change(label: "New \(name ?? kind.label) Layer") { d in
             newID = DocumentLayerOps.insertClippedAdjustment(adjustment, kind: kind, name: name, active: active.id, in: &d)
@@ -122,7 +122,7 @@ extension DocumentModel {
     /// ⇧⌘L / ⌥⇧⌘L / ⇧⌘B: a clipped Levels layer with values measured on the composite.
     func addAutoLevels(_ kind: PSAutoLevels.Kind) {
         guard let h = PSAutoLevels.histograms(of: document, renderer: renderer) else { NSSound.beep(); return }
-        addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h)), kind: .levels, name: kind.label)
+        addClippedAdjustment(.levels(PSAutoLevels.levels(kind, h, gray: document.canvas.isGray)), kind: .levels, name: kind.label)
     }
 }
 

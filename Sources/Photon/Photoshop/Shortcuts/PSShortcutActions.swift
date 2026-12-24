@@ -143,10 +143,10 @@ import SwiftUI
             })
         case "image.desaturate":
             var h = HueSaturation(); h.master.saturation = -100
-            return Action(enabled: hasLayer, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
+            return Action(enabled: { doc?.activeLayer != nil && doc?.has(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
         case "image.autoTone": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.tone) })
         case "image.autoContrast": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.contrast) })
-        case "image.autoColor": return Action(enabled: hasLayer, run: d { $0.addAutoLevels(.color) })
+        case "image.autoColor": return Action(enabled: { doc?.activeLayer != nil && doc?.document.canvas.isGray == false }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
         // Layer
@@ -232,7 +232,7 @@ import SwiftUI
     }
 
     private static func adjustment(_ k: Adjustment.Kind) -> Action {
-        Action(enabled: { doc?.activeLayer != nil }) { _ in doc?.addClippedAdjustment(k.defaultAdjustment, kind: k) }
+        Action(enabled: { doc?.activeLayer != nil && doc?.has(k) == true }) { _ in doc?.addClippedAdjustment(k.defaultAdjustment, kind: k) }
     }
 }
 

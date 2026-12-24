@@ -14,6 +14,8 @@ import ImageIO
 //   picture keeps its look; Flatten Image to Preserve Appearance flattens first to keep a layered
 //   one's. Image layers (smart objects) keep their own colours, so converting back to a wider
 //   profile brings them back, as Photoshop's smart objects do.
+// - Between an RGB profile and a grey one it is Image ▸ Mode ▸ Grayscale or RGB Color
+//   (DocumentGrayscale.swift).
 // - Assign Profile keeps the numbers and changes the look: every colour the document holds is
 //   re-read in the new profile (pixel layers' bitmaps are re-tagged, colours of text, shapes,
 //   fills, paint and layer styles are recomputed, image layers carry the re-reading as a step).
@@ -43,18 +45,26 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
     /// Convert to Profile with Absolute Colorimetric instead (an image layer keeps its own
     /// colours but takes the white-point shift from `from`'s media white to `to`'s).
     public var absolute: Bool?
+    /// Image ▸ Mode ▸ RGB Color on a Grayscale document instead: the picture stays grey.
+    public var gray: Bool?
     public init(from: DocColorSpace, to: DocColorSpace, absolute: Bool? = nil) { self.from = from; self.to = to; self.absolute = absolute }
+    static func gray(from: DocColorSpace, to: DocColorSpace) -> ColorReinterpretation {
+        var s = ColorReinterpretation(from: from, to: to)
+        s.gray = true
+        return s
+    }
 
     /// `steps` with `s` added: a step that continues the last one joins it (sRGB→P3 then P3→Adobe
     /// is sRGB→Adobe), and one that comes back to where it started cancels out. nil = no steps.
     public static func appending(_ s: ColorReinterpretation, to steps: [ColorReinterpretation]?) -> [ColorReinterpretation]? {
         var out = steps ?? []
-        if let last = out.last, last.to == s.from, last.absolute == s.absolute {
+        if s.gray == true, out.last?.gray == true { return out }
+        if let last = out.last, last.to == s.from, last.absolute == s.absolute, last.gray != true, s.gray != true {
             out[out.count - 1] = ColorReinterpretation(from: last.from, to: s.to, absolute: s.absolute)
         } else {
             out.append(s)
         }
-        out.removeAll { $0.from == $0.to || ($0.absolute == true && DocumentColorProfile.whiteShift(from: $0.from, to: $0.to) == nil) }
+        out.removeAll { $0.gray != true && ($0.from == $0.to || ($0.absolute == true && DocumentColorProfile.whiteShift(from: $0.from, to: $0.to) == nil)) }
         return out.isEmpty ? nil : out
     }
 
@@ -62,7 +72,9 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
     public static func apply(_ img: CIImage, _ steps: [ColorReinterpretation]?) -> CIImage {
         guard let steps, !steps.isEmpty else { return img }
         var out = img
-        for s in steps where s.from != s.to {
+        for s in steps where s.from != s.to || s.gray == true {
+            if s.gray == true || s.from.isGray { out = DocumentColorProfile.apply(Array(repeating: GrayProfile.weights, count: 3), out) }
+            if s.gray == true { continue }
             if s.absolute == true {
                 if let m = DocumentColorProfile.whiteShift(from: s.from, to: s.to) { out = DocumentColorProfile.apply(m, out) }
                 continue
@@ -110,6 +122,7 @@ extension DocColorSpace {
             let pairs: [(CFString, DocColorSpace)] = [
                 (CGColorSpace.sRGB, .sRGB), (CGColorSpace.extendedSRGB, .sRGB), (CGColorSpace.displayP3, .displayP3),
                 (CGColorSpace.extendedDisplayP3, .displayP3), (CGColorSpace.adobeRGB1998, .adobeRGB), (CGColorSpace.rommrgb, .proPhotoRGB),
+                (CGColorSpace.genericGrayGamma2_2, .grayGamma22), (CGColorSpace.extendedGray, .grayGamma22),
             ]
             if let hit = pairs.first(where: { $0.0 == n }) { return hit.1 }
         }
@@ -121,6 +134,8 @@ extension DocColorSpace {
         let head = icc.prefix(4096)
         // descriptions are ASCII (desc) or UTF-16 (mluc): read both ways
         let s = String(decoding: head, as: UTF8.self) + String(decoding: head.filter { $0 != 0 }, as: UTF8.self)
+        if s.contains("Gray Gamma 2.2") { return .grayGamma22 }           // Photoshop's, and Apple's Generic one
+        if s.contains("Gray Gamma 1.8") || s.contains("Generic Gray Profile") { return .grayGamma18 }
         if s.contains("Display P3") { return .displayP3 }
         if s.contains("Adobe RGB (1998)") || s.contains("AdobeRGB") { return .adobeRGB }
         if s.contains("ProPhoto") || s.contains("ROMM") { return .proPhotoRGB }
@@ -136,6 +151,8 @@ extension DocColorSpace {
         case "displayp3", "p3": return .displayP3
         case "adobergb", "adobergb1998", "adobe": return .adobeRGB
         case "prophotorgb", "prophoto", "rommrgb", "romm": return .proPhotoRGB
+        case "graygamma22", "greygamma22", "gray", "grey": return .grayGamma22
+        case "graygamma18", "greygamma18": return .grayGamma18
         default: return nil
         }
     }
@@ -155,6 +172,8 @@ public enum DocumentColorProfile {
         if flatten, needsFlattening(doc) { try DocumentLayerOps.flatten(in: &doc, renderer: renderer) }
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
+        let crossing = old.isGray != profile.isGray                     // DocumentGrayscale.swift
+        if crossing, profile.isGray { DocumentMode.dropColorAdjustments(&doc) }
         let shift = intent.effective == .absoluteColorimetric ? whiteShift(from: old, to: profile) : nil
         let format = DocPixelFormat(space: profile, bits: doc.canvas.bitDepth)
         let package = renderer.package
@@ -163,21 +182,28 @@ public enum DocumentColorProfile {
             if let hit = rewritten[id] { return hit }
             guard var img = CIImage(contentsOf: package.assetURL(id)) else { return id }
             img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+            if let g = old.gray { img = g.decode(g.encode(img)) }
             if let shift { img = apply(shift, img) }
-            guard let cg = convertedBitmap(img, format, dither: dither) else { return id }
+            guard let cg = convertedBitmap(img, format, dither: dither, gray: old.isGray) else { return id }
             let new = try package.addAsset(image: cg, format: format)
             rewritten[id] = new
             return new
         }
         let colour: (RGB) -> RGB = { c in
+            let c = old.gray.map { $0.color($0.numbers(c)) } ?? c
             let shifted = shift.map { apply($0, c) } ?? c
             return DocumentPixels.compositorColor(DocumentPixels.documentNumbers(shifted, in: profile), from: profile)
         }
         let step = shift == nil ? nil : ColorReinterpretation(from: old, to: profile, absolute: true)
+        var cross = crossing ? GrayCrossing(toGray: profile.isGray, color: colour, package: package) : nil
         func fix(_ l: inout DocLayer) throws {
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }
+            try cross?.layer(&l)
             switch l.content {
             case .image(var i):
+                if crossing, old.isGray {
+                    i.reinterpret = ColorReinterpretation.appending(.gray(from: old, to: profile), to: i.reinterpret); l.content = .image(i)
+                }
                 if let step { i.reinterpret = ColorReinterpretation.appending(step, to: i.reinterpret); l.content = .image(i) }
             case .paint(var p):
                 if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }
@@ -199,16 +225,22 @@ public enum DocumentColorProfile {
             }
         }
         for k in doc.layers.indices { try fix(&doc.layers[k]) }
+        if cross != nil {
+            for k in doc.comps.indices { try cross?.comp(&doc.comps[k]) }
+            if var s = doc.lastState { try cross?.comp(&s); doc.lastState = s }
+            if var s = doc.compLook { try cross?.comp(&s); doc.compLook = s }
+        }
         doc.canvas.colorSpace = profile
         renderer.invalidate()
     }
 
     /// A linear image as a stored bitmap in `f`; 8-bit with `dither` goes through 16 bits and
     /// `DocumentPixels.eightBit`.
-    static func convertedBitmap(_ img: CIImage, _ f: DocPixelFormat, dither: Bool) -> CGImage? {
+    /// `gray`: the picture is grey, so its channels dither as one.
+    static func convertedBitmap(_ img: CIImage, _ f: DocPixelFormat, dither: Bool, gray: Bool = false) -> CGImage? {
         guard f.bits == 8, dither else { return DocumentPixels.cgImage(img, f) }
         guard let sixteen = DocumentPixels.cgImage(img, DocPixelFormat(space: f.space, bits: 16)) else { return nil }
-        return DocumentPixels.eightBit(sixteen, space: f.space, dither: true)
+        return DocumentPixels.eightBit(sixteen, space: f.space, dither: true, gray: gray)
     }
 
     // MARK: Absolute Colorimetric
@@ -218,6 +250,7 @@ public enum DocumentColorProfile {
         switch p {
         case .sRGB, .adobeRGB: (0.9505, 1, 1.0891)       // ICC v2, D65
         case .proPhotoRGB, .displayP3: d50               // D50 (Display P3 is ICC v4: always D50)
+        case .grayGamma22, .grayGamma18: d50
         }
     }
     static let d50 = (0.9642, 1.0, 0.8249)
@@ -274,9 +307,11 @@ public enum DocumentColorProfile {
 
     /// Edit ▸ Assign Profile: the document's numbers stay, read in `profile` from now on, so its
     /// look changes. Pixel layers' bitmaps are re-tagged (new assets in `package`).
+    /// The profile has to be one of the document's mode, as in Photoshop: a grey one for Grayscale.
     public static func assign(_ doc: inout PhotonDocument, to profile: DocColorSpace, package: DocumentPackage) throws {
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
+        guard profile.isGray == old.isGray else { throw WrongMode(profile: profile) }
         let step = ColorReinterpretation(from: old, to: profile)
         var retagged: [String: String] = [:]
         func retag(_ id: String) throws -> String {
@@ -317,6 +352,14 @@ public enum DocumentColorProfile {
         doc.canvas.colorSpace = profile
     }
 
+    public struct WrongMode: LocalizedError {
+        public let profile: DocColorSpace
+        public var errorDescription: String? {
+            profile.isGray ? "\(profile.profileName) is a grey profile: only a Grayscale document can have it assigned."
+                : "\(profile.profileName) is an RGB profile: a Grayscale document can't have it assigned."
+        }
+    }
+
     // MARK: Re-reading colours
 
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -326,6 +369,7 @@ public enum DocumentColorProfile {
     /// in `to`, back as the compositor's numbers (outside 0…1 when sRGB can't hold the result).
     public static func reinterpret(_ c: RGB, from: DocColorSpace, as to: DocColorSpace) -> RGB {
         guard from != to else { return c }
+        if let f = from.gray, let t = to.gray { return t.color(f.numbers(c)) }
         let a = CGColor(colorSpace: extendedSRGB, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1])
         guard let n = a?.converted(to: from.cgSpace, intent: .relativeColorimetric, options: nil)?.components, n.count >= 3,
               let b = CGColor(colorSpace: to.cgSpace, components: [n[0], n[1], n[2], 1]),

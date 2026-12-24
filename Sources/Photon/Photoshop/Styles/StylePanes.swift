@@ -11,7 +11,7 @@ struct BlendingOptionsPane: View {
     @State private var channel: BlendIfChannel = .gray
 
     var body: some View {
-        let isGroup = editor.work.isGroup
+        let isGroup = editor.work.isGroup, gray = editor.doc.document.canvas.isGray
         VStack(alignment: .leading, spacing: 14) {
             Text("Blending Options").font(.headline)
             FXSection(title: "General Blending") {
@@ -27,9 +27,13 @@ struct BlendingOptionsPane: View {
             FXSection(title: "Advanced Blending") {
                 FXPercent(label: "Fill Opacity:", value: binding(\.fill))
                 FXRow(label: "Channels:") {
-                    Toggle("R", isOn: adv(\.red)).toggleStyle(.checkbox)
-                    Toggle("G", isOn: adv(\.green)).toggleStyle(.checkbox)
-                    Toggle("B", isOn: adv(\.blue)).toggleStyle(.checkbox)
+                    if gray {
+                        Toggle("Gray", isOn: .constant(true)).toggleStyle(.checkbox).disabled(true)       // the only one
+                    } else {
+                        Toggle("R", isOn: adv(\.red)).toggleStyle(.checkbox)
+                        Toggle("G", isOn: adv(\.green)).toggleStyle(.checkbox)
+                        Toggle("B", isOn: adv(\.blue)).toggleStyle(.checkbox)
+                    }
                 }
                 FXRow(label: "Knockout:") {
                     Picker("", selection: adv(\.knockout)) {
@@ -51,7 +55,7 @@ struct BlendingOptionsPane: View {
             FXSection(title: "Blend If") {
                 FXRow(label: "Blend If:") {
                     Picker("", selection: $channel) {
-                        ForEach(BlendIfChannel.allCases) { Text($0.label).tag($0) }
+                        ForEach(gray ? [.gray] : BlendIfChannel.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden().frame(width: 100)
                 }
