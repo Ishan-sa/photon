@@ -116,19 +116,24 @@ extension PSTool {
     /// Blur / Sharpen: the whole picture filtered, shown through `cov`.
     private var filtered: CGImage?
     private var cov: CGContext?
+    /// The same through a brush with settings.
+    private var build: BrushBuild?
     /// Smudge / Mixer: the picture, worked on.
     var patch: PixelPatch?
     private(set) var k: CGFloat = 1
     private var gradient: CGGradient?
     private var shown: PaintPreview { .shared }
 
-    func begin(doc: DocumentModel, k: CGFloat, filtered: CGImage?, patch: PixelPatch?, size: CGSize, hardness: Double, selection: Mask?) {
+    func begin(doc: DocumentModel, k: CGFloat, filtered: CGImage?, patch: PixelPatch?, size: CGSize, hardness: Double, selection: Mask?,
+               brush: (mark: BrushMark, size: Double)? = nil) {
         end()
         self.k = k
         self.filtered = filtered
         self.patch = patch
         shown.begin(doc: doc, k: k, size: size, selection: selection)
-        if filtered != nil {
+        if filtered != nil, let brush {
+            build = BrushBuild(brush.mark, size: brush.size, flow: 1, opacity: 1, W: Double(size.width), H: Double(size.height), area: CGRect(origin: .zero, size: size))
+        } else if filtered != nil {
             cov = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                             bitmapInfo: CGImageAlphaInfo.none.rawValue)
             let hard = CGFloat(min(max(hardness / 100, 0), 0.99))
@@ -156,6 +161,19 @@ extension PSTool {
         }
     }
 
+    /// Blur / Sharpen with a brush with settings, to preview px `p`.
+    func paint(_ p: CGPoint, _ pen: PenPoint) {
+        guard let build, let filtered else { return }
+        let r = build.add(p, pen)
+        guard !r.isNull else { return }
+        shown.replace(r) { ctx, a in
+            guard let part = filtered.cropping(to: a), let m = build.picture(a)?.mask else { return }
+            let here = CGRect(origin: .zero, size: a.size)
+            ctx.clip(to: here, mask: m)
+            ctx.draw(part, in: here)
+        }
+    }
+
     /// Smudge / Mixer: the patch's pixels in `rect` (preview px, top-left) show.
     func show(_ rect: CGRect) {
         guard let patch else { return }
@@ -172,7 +190,7 @@ extension PSTool {
 
     func clear() { shown.clear(); end() }
 
-    private func end() { filtered = nil; cov = nil; patch = nil; gradient = nil }
+    private func end() { filtered = nil; cov = nil; build = nil; patch = nil; gradient = nil }
 }
 
 final class PixelBrushToolHandler: CanvasToolHandler {
@@ -199,6 +217,8 @@ final class PixelBrushToolHandler: CanvasToolHandler {
     private var radius: CGFloat = 1
     private var hardness: Double = 50
     private var previewDabber = PaintRaster.Dabber(spacing: 1)
+    /// Smudge and Mixer with a brush with settings: its dabs on the preview.
+    private var previewTips: TipWalker?
     private var mixerStart = PixelBrush.MixerBrushLoad()
     private var previewLoad = PixelBrush.MixerBrushLoad()
     private var finger: RGB?
@@ -231,6 +251,8 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         radius = max(0.5, session.brushSize / 2)
         hardness = session.brushHardness
         points = [e.point]
+        LiveBrush.shared.begin(e, points: 1, doc: doc, session: session)
+        event = e
         curve = StrokeCurve(tolerance: 0.25 / min(1, max(doc.viewScale, 0.01)))
         _ = curve.add(e.point)
         lastFed = e.point
@@ -248,19 +270,23 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         doc.brushSpot.point = e.point
         guard active, hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= 0.5 else { return }
         lastFed = e.point
+        event = e
         extend(curve.add(e.point))
     }
+
+    private var event: CanvasEvent?
 
     private func extend(_ new: [(CGPoint, Double)]) {
         guard !new.isEmpty else { return }
         points += new.map(\.0)
+        if let event { LiveBrush.shared.add(new.count, event) }
         addPreview(new.map(\.0))
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard active else { return }
         active = false
-        defer { source = nil; points = [] }
+        defer { source = nil; points = []; previewTips = nil; LiveBrush.shared.end() }
         extend(hypot(e.point.x - lastFed.x, e.point.y - lastFed.y) >= 0.5 ? curve.add(e.point) : [])
         extend(curve.finish())
         if !alphas.isEmpty {
@@ -373,15 +399,19 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         guard let small = ctx.makeImage() else { return }
         let rk = radius * k
         previewDabber = PaintRaster.Dabber(spacing: spacing(rk))
+        let mark = LiveBrush.shared.mark
+        previewTips = tool == .blur || tool == .sharpen ? nil : mark.flatMap { TipWalker($0, size: rk * 2, within: CGRect(x: 0, y: 0, width: w, height: h)) }
         switch tool {
         case .blur, .sharpen:
             var f = PixelBrush.focus(small, tool == .blur ? .blur : .sharpen, strength: settings.strength(tool),
                                      protectDetail: settings.protectDetail, scale: Double(k))
             if let fi = f { f = PixelBrush.apply(settings.mode(tool), result: fi, over: small) }
-            preview.begin(doc: doc, k: k, filtered: f, patch: nil, size: CGSize(width: w, height: h), hardness: hardness, selection: doc.selection)
+            preview.begin(doc: doc, k: k, filtered: f, patch: nil, size: CGSize(width: w, height: h), hardness: hardness, selection: doc.selection,
+                          brush: mark.map { ($0, Double(rk * 2)) })
         default:
             previewLoad = mixerStart
-            previewFinger = tool == .smudge ? .init(radius: rk, hardness: hardness, strength: settings.smudgeStrength / 100, color: finger) : nil
+            previewFinger = tool != .smudge ? nil : previewTips.map { .init(r: $0.r, strength: settings.smudgeStrength / 100, color: finger) }
+                ?? .init(radius: rk, hardness: hardness, strength: settings.smudgeStrength / 100, color: finger)
             preview.begin(doc: doc, k: k, filtered: nil, patch: PixelPatch(cgImage: small), size: CGSize(width: w, height: h), hardness: hardness, selection: doc.selection)
         }
     }
@@ -396,6 +426,7 @@ final class PixelBrushToolHandler: CanvasToolHandler {
     private func addPreview(_ new: [CGPoint]) {
         if let c = channelPreview { c.add(new); return }
         let k = preview.k
+        if LiveBrush.shared.mark != nil { addTips(new); return }
         let dabs = new.flatMap { previewDabber.add(CGPoint(x: $0.x * k, y: $0.y * k)) }
         guard !dabs.isEmpty else { return }
         let rk = radius * k, centres = dabs.map(\.0)
@@ -417,6 +448,20 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         }
     }
 
+    /// The same with a brush with settings.
+    private func addTips(_ new: [CGPoint]) {
+        let k = preview.k, pens = LiveBrush.shared.pens.suffix(new.count), at = zip(new.map { CGPoint(x: $0.x * k, y: $0.y * k) }, pens)
+        if tool == .blur || tool == .sharpen { for (p, pen) in at { preview.paint(p, pen) }; return }
+        let tips = at.flatMap { previewTips?.add($0, $1) ?? [] }
+        guard !tips.isEmpty, let r = previewTips?.r, var patch = preview.patch else { return }
+        preview.patch = nil
+        if tool == .smudge { previewFinger?.smudge(&patch, dabs: tips) } else {
+            PixelBrush.mix(&patch, dabs: tips, r: r, radius: radius * k, settings: settings.mixer, brush: &previewLoad, spacing: spacing(radius * k))
+        }
+        preview.patch = patch
+        preview.show(PixelBrush.box(tips.map(\.centre), radius: CGFloat(r), within: CGRect(x: 0, y: 0, width: patch.width, height: patch.height)))
+    }
+
     // MARK: Commit
 
     /// The stroke's settings for PhotonCore.
@@ -434,6 +479,8 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         j.mode = tool == .mixerBrush ? .normal : settings.mode(tool)
         j.finger = finger
         j.mixer = settings.mixer
+        j.brush = LiveBrush.shared.mark
+        j.pen = LiveBrush.shared.track(pressure: true)
         return j
     }
 

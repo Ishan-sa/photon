@@ -63,7 +63,8 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         source = asset
         clip = doc.selection.flatMap { try? PaintOps.clip($0, for: layer, in: doc.document, package: doc.package) }
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
-        pressures = points.map { _ in PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure }
+        LiveBrush.shared.begin(e, points: points.count, doc: doc, session: session)
+        pressures = points.map { _ in pressureOn ? e.pressure : 1 }
         if let s = stroke(doc: doc, session: session) { doc.live { d in PaintOps.append(.stroke(s), to: id, in: &d) } }
     }
 
@@ -71,16 +72,18 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         doc.brushSpot.point = e.point
         guard layerID != nil || greys != nil, let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= max(1, session.brushSize * 0.05) else { return }
         points.append(e.point)
-        pressures.append(PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure)
+        pressures.append(pressureOn ? e.pressure : 1)
+        LiveBrush.shared.add(1, e)
         update(doc: doc, session: session)
     }
 
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
-        defer { layerID = nil; source = nil; points = []; pressures = []; clip = nil; greys = nil }
+        defer { layerID = nil; source = nil; points = []; pressures = []; clip = nil; greys = nil; LiveBrush.shared.end() }
         guard layerID != nil || greys != nil else { return }
         if let last = points.last, hypot(e.point.x - last.x, e.point.y - last.y) >= 0.5 {
             points.append(e.point)
             pressures.append(pressures.last ?? 1)
+            LiveBrush.shared.rest()
             update(doc: doc, session: session)
         }
         if let g = greys {
@@ -129,7 +132,8 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         source = "earlier"
         clip = doc.selection
         if e.modifiers.contains(.shift), let lp = doc.maskToolState.lastPoint { points = [lp, e.point] } else { points = [e.point] }
-        pressures = points.map { _ in PaintSettings.shared.pressure.isEmpty ? 1 : e.pressure }
+        LiveBrush.shared.begin(e, points: points.count, doc: doc, session: session)
+        pressures = points.map { _ in pressureOn ? e.pressure : 1 }
         update(doc: doc, session: session)
     }
 
@@ -165,13 +169,16 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
         let ps = PaintSettings.shared
         let em: PaintOps.EraserMode? = session.tool == .eraser ? ps.eraserMode : nil
         let block = em == .block, pencil = em == .pencil
-        let usePressure = !block && !ps.pressure.isEmpty && pressures.contains { $0 < 0.999 }
-        return DocHistoryBrush.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, source: source,
+        let usePressure = !block && pressureOn && pressures.contains { $0 < 0.999 }
+        var s = DocHistoryBrush.stroke(points, pressures: usePressure ? pressures : nil, layer: l, in: doc.document, source: source,
                                       diameter: block ? PaintToolHandler.blockSize(doc) : session.brushSize,
                                       hardness: session.brushHardness / 100,
                                       opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100,
                                       spacing: ps.spacing / 100, clip: clip, aliased: pencil, square: block, pressure: ps.pressure)
+        if !block { LiveBrush.shared.dress(&s.stroke, pressure: false) }
+        return s
     }
+    private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty || LiveBrush.shared.mark != nil }
 
     /// Replaces the stroke being painted (the last item) with the longer one.
     private func update(doc: DocumentModel, session: DocumentSession) {

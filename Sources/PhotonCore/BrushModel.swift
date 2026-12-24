@@ -346,7 +346,7 @@ public struct PenTrack: Codable, Equatable, Hashable, Sendable {
     }
 
     /// The pen at point `i`.
-    func at(_ i: Int) -> PenPoint {
+    public func at(_ i: Int) -> PenPoint {
         func v(_ a: [Double]?, _ or: Double) -> Double { a.flatMap { i < $0.count && $0[i].isFinite ? $0[i] : nil } ?? or }
         return PenPoint(pressure: min(max(v(pressure, 1), 0), 1), tiltX: min(max(v(tiltX, 0), -1), 1), tiltY: min(max(v(tiltY, 0), -1), 1),
                         rotation: v(rotation, 0).truncatingRemainder(dividingBy: 360), wheel: min(max(v(wheel, 1), 0), 1))
@@ -365,7 +365,7 @@ public struct PenPoint: Equatable, Hashable, Sendable {
     var azimuth: Double { tiltX == 0 && tiltY == 0 ? 0 : atan2(-tiltY, tiltX) * 180 / .pi }
 
     /// Part way to another.
-    func to(_ o: PenPoint, _ u: Double) -> PenPoint {
+    public func to(_ o: PenPoint, _ u: Double) -> PenPoint {
         func l(_ a: Double, _ b: Double) -> Double { a + (b - a) * u }
         let turn = (o.rotation - rotation + 540).truncatingRemainder(dividingBy: 360) - 180
         return PenPoint(pressure: l(pressure, o.pressure), tiltX: l(tiltX, o.tiltX), tiltY: l(tiltY, o.tiltY),

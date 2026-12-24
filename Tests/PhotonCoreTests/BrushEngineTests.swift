@@ -256,4 +256,68 @@ struct BrushEngineTests {
         let m = Grey(MaskRenderer.bitmap([MaskItem(.add, .stroke(b))], w: 200, h: 100))
         #expect(m[50, 50] == 255 && m[50, 65] == 0)
     }
+
+    // MARK: The other tools
+
+    /// A tip that is only its top half.
+    private static let half: BrushTipImage = {
+        let t = BrushTipImage(width: 20, height: 20, bytes: (0..<400).map { $0 < 200 ? 255 : 0 })!
+        BrushTips.add(t)
+        return t
+    }()
+
+    @Test func tipDabsHaveTheTipsShape() throws {
+        var s = BrushSettings(tip: BrushTip(spacing: 0.5, sample: Self.half.id))
+        var t = BrushTransfer(); t.opacity = BrushDynamic(control: .penPressure); s.transfer = t
+        var w = try #require(TipWalker(BrushMark(s, seed: 3), size: 40, within: CGRect(x: 0, y: 0, width: 200, height: 100)))
+        var dabs = w.add(CGPoint(x: 50, y: 50), PenPoint(pressure: 0.5))
+        dabs += w.add(CGPoint(x: 110, y: 50), PenPoint(pressure: 0.5))
+        #expect(dabs.count == 4 && abs((dabs.last?.centre.x ?? 0) - 110) < 0.01, "\(dabs.map(\.centre))")
+        let d = try #require(dabs.first), n = 2 * w.r + 1
+        #expect(d.weights.count == n * n && d.weights[(w.r - 10) * n + w.r] > 0.98 && d.weights[(w.r + 10) * n + w.r] == 0)
+        #expect(abs(d.strength - 0.5) < 0.01)
+    }
+
+    @Test func smudgeAndMixerFollowTheTip() throws {
+        // black left, white right; the tip's upper half drags, its lower half doesn't touch
+        let img = try #require(PixelBrushTests.halves(120, 80).cgImage())
+        for kind in [PixelBrush.Kind.smudge, .mixer] {
+            var j = PixelBrush.Job(kind: kind, points: [CGPoint(x: 40, y: 40), CGPoint(x: 85, y: 40)], radius: 15)
+            j.strength = 90
+            j.brush = BrushMark(BrushSettings(tip: BrushTip(spacing: 0.1, sample: Self.half.id)), seed: 5)
+            var load = PixelBrush.MixerBrushLoad.color(RGB(1, 0, 0))
+            let r = try #require(PixelBrush.work(j, source: img, brush: &load))
+            let p = try #require(PixelPatch(cgImage: r.image))
+            func at(_ x: Int, _ y: Int) -> Float { p.px[((y - Int(r.rect.minY)) * p.width + x - Int(r.rect.minX)) * 4 + 1] }
+            #expect(at(66, 33) < 0.9, "\(kind): the upper half drags black in, \(at(66, 33))")
+            #expect(at(66, 47) > 0.99, "\(kind): the lower half leaves it, \(at(66, 47))")
+        }
+    }
+
+    @Test func cloneAndMasksTakeTheTip() throws {
+        var b = BrushStroke(points: [CurvePoint(0.5, 0.5)], size: 0.2, hardness: 1)
+        b.brush = BrushMark(BrushSettings(tip: BrushTip(spacing: 1, sample: Self.half.id)), seed: 5)
+        let cg = TestImages.cgImage(200, 100) { x, _ in x < 60 ? (0, 0, 0) : (204, 204, 204) }
+        let out = TestImages.srgb8(Retouch(strokes: [RetouchStroke(heal: false, stroke: b, dx: -0.35, dy: 0)]).apply(to: CIImage(cgImage: cg)))
+        #expect(out.p[(42 * out.w + 100) * 4] < 10 && out.p[(58 * out.w + 100) * 4] > 200)
+    }
+
+    // MARK: Pictures
+
+    @Test func previewsShowTheBrush() throws {
+        func ink(_ i: CGImage, _ x: Range<Int>) -> Int {
+            let g = TestImages.srgb8(CIImage(cgImage: i)).p
+            return x.reduce(0) { n, x in (0..<i.height).reduce(n) { $0 + Int(g[($1 * i.width + x) * 4 + 3]) } }
+        }
+        let plain = try #require(BrushSettings(tip: BrushTip(diameter: 300, hardness: 1, spacing: 0.1)).strokePicture(width: 200, height: 40))
+        #expect(plain.width == 200 && plain.height == 40 && ink(plain, 90..<110) > 0)
+        var s = BrushSettings(tip: BrushTip(diameter: 300, hardness: 1, spacing: 0.1)); s.shape = ShapeDynamics()
+        let pen = try #require(s.strokePicture(width: 200, height: 40))
+        // thinner at the ends than the plain one, the same in the middle
+        #expect(ink(pen, 14..<24) * 2 < ink(plain, 14..<24) && abs(ink(pen, 95..<105) - ink(plain, 95..<105)) < ink(plain, 95..<105) / 8)
+        let tip = try #require(BrushSettings(tip: BrushTip(diameter: 300, sample: Self.half.id)).tipPicture(side: 32))
+        let g = TestImages.srgb8(CIImage(cgImage: tip)).p
+        #expect(g[(9 * 32 + 16) * 4 + 3] > 240 && g[(24 * 32 + 16) * 4 + 3] == 0)
+        #expect(BrushSettings().strokePicture(width: 2, height: 2) == nil)
+    }
 }

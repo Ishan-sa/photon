@@ -15,6 +15,8 @@ struct BrushDab {
     var flipX = false, flipY = false
     /// The most it covers, and how much of that it adds.
     var opacity = 1.0, flow = 1.0
+    /// Transfer's two for the Mixer Brush.
+    var wet = 1.0, mix = 1.0
     /// Texture Each Tip's depth.
     var depth = 1.0
     var color = RGB.black
@@ -219,6 +221,8 @@ struct BrushWalker {
                 if let t = s.transfer {
                     d.opacity = value(t.opacity, pen, jOpacity)
                     d.flow = flow * value(t.flow, pen, jFlow)
+                    if !t.wetness.isOff { d.wet = value(t.wetness, pen, one()) }
+                    if !t.mix.isOff { d.mix = value(t.mix, pen, one()) }
                 }
                 if let t = s.texture, t.eachTip { d.depth = t.depth * value(t.depthJitter, pen, jDepth) }
                 if let c = s.color, c.perTip {
@@ -233,8 +237,8 @@ struct BrushWalker {
 }
 
 /// Paint built up over an area of a layer.
-final class BrushBuild {
-    let mark: BrushMark
+public final class BrushBuild {
+    public let mark: BrushMark
     /// The layer, and the part of it this covers (whole px, top-left origin).
     let W: Double, H: Double
     let x0: Int, y0: Int, w: Int, h: Int
@@ -257,9 +261,11 @@ final class BrushBuild {
     private var dirty: (x0: Int, y0: Int, x1: Int, y1: Int)?
     private var done = 0
 
-    var waiting: Bool { walker.waiting }
+    /// The first dab waits for the pointer to set off.
+    public var waiting: Bool { walker.waiting }
 
-    init?(_ mark: BrushMark, size: Double, flow: Double, opacity: Double, aliased: Bool = false, color: RGB = .black, W: Double, H: Double, area: CGRect) {
+    /// `size`: the brush, and `W`, `H` and `area`: the layer and the part of it to cover, all in the same px.
+    public init?(_ mark: BrushMark, size: Double, flow: Double, opacity: Double, aliased: Bool = false, color: RGB = .black, W: Double, H: Double, area: CGRect) {
         let a = area.integral
         guard a.width >= 1, a.height >= 1, a.width * a.height < 2e9, W >= 1, H >= 1 else { return nil }
         self.mark = mark; self.W = W; self.H = H; self.size = max(size, 0.5); self.aliased = aliased
@@ -296,13 +302,14 @@ final class BrushBuild {
 
     /// Lays the dabs up to a point, px; what they changed, px of the layer.
     @discardableResult
-    func add(_ p: CGPoint, _ pen: PenPoint) -> CGRect {
+    public func add(_ p: CGPoint, _ pen: PenPoint) -> CGRect {
         let a = walker.add(p, pen), b = second?.add(p, pen) ?? []
         return stamp(a, b)
     }
 
+    /// The stroke is over; what that changed.
     @discardableResult
-    func finish() -> CGRect { let a = walker.finish(), b = second?.finish() ?? []; return stamp(a, b) }
+    public func finish() -> CGRect { let a = walker.finish(), b = second?.finish() ?? []; return stamp(a, b) }
 
     // MARK: Stamping
 
@@ -527,7 +534,7 @@ final class BrushBuild {
     }
 
     /// The coverage over `box` (px of the layer, top-left origin), and the dabs' colours when they have their own.
-    func picture(_ box: CGRect) -> (mask: CGImage, colour: CGImage?)? {
+    public func picture(_ box: CGRect) -> (mask: CGImage, colour: CGImage?)? {
         settle()
         guard let m = Self.cut(shown, box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) else { return nil }
         return (m, shownTint.flatMap { Self.cut($0, box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) })
@@ -538,5 +545,60 @@ final class BrushBuild {
         let from = data + Int(b.minY) * c.bytesPerRow + Int(b.minX) * c.bitsPerPixel / 8
         return CGContext(data: from, width: Int(b.width), height: Int(b.height), bitsPerComponent: 8, bytesPerRow: c.bytesPerRow,
                          space: c.colorSpace ?? LayerRaster.gray, bitmapInfo: c.bitmapInfo.rawValue)?.makeImage()
+    }
+}
+
+// MARK: - For the tools that work pixel by pixel
+
+/// One dab of a brush with settings, for Smudge and the Mixer Brush.
+public struct TipDab: Sendable {
+    public var centre: CGPoint
+    /// How strongly the tip paints, brush-local rows of 2 × `TipWalker.r` + 1.
+    public var weights: [Float]
+    /// What Transfer leaves of the strength, the flow, the wetness and the mix, 0…1.
+    public var strength: Float, flow: Float, wet: Float, mix: Float
+}
+
+/// Lays such dabs along a stroke, as it comes.
+public struct TipWalker {
+    /// Half the side of the dabs' squares, less the middle px.
+    public let r: Int
+    private var walker: BrushWalker
+    private let stamp: BrushBuild
+    private var last: (dab: BrushDab, weights: [Float])?
+
+    /// `size`: the brush in the picture's px; `within`: the picture.
+    public init?(_ mark: BrushMark, size: CGFloat, within: CGRect) {
+        var s = mark.settings
+        s.texture = nil; s.dual = nil; s.color = nil; s.wetEdges = false
+        var tip = s; tip.scatter = nil                      // where the dabs land is not in their squares
+        r = max(1, Int((size / 2 * CGFloat(tip.reach)).rounded(.up)))
+        let side = 2 * r + 1
+        let m = BrushMark(s, seed: mark.seed), box = CGRect(x: 0, y: 0, width: side, height: side)
+        guard let b = BrushBuild(m, size: Double(size), flow: 1, opacity: 1, W: Double(side), H: Double(side), area: box) else { return nil }
+        stamp = b
+        walker = BrushWalker(m, size: max(Double(size), 0.5), flow: 1, color: .black, within: within)
+    }
+
+    public mutating func add(_ p: CGPoint, _ pen: PenPoint = PenPoint()) -> [TipDab] { walker.add(p, pen).map { dab($0) } }
+    public mutating func finish() -> [TipDab] { walker.finish().map { dab($0) } }
+
+    private mutating func dab(_ d: BrushDab) -> TipDab {
+        var here = d
+        here.x = Double(r) + 0.5; here.y = here.x; here.opacity = 1; here.flow = 1
+        let w: [Float]
+        if let l = last, !stamp.mark.settings.noise, l.dab.rx == here.rx, l.dab.ry == here.ry, l.dab.turn == here.turn, l.dab.flipX == here.flipX, l.dab.flipY == here.flipY {
+            w = l.weights
+        } else { w = stamp.weights(here); last = (here, w) }
+        return TipDab(centre: CGPoint(x: d.x, y: d.y), weights: w, strength: Float(d.opacity), flow: Float(d.flow), wet: Float(d.wet), mix: Float(d.mix))
+    }
+}
+
+extension BrushBuild {
+    /// One dab on its own.
+    fileprivate func weights(_ d: BrushDab) -> [Float] {
+        memset(paint, 0, w * h * 2)
+        _ = stamp([d], [])
+        return (0..<(w * h)).map { Float(paint[$0]) / 65535 }
     }
 }

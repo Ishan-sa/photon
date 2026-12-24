@@ -37,8 +37,9 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
         case .burn: session.foreground = flip ? .white : .black
         default: session.foreground = flip ? .black : .white            // sponge: white shows the effect
         }
-        MaskPaintToolHandler.shared.down(CanvasEvent(point: e.point, viewPoint: e.viewPoint, modifiers: e.modifiers.subtracting(.option),
-                                                     clickCount: e.clickCount, pressure: e.pressure), doc: doc, session: session)
+        var plain = e
+        plain.modifiers.subtract(.option)
+        MaskPaintToolHandler.shared.down(plain, doc: doc, session: session)
         session.foreground = saved
         active = true
     }
