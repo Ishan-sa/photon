@@ -29,6 +29,9 @@ struct LibraryCollection: NSViewRepresentable {
     let current: URL?
     /// Scroll to `current` when the view first comes up (the Grid; the filmstrip only follows changes).
     var scrollsToCurrentOnAppear = false
+    /// The Painter is in hand: a click or a drag paints the cells instead (as an eraser with ⌥).
+    var painter: PainterCursor?
+    enum PainterCursor { case paint, erase }
     /// One cell's SwiftUI view: the entry and its number in the list (from 0).
     let cell: (FilmstripEntry, Int) -> AnyView
 
@@ -80,6 +83,11 @@ struct LibraryCollection: NSViewRepresentable {
         let c = context.coordinator
         c.model = model
         c.cell = cell
+        if c.painter != painter {
+            c.painter = painter
+            if painter == nil { model.painter.end(model: model) }
+            if let cv = c.collectionView { cv.window?.invalidateCursorRects(for: cv) }
+        }
         guard let cv = c.collectionView, let layout = c.layout else { return }
         var reload = false, redraw = false
         if layout.itemSize != itemSize || layout.spacing != spacing || layout.inset != inset {
@@ -143,6 +151,8 @@ struct LibraryCollection: NSViewRepresentable {
         }
         private var indexMemo: [URL: Int]?
         private var bar: NSView?
+        var painter: PainterCursor?
+        private var painted: NSPoint?
         private var spot: LibraryDropSpot?
 
         func setEntries(_ e: [FilmstripEntry]) {
@@ -203,6 +213,35 @@ struct LibraryCollection: NSViewRepresentable {
         private func menu(for entry: FilmstripEntry) -> NSMenu? {
             guard case .photo(let p) = entry, let model else { return nil }
             return LRMenuNS.menu(LRContextMenu.photo(model, p, place: place == .grid ? .grid : .filmstrip))
+        }
+
+        // MARK: Painting
+
+        /// The Painter's button went down at `p` (the collection view's own points).
+        func paintDown(at p: NSPoint, erase: Bool) {
+            guard let model, model.painter.begin(erase: erase, model: model) else { return }
+            painted = p
+            paint(along: p)
+        }
+
+        /// It moved: the cells it crossed since are painted, also those a quick drag jumped over.
+        func paint(along p: NSPoint) {
+            guard let model, let layout, model.painter.isPainting else { return }
+            let from = painted ?? p, step = max(8, min(layout.itemSize.width, layout.itemSize.height) / 4)
+            painted = p
+            let n = max(1, Int((hypot(p.x - from.x, p.y - from.y) / step).rounded(.up)))
+            for k in 1...n {
+                let t = CGFloat(k) / CGFloat(n), q = CGPoint(x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t)
+                // (looked up afresh each time: a filter can take a painted photo away)
+                for i in layout.indices(in: CGRect(origin: q, size: CGSize(width: 1, height: 1))) where i < entries.count && layout.frame(i).contains(q) {
+                    if case .photo(let item) = entries[i] { model.painter.paint(item, model: model) }
+                }
+            }
+        }
+
+        func paintUp() {
+            painted = nil
+            if let model { model.painter.end(model: model) }
         }
 
         // MARK: Scrolling
@@ -347,6 +386,38 @@ final class LibraryCollectionView: NSCollectionView {
     override func layout() {
         super.layout()
         coordinator?.didLayout()
+    }
+
+    // With the Painter in hand the cells get no clicks: their stars, flags and arrows would take them.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let v = super.hitTest(point)
+        guard v != nil, coordinator?.painter != nil else { return v }
+        if let e = NSApp.currentEvent, e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control)) { return v }
+        return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { coordinator?.painter != nil || super.acceptsFirstMouse(for: event) }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if let p = coordinator?.painter { addCursorRect(visibleRect, cursor: p == .erase ? PainterArt.erase : PainterArt.paint) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let c = coordinator, c.painter != nil else { super.mouseDown(with: event); return }
+        window?.makeFirstResponder(nil)          // the toolbar's keyword field has what's typed already
+        c.paintDown(at: convert(event.locationInWindow, from: nil), erase: event.modifierFlags.contains(.option))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let c = coordinator, c.painter != nil else { super.mouseDragged(with: event); return }
+        autoscroll(with: event)
+        c.paint(along: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let c = coordinator, c.painter != nil else { super.mouseUp(with: event); return }
+        c.paintUp()
     }
 
     /// As long as the cells need along the strip: NSCollectionView sizes itself to a custom layout

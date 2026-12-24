@@ -103,6 +103,8 @@ final class LibraryModel {
     /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
     let collections = LibraryCollections()
     let keywords = LibraryKeywords()
+    /// The Grid's spray can (Library/LibraryPainter.swift).
+    let painter = LibraryPainter()
 
     init() { keywords.catalog = catalog }
 
@@ -1150,6 +1152,14 @@ final class LibraryModel {
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
         return failure
+    }
+
+    /// The marks changed since step `stamp` as one step (a stroke of the Painter).
+    func joinMarks(after stamp: Int, name: String) {
+        var list: [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] = []
+        while let s = libraryUndo.last, s.stamp > stamp, case .marks(let c) = s.change { list = c + list; libraryUndo.removeLast() }
+        guard !list.isEmpty else { return }
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(list)))
     }
 
     /// A change to the Keyword List (and to the photos with those keywords) as one step.

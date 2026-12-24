@@ -95,6 +95,9 @@ struct KeywordMetadataMenu: View {
         Button("Set Keyword Shortcut…") { s.dialog = .shortcut }.keyboardShortcut("k", modifiers: [.command, .option, .shift])
         Button(s.sets.shortcut.isEmpty ? "Toggle Keyword Shortcut  (⇧K)" : "Toggle Keyword “\(s.shortcutText)”  (⇧K)") { s.toggleShortcut(model: model) }
             .disabled(!library || model.current == nil || s.sets.shortcut.isEmpty)
+        Divider()
+        Button((model.painter.isActive(model) ? "✓ " : "") + "Enable Painting") { model.painter.toggle(model) }
+            .keyboardShortcut("k", modifiers: [.command, .option]).disabled(!library)
     }
 }
 

@@ -80,6 +80,7 @@ import PhotonCore
             if model.module == .book, BookSession.shared.cell != nil { BookSession.shared.cell = nil; return true }
             if model.module == .print, PrintSession.shared.cell != nil { PrintSession.shared.cell = nil; return true }
             if model.fullPreview { model.fullPreview = false; return true }
+            if model.painter.isActive(model) { model.painter.isOn = false; return true }
             if model.pendingPick != nil { model.pendingPick = nil; return true }
             if model.targeted != nil { model.targeted = nil; return true }
             if model.clippingPreview != nil { model.clippingPreview = nil; return true }
@@ -203,6 +204,7 @@ import PhotonCore
         case .previousKeywordSet: m.keywords.sets.cycle(back: true, model: m)
         case .toggleKeywordShortcut: m.keywords.sets.toggleShortcut(model: m)
         case .setKeywordShortcut: m.keywords.sets.dialog = .shortcut
+        case .enablePainting: m.painter.toggle(m)
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()

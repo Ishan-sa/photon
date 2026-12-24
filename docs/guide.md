@@ -107,6 +107,8 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 **The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
 
+**The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
+
 ## Slideshow
 
 **Slideshow** (⌥⌘5) plays your photos full screen. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.

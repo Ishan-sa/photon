@@ -81,6 +81,7 @@ Keys in Photos never fire in Compose, and vice versa.
 | ⌥0 / ⌥⇧0 | Next / previous keyword set |
 | ⇧K | Add / remove the keyword shortcut |
 | ⌥⇧⌘K | Set keyword shortcut |
+| ⌥⌘K | Enable painting (the Grid's Painter) |
 | ⌘[ / ⌘] | Rotate left / right |
 | ⇧⌘I | Import |
 | ⌘N | New collection (Library) |
