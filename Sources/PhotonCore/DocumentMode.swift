@@ -30,6 +30,7 @@ public enum DocumentMode {
                 return new
             }
             func fix(_ l: inout DocLayer) throws {
+                try l.generative?.rewriteAssets(rewrite)
                 switch l.content {
                 case .paint(var p):
                     if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }

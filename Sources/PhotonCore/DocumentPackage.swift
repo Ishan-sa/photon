@@ -325,6 +325,7 @@ extension PhotonDocument {
             }
         }
         for l in allLayers {
+            if l.isGenerative, let g = l.generative { s.formUnion(g.variations.map(\.assetID)) }
             if let m = l.mask { mask(m.mask) }
             if let m = l.filterMask { mask(m.mask) }
             for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) } }
