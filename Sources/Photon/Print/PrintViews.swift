@@ -80,6 +80,7 @@ struct PrintCentre: View {
         case .success(let v):
             picture = v.0; problem = nil
             if s.placed != v.1 { s.placed = v.1 }
+            if LRSystem.harness { s.drawn = (v.0, (s.drawn?.times ?? 0) + 1) }
         case .failure(let e): problem = e.localizedDescription
         }
     }
@@ -283,6 +284,8 @@ private struct PrintCellView: View {
 
     var body: some View {
         let r = place.rect.applying(.init(scaleX: k, y: k)), on = s.cell == place.cell
+        // ⌘ held: the photo moves in its cell, as in Lightroom, and the cell stays
+        let photo = slid != nil || ModifierState.shared.command && s.slides(place.cell)
         ZStack {
             Color.clear.contentShape(Rectangle())
             if place.source == nil { Rectangle().fill(Color.gray.opacity(0.15)) }
@@ -298,11 +301,20 @@ private struct PrintCellView: View {
                     }
                 }
             }
+            if photo {
+                MouseTracker(cursor: slid == nil ? .openHand : .closedHand, threshold: 2,
+                             onDoubleClick: { s.centre(place.cell) },
+                             onDrag: { m in
+                                 if slid == nil { slid = s.offset(place.cell); s.sliding = true }
+                                 s.slide(place.cell, from: slid!, by: CGSize(width: m.translation.width / k, height: m.translation.height / k))
+                             },
+                             onEnd: { _ in slid = nil; s.sliding = false },
+                             onPress: { _ in s.cell = place.cell })
+            }
         }
         .frame(width: r.width, height: r.height)
-        .gesture(drag(photo: true) { s.move(place.cell, from: $0, by: $1) })
+        .gesture(drag { s.move(place.cell, from: $0, by: $1) }, including: photo ? .none : .all)
         .simultaneousGesture(TapGesture().onEnded { s.cell = place.cell })
-        .simultaneousGesture(TapGesture(count: 2).onEnded { s.centre(place.cell) })
         .contextMenu { menu }
         .offset(x: r.minX, y: r.minY)
         .accessibilityElement(children: .ignore)
@@ -311,18 +323,13 @@ private struct PrintCellView: View {
         .accessibilityAction { s.cell = place.cell }
     }
 
-    /// `photo`: a ⌘-drag moves the photo in the cell, as in Lightroom.
-    private func drag(photo: Bool = false, _ change: @escaping (CGRect, CGSize) -> Void) -> some Gesture {
+    private func drag(_ change: @escaping (CGRect, CGSize) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named("page"))
             .onChanged { v in
-                if photo, start == nil, slid == nil, (NSApp.currentEvent?.modifierFlags ?? []).contains(.command) {
-                    s.cell = place.cell; slid = s.offset(place.cell); s.sliding = true
-                }
-                if let slid { s.slide(place.cell, from: slid, by: CGSize(width: v.translation.width / k, height: v.translation.height / k)); return }
                 if start == nil { s.cell = place.cell; start = s.layout.cells.indices.contains(place.cell) ? s.layout.cells[place.cell].rect : nil }
                 if let start { change(start, CGSize(width: v.translation.width / k / 72, height: v.translation.height / k / 72)) }
             }
-            .onEnded { _ in start = nil; if slid != nil { slid = nil; s.sliding = false } }
+            .onEnded { _ in start = nil }
     }
 
     @ViewBuilder private var menu: some View {
@@ -428,7 +435,7 @@ private struct PrintImagePanel: View {
     var body: some View {
         PanelSection(title: "Image Settings") {
             Toggle("Zoom to Fill", isOn: $s.layout.zoomToFill)
-                .help(s.layout.style == .grid ? "Drag a photo on the page to move it inside its cell. Double-click centres it." : "⌘-drag a photo on the page to move it inside its cell. Double-click centres it.")
+                .help(s.layout.style == .grid ? "Drag a photo on the page to move it inside its cell. Double-click centres it." : "⌘-drag a photo on the page to move it inside its cell. ⌘-double-click centres it.")
             Toggle("Rotate to Fit", isOn: $s.layout.rotateToFit)
             if s.layout.style == .grid { Toggle("Repeat One Photo per Page", isOn: $s.layout.repeatOne) } else {
                 ShowSlider(title: "Photo Border", value: $s.layout.photoBorder, range: 0...36, normal: 0, suffix: "pt", decimals: 1)

@@ -118,7 +118,11 @@ How it chooses and what it sends:
 
 In a package, drag a cell to move it, drag its handles to size it, and press Delete to remove it. Right-click for Rotate, Duplicate, and Send to Front or Back.
 
-- **Page** adds a background colour, your name or studio, a watermark, page numbers, crop marks, cut guides and photo info.
+On a contact sheet, drag the guides on the page to change the margins, the spacing between cells and the cell size; the sliders under **Layout** follow. On a cell's side or just outside it you hold the margin or the spacing, just inside it the cell size, and the line says which. Only guides that show can be dragged.
+
+With **Zoom to Fill**, drag a photo to choose the part its cell shows, and double-click it to centre it again. In a package hold ⌘ as you do either, since a plain drag moves the cell. A contact sheet remembers the place for each photo, a package for each photo in each cell, and with **Rotate to Fit** a photo that is turned keeps showing the same part. Saved templates don't keep the places of the photos you happened to print, except for photos that a Custom Package's cells have of their own.
+
+- **Page** adds a background colour, your name or studio, a watermark, page numbers, crop marks, cut guides and photo info. Photo info too long for its cell ends in “…”.
 - **Print Job** sets the resolution, sharpening for glossy or matte paper, and the colour profile. If you choose a profile here, turn off colour management in the printer's dialog.
 - **Printer…** (⌘P) opens the print dialog; **Print** (⌥⌘P) prints one copy without it. Set **Print to** to JPEG File to save the pages as pictures.
 

@@ -57,6 +57,8 @@ import UniformTypeIdentifiers
     private(set) var profiles: [ICCProfileInfo] = []
     /// The last file made, and the last job made ready for the printer, for the harness.
     private(set) var exported: PrintExport.Made?
+    /// The page as it was drawn last, and how often one was.
+    @ObservationIgnored var drawn: (page: CGImage, times: Int)?
     private(set) var prepared: (pages: Int, paper: CGSize, dialog: Bool)?
     /// In the harness a job goes into this file instead of a printer, through the same printing.
     @ObservationIgnored var harnessPrintsTo: URL?
@@ -295,6 +297,9 @@ import UniformTypeIdentifiers
     }
 
     // MARK: Printing
+
+    /// The harness's next file.
+    func forget() { exported = nil; prepared = nil }
 
     private func info() -> NSPrintInfo {
         let i = NSPrintInfo.shared.copy() as! NSPrintInfo
