@@ -14,6 +14,8 @@ public enum LRScope: String, CaseIterable, Sendable {
     case masking
     /// Library module, Grid view.
     case grid
+    /// Library module, any view.
+    case library
     /// Slideshow module.
     case slideshow
     /// Print module.
@@ -22,7 +24,7 @@ public enum LRScope: String, CaseIterable, Sendable {
     case global
 
     /// Lookup order: the most specific first.
-    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .slideshow, .print, .global]
+    public static let priority: [LRScope] = [.brush, .crop, .masking, .grid, .library, .slideshow, .print, .global]
 }
 
 /// A key with its modifiers, by hardware key code (Lightroom's keys sit in the same places
@@ -99,6 +101,8 @@ public enum LRAction: String, CaseIterable, Sendable {
     case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
+    // keyword sets and the keyword shortcut
+    case keywordFromSet, nextKeywordSet, previousKeywordSet
     // develop
     case beforeAfter, beforeAfterLeftRight, beforeAfterTopBottom, beforeAfterSplit, clipping
     case copyAfterToBefore, copyBeforeToAfter, swapBeforeAfter
@@ -247,6 +251,10 @@ public enum LRShortcuts {
             LRRow("⌘L", "Enable/disable filters", .library, [b(.cmd(K.l), .toggleFilters)]),
             LRRow("⌘K / ⇧⌘K", "Add / edit keywords", .library,
                   [b(.cmd(K.k), .addKeywords), b(LRKey(K.k, command: true, shift: true), .editKeywords)]),
+            LRRow("⌥1–⌥9", "Add keyword 1–9 of the keyword set (again: remove it)", .library,
+                  (1...9).flatMap { [b(.opt(K.digits[$0]), .keywordFromSet, .library), b(.opt(K.keypadDigits[$0]), .keywordFromSet, .library)] }),
+            LRRow("⌥0 / ⌥⇧0", "Next / previous keyword set", .library,
+                  [b(.opt(K.digits[0]), .nextKeywordSet, .library), b(LRKey(K.digits[0], option: true, shift: true), .previousKeywordSet, .library)]),
             LRRow("⌘[ / ⌘]", "Rotate left / right", .library, [b(.cmd(K.leftBracket), .rotateLeft), b(.cmd(K.rightBracket), .rotateRight)]),
             LRRow("⇧⌘I", "Import", .library, [b(LRKey(K.i, command: true, shift: true), .importPhotos)]),
             LRRow("⌘N", "New collection (Library)", .library, [b(.cmd(K.n), .newCollection, .grid)]),

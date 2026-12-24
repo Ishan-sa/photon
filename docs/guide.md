@@ -99,6 +99,12 @@ How it chooses and what it sends:
 - In Photos, the subject is worked out once when you make the mask (with a progress message) and kept for that photo and its framing, so slider drags and exports reuse it and never call the network. Choosing Apple Vision again goes back to Vision's subject.
 - In Compose, Select ▸ Subject, the options bar's Select Subject, Select and Mask's Select Subject, the Properties panel's Select ▸ Subject / Background and Recompute all use the chosen engine; the result is frozen into the document as before.
 
+## Keywords
+
+The Library module's Keywording panel puts keywords on the selected photos. Type them with commas between; `Places > Dubai` puts Dubai inside Places in the Keyword List. A photo with Dubai is also found by Places, in the Library Filter's text and in smart collections ("Keywords contains Places"), and "doesn't contain Places" leaves it out.
+
+**Keyword sets** keep nine keywords at hand. The panel shows one set: Recent Keywords (the last ones used), Outdoor, Portrait or Wedding Photography, or one of yours (Edit Set… in the pop-up). Click a keyword, or press ⌥1 to ⌥9, to put it on the selected photos; again takes it off. Hold ⌥ to see the numbers. ⌥0 goes to the next set and ⌥⇧0 to the one before.
+
 ## Slideshow
 
 **Slideshow** (⌥⌘5) is Photos' third module. Pick a template on the left or set the slides up on the right: border, shadow and margins, a caption, stars and a watermark, the backdrop, title screens, music and timing. **Use** under the slide says which photos are in it: all in the filmstrip, the selected ones or the flagged ones.

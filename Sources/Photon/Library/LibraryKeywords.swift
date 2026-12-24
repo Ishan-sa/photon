@@ -8,6 +8,8 @@ struct KeywordStep {
     /// A keyword's old and new name.
     var renamed: (old: String, new: String)?
     var before: KeywordList, after: KeywordList
+    /// The keyword shortcut and Recent Keywords, when keywords were deleted.
+    var sets: (before: KeywordSets, after: KeywordSets)?
     /// The photos open when it was made, and the rest of the library's.
     var open: [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] = []
     var others: [KeywordPhotos.Change] = []
@@ -34,6 +36,8 @@ final class LibraryKeywords {
     /// The keyword the panel's − takes out.
     var selected: String?
     var dialog: KeywordDialog?
+    /// The keyword sets and the keyword shortcut.
+    let sets = LibraryKeywordSets()
     /// Photos being changed in the background (the harness waits for it).
     private(set) var working = 0
     @ObservationIgnored private let store = KeywordStore()
@@ -57,22 +61,25 @@ final class LibraryKeywords {
     }
 
     /// Reads the list again (photon-cli may have changed it).
-    func reload() { let l = store.load(); if l != list { list = l } }
+    func reload() { let l = store.load(); if l != list { list = l }; sets.reload() }
 
     /// Changes the list and saves it; nil, and the reason shown, when it can't be.
     private func change<T>(_ model: LibraryModel, _ body: (inout KeywordList) throws -> T) -> T? {
-        do {
-            var now = list
-            let r = try store.update { l -> T in let r = try body(&l); now = l; return r }
-            if now != list {
-                let order = model.visibleItems.map(\.id), nesting = model.catalog.keywordChains
-                list = now
-                // a keyword put inside another can take photos out of what's shown
-                if nesting != model.catalog.keywordChains, model.catalog.isFiltering || model.catalog.collectionFilter != nil { model.keepCurrentVisible(order: order) }
-            }
-            model.collections.count(model)
-            return r
-        } catch { model.alert = error.localizedDescription; return nil }
+        do { return try changing(model, body) } catch { model.alert = error.localizedDescription; return nil }
+    }
+
+    /// The same, for a dialog that shows the reason itself.
+    func changing<T>(_ model: LibraryModel, _ body: (inout KeywordList) throws -> T) throws -> T {
+        var now = list
+        let r = try store.update { l -> T in let r = try body(&l); now = l; return r }
+        if now != list {
+            let order = model.visibleItems.map(\.id), nesting = model.catalog.keywordChains
+            list = now
+            // a keyword put inside another can take photos out of what's shown
+            if nesting != model.catalog.keywordChains, model.catalog.isFiltering || model.catalog.collectionFilter != nil { model.keepCurrentVisible(order: order) }
+        }
+        model.collections.count(model)
+        return r
     }
 
     /// Keywords typed into the panel or ⌘K, "Places > Dubai" nesting them; returns the photo's.
@@ -89,6 +96,7 @@ final class LibraryKeywords {
         }
         guard change(model, { try $0.create(tag) }) != nil else { return false }
         let marks = onPhotos ? toggled(tag.name, on: true, model) : []
+        if !marks.isEmpty { sets.used([tag.name], model: model) }
         finish(KeywordStep(name: "Create Keyword", before: before, after: list, open: marks), model)
         if let p = tag.parent { closed.remove(p.lowercased()) }
         selected = tag.name
@@ -104,6 +112,7 @@ final class LibraryKeywords {
         }
         guard change(model, { try $0.edit(name, to: tag) }) != nil else { return false }
         if selected?.lowercased() == name.lowercased() { selected = new }
+        if new != name { sets.change(model) { $0.renamed(name, to: new) } }
         let step = KeywordStep(name: new == name ? "Edit Keyword" : "Rename Keyword", renamed: new == name ? nil : (name, new), before: before, after: list)
         if new == name { finish(step, model) } else { model.collections.renamed(keyword: name, to: new, model: model); onEveryPhoto(KeywordPhotos.renaming(name, to: new), step, model) }
         return true
@@ -118,10 +127,11 @@ final class LibraryKeywords {
 
     /// Takes the keyword, and those inside it, off every photo and out of the list.
     func delete(_ name: String, model: LibraryModel) {
-        let before = list
+        let before = list, had = sets.sets
         guard let gone = change(model, { $0.delete([name]) }) else { return }
         selected = nil
-        onEveryPhoto(KeywordPhotos.deleting(gone), KeywordStep(name: "Delete Keyword", before: before, after: list), model)
+        sets.change(model) { $0.deleted(gone) }
+        onEveryPhoto(KeywordPhotos.deleting(gone), KeywordStep(name: "Delete Keyword", before: before, after: list, sets: (had, sets.sets)), model)
     }
 
     func confirmDelete(_ name: String, model: LibraryModel) {
@@ -171,32 +181,39 @@ final class LibraryKeywords {
     }
 
     /// The row's tick: puts it on all the selected photos, or takes it off when they all have it.
-    func toggle(_ name: String, model: LibraryModel) {
+    func toggle(_ name: String, model: LibraryModel) { toggle([name], model: model) }
+
+    /// The same with several (the keyword shortcut can hold more than one).
+    func toggle(_ names: [String], model: LibraryModel) {
         let targets = model.libraryTargets
         guard !targets.isEmpty else { NSSound.beep(); return }
-        put(name, on: targets, has: has(name, targets, onPhotos(targets, model)) != .all, model: model)
+        let on = onPhotos(targets, model)
+        put(names, on: targets, has: !names.allSatisfy { has($0, targets, on) == .all }, model: model)
     }
 
-    /// Puts the keyword on photos, or takes it off them.
-    func put(_ name: String, on photos: [PhotoItem], has on: Bool, model: LibraryModel) {
-        if on { change(model) { $0.note(name) } }
-        let order = model.visibleItems.map(\.id)
-        if let f = model.changeMarks(marks(name, on: on, photos, model).map { ($0.item, $0.after) }, name: "Keywords") { model.alert = f }
-        model.catalog.showToast("Keyword \(on ? "added" : "removed"): \(name)" + (photos.count > 1 ? " (\(photos.count) photos)" : ""))
+    func put(_ name: String, on photos: [PhotoItem], has on: Bool, model: LibraryModel) { put([name], on: photos, has: on, model: model) }
+
+    /// Puts keywords on photos, or takes them off them.
+    func put(_ names: [String], on photos: [PhotoItem], has on: Bool, model: LibraryModel) {
+        if on, names.contains(where: { list[$0] == nil }) { change(model) { l in for n in names { l.note(n) } } }
+        let order = model.visibleItems.map(\.id), names = names.map { list[$0]?.name ?? $0 }
+        if let f = model.changeMarks(marks(names, on: on, photos, model).map { ($0.item, $0.after) }, name: "Keywords") { model.alert = f }
+        model.catalog.showToast("Keyword\(names.count == 1 ? "" : "s") \(on ? "added" : "removed"): \(names.joined(separator: ", "))" + (photos.count > 1 ? " (\(photos.count) photos)" : ""))
         model.keepCurrentVisible(order: order)
     }
 
-    private func marks(_ name: String, on: Bool, _ photos: [PhotoItem], _ model: LibraryModel) -> [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] {
-        photos.map { p in
+    private func marks(_ names: [String], on: Bool, _ photos: [PhotoItem], _ model: LibraryModel) -> [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] {
+        let gone = Set(names.map { $0.lowercased() })
+        return photos.map { p in
             let m = model.metadata(p.id)
             var n = m
-            if on { n.keywords.append(name) } else { n.keywords.removeAll { $0.lowercased() == name.lowercased() } }
+            if on { n.keywords += names } else { n.keywords.removeAll { gone.contains($0.lowercased()) } }
             return (p, m, n)
         }
     }
 
     private func toggled(_ name: String, on: Bool, _ model: LibraryModel) -> [(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)] {
-        let list = marks(name, on: on, model.libraryTargets, model)
+        let list = marks([name], on: on, model.libraryTargets, model)
         if let f = model.catalog.set(list.map { ($0.item, $0.after) }) { model.alert = f }
         return list
     }
@@ -241,7 +258,12 @@ final class LibraryKeywords {
     func put(_ step: KeywordStep, back: Bool, model: LibraryModel) {
         let from = back ? step.after : step.before, to = back ? step.before : step.after
         change(model) { $0 = $0.changed(from: from, to: to) }
-        if let r = step.renamed { model.collections.renamed(keyword: back ? r.new : r.old, to: back ? r.old : r.new, model: model) }
+        if let r = step.renamed {
+            model.collections.renamed(keyword: back ? r.new : r.old, to: back ? r.old : r.new, model: model)
+            sets.change(model) { $0.renamed(back ? r.new : r.old, to: back ? r.old : r.new) }
+        }
+        // (left alone when they've been changed since)
+        if let s = step.sets { sets.change(model) { if $0 == (back ? s.after : s.before) { $0 = back ? s.before : s.after } } }
         let shown = Set(model.items.map(\.id))
         var others = step.others
         var marks: [(PhotoItem, LibraryMetadata)] = []

@@ -397,6 +397,7 @@ struct StudioCommands: Commands {
                 }
             }
         }
+        CommandMenu("Metadata") { KeywordMetadataMenu(model: model) }      // Lightroom/KeywordSetPanel.swift
         CommandMenu("Library") { LibraryCollectionMenu(model: model); Divider(); LibraryFilterMenu(model: model) }
         CommandMenu("Layer") {
             Menu("New Adjustment Layer") {

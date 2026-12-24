@@ -57,6 +57,7 @@ import PhotonCore
         if model.mode == .crop { s.insert(.crop) }
         if model.selectedLayer != nil { s.insert(.masking) }
         if model.viewLayout == .grid { s.insert(.grid) }
+        if model.module == .library { s.insert(.library) }
         if model.module == .slideshow { s.insert(.slideshow) }
         if model.module == .print { s.insert(.print) }
         return s
@@ -173,6 +174,9 @@ import PhotonCore
         case .toggleFilters: m.toggleFilters()
         case .addKeywords: if !m.libraryTargets.isEmpty { m.keywordSheet = .add }
         case .editKeywords: if m.current != nil { m.keywordSheet = .edit }
+        case .keywordFromSet: if let n = LRKeyCode.digits.firstIndex(of: e.keyCode) ?? LRKeyCode.keypadDigits.firstIndex(of: e.keyCode) { m.keywords.sets.toggle(n, model: m) }
+        case .nextKeywordSet: m.keywords.sets.cycle(back: false, model: m)
+        case .previousKeywordSet: m.keywords.sets.cycle(back: true, model: m)
         case .rotateLeft: m.rotate(clockwise: false)
         case .rotateRight: m.rotate(clockwise: true)
         case .importPhotos: m.importPhotos()

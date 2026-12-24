@@ -14,6 +14,12 @@ import PhotonCore
 ///   --lr-kw-close Name  --lr-kw-filter text  --lr-kw-pick Name (click its row)
 ///   --lr-kw-import f.txt  --lr-kw-export f.txt
 ///   --lr-kw-dialog create|Name       open the dialog (its snapshot: out.sheet.png)
+///   --lr-kw-find text                the Library Filter's text (blank: none)
+///   --lr-kw-set Name                 the panel's Keyword Set pop-up
+///   --lr-kw-save-set "Name=a|b||d"   Edit Set…: a new set, or a set's keywords    --lr-kw-sheet edit|shortcut   open its dialog
+///   --lr-kw-keys "opt+1 shift+k"     real key presses, in turn with the rest       --lr-kw-numbers   ⌥ held
+///   --lr-kw-menu                     print the Metadata menu and its submenus
+///   --lr-kw-sets                     print the set shown, its ticks, the sets, the recent ones and the shortcut
 ///   --lr-kw-dump                     print the rows, ticks and the photos' keywords
 enum KeywordsHarness {
     @MainActor static func run(_ a: [String], model m: LibraryModel) async {
@@ -61,6 +67,39 @@ enum KeywordsHarness {
             case "--lr-kw-pick": k.selected = v
             case "--lr-kw-import": k.importList(URL(fileURLWithPath: v), model: m)
             case "--lr-kw-export": k.export(to: URL(fileURLWithPath: v), model: m)
+            case "--lr-kw-find": m.updateFilter { $0.text = v }
+            case "--lr-kw-set": k.sets.show(v, model: m)
+            case "--lr-kw-save-set":
+                let p = v.split(separator: "=", maxSplits: 1).map(String.init)
+                if let why = k.sets.save(p[0], was: k.sets.sets[p[0]]?.name, places: p[1].components(separatedBy: "|"), model: m) { print("save set:", why) }
+            case "--lr-kw-sheet": k.sets.dialog = KeywordSetDialog(rawValue: v)
+            case "--lr-kw-numbers": k.sets.showsNumbers = true
+            case "--lr-kw-keys":
+                for key in v.split(separator: " ") {
+                    LibraryHarness.press(String(key))
+                    try? await Task.sleep(for: .milliseconds(200))
+                    print("  \(key):", m.catalog.toast?.text ?? "")
+                }
+            case "--lr-kw-menu":
+                guard let menu = NSApp.mainMenu?.item(withTitle: "Metadata")?.submenu else { print("menu: no Metadata menu"); continue }
+                // SwiftUI fills a menu when it opens, a moment after it's asked. (In a hidden app it only does so once: save the sets first.)
+                func fill(_ m: NSMenu) async {
+                    m.delegate?.menuNeedsUpdate?(m); m.update(); m.delegate?.menuWillOpen?(m)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    m.delegate?.menuDidClose?(m)
+                }
+                await fill(menu)
+                for i in menu.items where !i.isSeparatorItem {
+                    if let sub = i.submenu { await fill(sub) }
+                    print("menu:", i.title, i.isEnabled ? "" : "(dimmed)", i.submenu?.items.filter { !$0.isSeparatorItem }.map(\.title).joined(separator: " | ") ?? "")
+                }
+                continue
+            case "--lr-kw-sets":
+                await settle()
+                let s = k.sets.sets, t = m.libraryTargets, on = k.onPhotos(t, m)
+                print("set:", s.current.name, s.current.keywords.map { $0.isEmpty ? "-" : $0 + (k.has($0, t, on) == .all ? "✓" : k.has($0, t, on) == .some ? "–" : "") }.joined(separator: " | "))
+                print("  sets:", s.all.map { $0.name + (s.isChanged($0.name) ? "*" : "") }.joined(separator: ", "), " recent:", s.recent.joined(separator: ","), " shortcut:", s.shortcut.joined(separator: ","), m.alert.map { "alert: \($0)" } ?? "")
+                continue
             case "--lr-kw-dialog": k.dialog = v == "create" ? .create(inside: k.selected) : .edit(v)
             case "--lr-kw-dump":
                 await settle()

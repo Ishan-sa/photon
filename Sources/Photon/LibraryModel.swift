@@ -1144,6 +1144,8 @@ final class LibraryModel {
         let failure = catalog.set(list)
         let made = changes.filter { metadata($0.item.id) == $0.after }
         guard !made.isEmpty else { return failure }
+        let new = made.filter { $0.before.keywords != $0.after.keywords }.flatMap { c in c.after.keywords.filter { !c.before.keywords.contains($0) } }
+        if !new.isEmpty { keywords.sets.used(LibraryMetadata.cleanKeywords(new), model: self) }
         stepCount += 1
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
