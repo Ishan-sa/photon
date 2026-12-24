@@ -227,7 +227,7 @@ public enum LRShortcuts {
             LRRow("⌘/", "Module shortcuts help", .views, [b(.cmd(K.slash), .shortcutsHelp)]),
 
             // Zoom and navigation
-            LRRow("Z or Space", "Toggle zoom (fit ↔ 1:1)", .zoom, [b(LRKey(K.z), .toggleZoom), b(LRKey(K.space), .spaceZoom)]),
+            LRRow("Z or Space", "Toggle zoom (fit ↔ 1:1); on a video in Loupe, Space plays or pauses", .zoom, [b(LRKey(K.z), .toggleZoom), b(LRKey(K.space), .spaceZoom)]),
             LRRow("⌘= / ⌘−", "Zoom in / out", .zoom,
                   [b(.cmd(K.equal), .zoomIn), b(.cmd(K.minus), .zoomOut), b(LRKey(K.equal, command: true, shift: true), .zoomIn)]),
             LRRow("Space-drag", "Pan", .zoom, []),
