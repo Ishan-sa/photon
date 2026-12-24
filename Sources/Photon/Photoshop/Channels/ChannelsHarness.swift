@@ -658,6 +658,20 @@ import SwiftUI
             for _ in 0..<3 { d.undo() }                 // the move, its selection, and the selection made here (History is full: no counting)
             await settle(d)
             check("⌘Z three times: before both", d.document == held && d.undoLabel == last, "\(d.undoLabel ?? "-") \(last ?? "-")")
+            // Edit ▸ Fill ▸ Content-Aware takes a black spot out of the mask
+            let sel = d.selection, was = m(450, 500)
+            d.setSelection(DocumentSelection.rect(CGRect(x: 440, y: 490, width: 20, height: 20), canvas: d.document.size), label: "Select")
+            d.fillSelection(RGB(0, 0, 0))
+            await settle(d)
+            let spot = m(450, 500)
+            d.setSelection(DocumentSelection.rect(CGRect(x: 430, y: 480, width: 40, height: 40), canvas: d.document.size), label: "Select")
+            ContentAwareFillWorkspace.quickFill(d)
+            await ContentAwareActions.waitUntilIdle(); await settle(d)
+            check("Fill ▸ Content-Aware takes a spot out of the mask", spot == 0 && abs(m(450, 500) - was) < 12 && d.undoLabel == "Fill" && d.document.allLayers.map(\.id) == layers && rest(d.document) == rest(held),
+                  "\(was) \(spot) \(m(450, 500)) \(d.undoLabel ?? "-") \(session.alert ?? "")")
+            for _ in 0..<4 { d.undo() }
+            d.selection = sel; await settle(d)
+            check("and ⌘Z puts it back", d.document == held)
         }
         // Filter ▸ Blur Gallery ▸ Field Blur, its pins on the canvas (with a tool a mask refuses still chosen)
         do {

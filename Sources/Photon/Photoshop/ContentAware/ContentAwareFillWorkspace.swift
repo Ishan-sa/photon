@@ -48,13 +48,20 @@ final class ContentAwareFillWorkspace {
         return true
     }
 
-    /// Edit ▸ Fill ▸ Contents: Content-Aware — the same engine, straight onto a new layer.
-    static func quickFill(_ doc: DocumentModel) {
+    /// Edit ▸ Fill ▸ Contents: Content-Aware — the same engine, straight onto a new layer that has the
+    /// dialog's Mode and Opacity. With alpha channels or a layer mask selected, it changes those.
+    static func quickFill(_ doc: DocumentModel, mode: PhotonCore.BlendMode = .normal, opacity: Double = 1) {
         guard let sel = doc.selection else { NSSound.beep(); DocumentSession.shared.alert = ContentAwareError.noSelection.localizedDescription; return }
         var s = shared.lastSettings
         s.output = .newLayer
         s.sampling = .auto
-        CAFModel.run(doc: doc, selection: sel, settings: s, strokes: [], engine: nil, label: "Fill")
+        if !doc.greyTargets.isEmpty {
+            if let id = doc.greyMask, let l = doc.document.layer(id), l.locks.all { DocumentSession.shared.alert = "“\(l.name)” is locked."; return }
+            let set = s
+            doc.runOnAlphas("Fill") { try DocumentChannels.contentAwareFill(sel, settings: set, mode: mode, opacity: opacity, on: $0, in: &$1, renderer: $2) }
+            return
+        }
+        CAFModel.run(doc: doc, selection: sel, settings: s, strokes: [], engine: nil, label: "Fill", mode: mode, opacity: opacity)
     }
 }
 
@@ -206,7 +213,7 @@ final class CAFModel {
 
     /// The fill at full quality, placed as the settings' output says, as one History step.
     static func run(doc: DocumentModel, selection sel: Mask, settings s: ContentAwareFillSettings, strokes st: [ContentAwareSamplingStroke],
-                    engine eng: InpaintEngine?, label: String) {
+                    engine eng: InpaintEngine?, label: String, mode: PhotonCore.BlendMode = .normal, opacity: Double = 1) {
         let d = doc.document, renderer = doc.renderer, active = doc.activeLayerID
         let fmt = d.canvas.pixelFormat
         let ui = ContentAwareUI.shared
@@ -227,6 +234,7 @@ final class CAFModel {
                 var x = doc.document
                 do {
                     let id = try ContentAwareDocument.applyFill(p, selection: sel, output: s.output, active: active, in: &x, renderer: renderer)
+                    if s.output == .newLayer { x.update(id) { $0.blend = mode; $0.opacity = opacity } }
                     doc.change(label: label) { $0 = x }
                     doc.activeLayerID = id
                     doc.targetsMask = false

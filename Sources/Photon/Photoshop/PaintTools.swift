@@ -599,7 +599,7 @@ extension PSHarness {
     static func painting(_ a: [String], session: DocumentSession) async {
         PaintOptions.install()
         guard a.contains(where: { $0.hasPrefix("--ps-paint") || $0.hasPrefix("--ps-bucket") || $0 == "--ps-color-picker"
-            || $0.hasPrefix("--ps-erase") || $0.hasPrefix("--ps-edit-fill") || $0.hasPrefix("--ps-fill-sheet") }) else { return }
+            || $0.hasPrefix("--ps-erase") || $0.hasPrefix("--ps-edit-fill") || $0.hasPrefix("--ps-fill-sheet") || $0.hasPrefix("--ps-stroke-sheet") }) else { return }
         guard let doc = session.active else { print("ps-paint: no document"); return }
         let ps = PaintSettings.shared
         if let v = value(a, "--ps-paint-answer") { PaintToolHandler.answerOverride = v == "new" }

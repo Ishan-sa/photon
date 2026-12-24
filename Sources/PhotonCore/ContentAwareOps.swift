@@ -173,15 +173,23 @@ public enum ContentAwareFillOp {
     /// than the built-in one (LaMa…), the engine fills and the sampling options don't apply.
     public static func fill(_ plan: Plan, composite: CIImage, settings: ContentAwareFillSettings, engine: InpaintEngine? = nil,
                             format: DocPixelFormat = .legacy) async throws -> (result: CAImage, patch: ContentAwarePatch) {
-        let f = plan.frame
-        let img = f.picture(composite, format: format)
-        var out: CAImage
-        if let engine, engine.id != ContentAwareEngine().id {
-            out = try await inpaint(img, hole: plan.hole, engine: engine, precise: format.wide)
-        } else {
-            guard plan.sample.contains(true) || settings.sampling != .custom else { throw ContentAwareError.nothingToSample }
-            out = ContentAwareSynth.fill(img, hole: plan.hole, sample: plan.sample, options: settings.synthOptions)
+        guard let engine, engine.id != ContentAwareEngine().id else {
+            return try synthesised(plan, composite: composite, settings: settings, format: format)
         }
+        let img = plan.frame.picture(composite, format: format)
+        return try patched(try await inpaint(img, hole: plan.hole, engine: engine, precise: format.wide), plan, format: format)
+    }
+
+    /// The same with the built-in engine, without waiting on another one.
+    public static func synthesised(_ plan: Plan, composite: CIImage, settings: ContentAwareFillSettings,
+                                   format: DocPixelFormat = .legacy) throws -> (result: CAImage, patch: ContentAwarePatch) {
+        guard plan.sample.contains(true) || settings.sampling != .custom else { throw ContentAwareError.nothingToSample }
+        let img = plan.frame.picture(composite, format: format)
+        return try patched(ContentAwareSynth.fill(img, hole: plan.hole, sample: plan.sample, options: settings.synthOptions), plan, format: format)
+    }
+
+    private static func patched(_ out: CAImage, _ plan: Plan, format: DocPixelFormat) throws -> (result: CAImage, patch: ContentAwarePatch) {
+        let f = plan.frame
         // alpha: the hole, softened by a pixel (the layer's mask is the selection itself)
         let alpha = CAMask.blur(plan.hole.map { $0 ? 1 : 0 }, width: f.width, height: f.height, radius: 1, passes: 1)
             .enumerated().map { plan.hole[$0.offset] ? 1 : $0.element }

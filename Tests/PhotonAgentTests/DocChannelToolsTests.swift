@@ -175,6 +175,41 @@ import Testing
         #expect(await message("photon_doc_filter", ["doc": d, "layer": "channel:S", "action": "add", "kind": "lens-flare"]).contains("doesn't work"))
     }
 
+    @Test func contentAwareFill() async throws {
+        let (u, d) = try await document()
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,120,80"]])
+        let layers = try read(u).layers
+        let black = { (t: String) in _ = try await call("photon_doc_paint", ["doc": d, "layer": .string(t), "action": "fill", "data": ["rect:20,30,12,12"], "color": "#000000"]) }
+        try await black("channel:R")
+        #expect(try value(u, "R", 25, 35) == 0)
+        let out = try await call("photon_doc_content_aware_fill", ["doc": d, "layer": "channel:R", "selection": ["rect:16,26,20,20"]])
+        #expect(out["channel"]?["name"]?.string == "R")
+        #expect(try value(u, "R", 25, 35) > 245 && value(u, "R", 5, 5) == 255 && value(u, "R", 100, 60) == 255)
+        #expect(try read(u).layers == layers, "no layer is added")
+        // half strength, and a mode in which white does nothing
+        try await black("channel:R")
+        _ = try await call("photon_doc_content_aware_fill", ["doc": d, "layer": "channel:R", "selection": ["rect:16,26,20,20"], "mode": "multiply"])
+        #expect(try value(u, "R", 25, 35) == 0)
+        _ = try await call("photon_doc_content_aware_fill", ["doc": d, "layer": "channel:R", "selection": ["rect:16,26,20,20"], "opacity": 0.5])
+        #expect(try abs(value(u, "R", 25, 35) - 128) < 8)
+        // a layer mask
+        _ = try await call("photon_doc_mask", ["doc": d, "layer": "Px", "spec": ["reveal"]])
+        try await black("mask:Px")
+        func mask() throws -> Int {
+            let doc = try read(u), r = DocumentRenderer(package: DocumentPackage(directory: u)), id = try #require(doc.allLayers.first { $0.name == "Px" }).id
+            return Int(try #require(DocumentChannels.maskPicture(of: id, in: doc, width: 120, height: 80, renderer: r)).pixels[35 * 120 + 25])
+        }
+        #expect(try mask() == 0)
+        _ = try await call("photon_doc_content_aware_fill", ["doc": d, "layer": "mask:Px", "selection": ["rect:16,26,20,20"]])
+        #expect(try mask() > 245)
+        #expect(await message("photon_doc_content_aware_fill", ["doc": d, "layer": "channel:R", "selection": ["rect:1,1,9,9"], "output": "newLayer"]).contains("is for layers"))
+        #expect(await message("photon_doc_content_aware_fill", ["doc": d, "selection": ["rect:1,1,9,9"], "mode": "behind"]).contains("isn't a mode"))
+        // on the picture: a layer with the mode and the opacity
+        _ = try await call("photon_doc_content_aware_fill", ["doc": d, "selection": ["rect:16,26,20,20"], "mode": "multiply", "opacity": 0.5])
+        let made = try #require(try read(u).allLayers.first { $0.name.hasPrefix("Content-Aware Fill") })
+        #expect(made.blend == .multiply && made.opacity == 0.5)
+    }
+
     @Test func patchAndContentAwareMove() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R", "selection": ["rect:0,0,120,80"]])

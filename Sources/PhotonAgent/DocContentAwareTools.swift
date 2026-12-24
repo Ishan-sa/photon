@@ -17,7 +17,7 @@ enum DocContentAwareTools {
              summary: "Edit ▸ Content-Aware Fill: the selection (a rectangle, ellipse or polygon in canvas px) is filled from the rest of the picture as Photoshop's Content-Aware Fill workspace does, with its Sampling Area (auto: similar surroundings; rectangular: a box around the selection; custom: only the sample rectangles), Color Adaptation, Rotation Adaptation, Scale and Mirror. The fill reads the layers up to the given one (all when omitted) and goes to a new layer masked by the selection (default), the current layer or a duplicate of it.",
              properties: [
                 "doc": DocTools.doc,
-                "layer": prop("string", "The active layer: the fill sees it and the layers below (default the top layer)."),
+                "layer": prop("string", "The active layer: the fill sees it and the layers below (default the top layer). Or channel:<name> or mask:<layer>: that channel or layer mask is filled from itself, and no layer is added."),
                 "selection": SelectionSpec.prop("The area to fill (or give rect, ellipse or polygon)."),
                 "rect": prop(["array", "string"], "The selection: x,y,w,h in canvas px.", ["items": ["type": "number"]]),
                 "ellipse": prop(["array", "string"], "An elliptical selection in the box x,y,w,h (canvas px).", ["items": ["type": "number"]]),
@@ -29,12 +29,15 @@ enum DocContentAwareTools {
                 "scale": prop("boolean", "Scale: patches may grow or shrink."),
                 "mirror": prop("boolean", "Mirror: patches may flip horizontally."),
                 "output": prop("string", "newLayer (default), currentLayer or duplicateLayer.", ["enum": ["newLayer", "currentLayer", "duplicateLayer"]]),
+                "mode": prop("string", "Edit ▸ Fill's Mode: a blend mode (doc blend-modes lists them), for a new layer, a channel or a mask. Default normal."),
+                "opacity": prop("number", "Edit ▸ Fill's Opacity, 0-1, for the same (default 1)."),
              ], required: ["doc"], positionals: ["doc"], aliases: [:], run: fill),
     ]
 
     static func fill(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        let active = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0).id } ?? d.doc.layers.last?.id
+        let grey = try DocContentAwareMoveTools.grey(a, &d)
+        let active = try grey != nil ? nil : a.optString("layer").map { try DocOperations.resolve(d.doc, $0).id } ?? d.doc.layers.last?.id
         let canvas = d.doc.size
         let sel: Mask
         let ways = ["selection", "rect", "ellipse", "polygon"].filter { a.has($0) }
@@ -78,7 +81,22 @@ enum DocContentAwareTools {
                 strokes.append(ContentAwareSamplingStroke(add: true, stroke: st))
             }
         }
+        var mode = BlendMode.normal
+        if let m = try a.optString("mode") {
+            guard case .blend(let named)? = FillMode.parse(m) else { throw AgentError.badArgument("“\(m)” isn't a mode for Content-Aware Fill: use a blend mode (doc blend-modes lists them).") }
+            mode = named
+        }
+        let opacity = try a.optDouble("opacity") ?? 1
+        try Operations.checkRange("opacity", opacity, 0...1)
+        if s.output != .newLayer, a.has("mode") || a.has("opacity") { throw AgentError.badArgument("mode and opacity go with output newLayer, a channel or a mask.") }
         let renderer = DocumentRenderer(package: d.package)
+        if let grey {
+            if a.has("output") { throw AgentError.badArgument("“output” is for layers: a channel or a mask is changed itself.") }
+            try await DocContentAwareMoveTools.working {
+                try DocumentChannels.contentAwareFill(sel, settings: s, strokes: strokes, mode: mode, opacity: opacity, on: grey.id, in: &d.doc, renderer: renderer)
+            }
+            return try DocContentAwareMoveTools.finish(d, grey, ["filled": .bool(true)], [])
+        }
         let fmt = d.doc.canvas.pixelFormat
         let t0 = Date()
         let id: UUID
@@ -89,6 +107,7 @@ enum DocContentAwareTools {
                                                    maxEdge: ContentAwareFillOp.fullQualityEdge, composite: comp, format: fmt)
             let res = try await ContentAwareFillOp.fill(plan, composite: comp, settings: s, format: fmt)
             id = try ContentAwareDocument.applyFill(res.patch, selection: sel, output: s.output, active: active, in: &d.doc, renderer: renderer)
+            if s.output == .newLayer { d.doc.update(id) { $0.blend = mode; $0.opacity = opacity } }
         } catch let e as AgentError { throw e } catch { throw AgentError.badArgument(error.localizedDescription) }
         let secs = Date().timeIntervalSince(t0)
         try DocOperations.save(d)

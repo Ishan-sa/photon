@@ -165,8 +165,6 @@ struct FillSheet: View {
     @State private var preserve = false
     @State private var mode: BrushMode = .normal
     @State private var openingColor: Color = .black
-    /// Content-Aware takes neither a Mode nor an Opacity here: it always makes a layer of its own.
-    private var blends: Bool { contents != .contentAware }
 
     /// Preserve Transparency: available on pixel layers; forced on when the layer's transparent
     /// pixels are locked (as Photoshop greys it, checked).
@@ -187,7 +185,7 @@ struct FillSheet: View {
             if contents == .history {
                 Text("From “\(HistoryBrushToolHandler.sourceLabel(doc))”, the source set in the History panel.").font(.caption).foregroundStyle(.secondary)
             }
-            FillBlendingRows(mode: $mode, opacity: $opacity, transparency: doc.fillsTransparency).disabled(!blends)
+            FillBlendingRows(mode: $mode, opacity: $opacity, transparency: doc.fillsTransparency && contents != .contentAware)
             Toggle("Preserve Transparency", isOn: Binding(get: { (preserve || layerLocked) && canPreserve }, set: { preserve = $0 }))
                 .toggleStyle(.checkbox)
                 .disabled(!canPreserve || layerLocked)
@@ -198,12 +196,15 @@ struct FillSheet: View {
                 contents = .foreground; color = openingColor; opacity = 100; preserve = false; mode = .normal
             }) {
                 let keep = preserve && canPreserve                 // the layer's own lock applies anyway
-                let how = doc.fillsTransparency || mode.worksWithLockedTransparency ? mode.fill : .normal
+                let how = (doc.fillsTransparency && contents != .contentAware) || mode.worksWithLockedTransparency ? mode.fill : .normal
                 if contents == .pattern {
                     doc.fillSelection(pattern: PatternUI.shared.fillPattern, opacity: opacity / 100, preserveTransparency: keep, how: how); return
                 }
                 if contents == .history { doc.fillFromHistory(opacity: opacity / 100, preserveTransparency: keep, how: how); return }
-                if contents == .contentAware { if doc.channelsBlock("Content-Aware Fill") { return }; ContentAwareFillWorkspace.quickFill(doc); return }   // a new layer, masked by the selection
+                if contents == .contentAware { 
+                    if doc.greyTargets.isEmpty, doc.channelsBlock("Content-Aware Fill") { return }
+                    ContentAwareFillWorkspace.quickFill(doc, mode: how.blend, opacity: opacity / 100); return      // a new layer, masked by the selection
+                }
                 let c: RGB = switch contents {
                 case .foreground: s.foreground
                 case .background: s.background
@@ -227,7 +228,7 @@ private struct FillBlendingRows: View {
     @Binding var opacity: Double
     let transparency: Bool
     var body: some View {
-        Picker("Mode:", selection: $mode) { BrushModeItems(transparencyLocked: !transparency) }.frame(width: 220)
+        Picker("Mode:", selection: $mode) { BrushModeItems(transparencyLocked: !transparency) }.fixedSize()
         HStack {
             Text("Opacity:")
             Slider(value: $opacity, in: 1...100).frame(width: 160)
