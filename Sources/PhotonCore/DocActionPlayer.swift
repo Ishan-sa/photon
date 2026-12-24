@@ -204,11 +204,11 @@ public enum DocActionPlayer {
                               longEdge: Int?, to url: URL) throws {
         let long = CGFloat(max(doc.canvas.width, doc.canvas.height))
         let scale = longEdge.map { min(1, CGFloat($0) / max(long, 1)) } ?? 1
-        var img = renderer.render(doc, scale: scale)
+        var img = renderer.picture(doc, scale: scale)
         let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
         img = img.cropped(to: extent)
         if format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
-        guard let cg = InkFiles.picture(doc, renderer: renderer, scale: scale, format: format) ?? renderer.cgImage(img, colorSpace: doc.canvas.colorSpace) else { throw DocActionError.export("the document couldn't be rendered") }
+        guard let cg = InkFiles.picture(doc, renderer: renderer, scale: scale, format: format) ?? renderer.cgImage(img, colorSpace: doc.canvas.lookSpace) else { throw DocActionError.export("the document couldn't be rendered") }
         let meta: [CFString: Any] = [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi]
         let data = ImageWriter.encode(cg, format: format, quality: min(max(quality, 1), 100), metadata: meta)
         do {

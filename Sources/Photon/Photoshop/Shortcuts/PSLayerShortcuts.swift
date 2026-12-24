@@ -122,7 +122,7 @@ extension DocumentModel {
             newID = DocumentLayerOps.insertClippedAdjustment(adjustment, kind: kind, name: name, active: active.id, in: &d)
             if let partial, let newID { d.update(newID) { $0.blend(only: partial, in: document.canvas.colorSpace) } }
         }
-        guard let newID else { return }
+        guard let newID, document.layer(newID) != nil else { return }        // (a Bitmap document has taken it in)
         FadeCommand.imageAdjustments[id] = newID          // Edit ▸ Fade can fade it, as Photoshop fades an adjustment
         select([newID])
         targetsMask = true

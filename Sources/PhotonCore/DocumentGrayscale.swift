@@ -270,6 +270,7 @@ extension DocumentMode {
     /// first (the dialog's Flatten). Going to Grayscale drops the adjustment layers that need colour.
     public static func setColorMode(_ doc: inout PhotonDocument, gray: Bool, flatten: Bool = false, dither: Bool = true,
                                     renderer: DocumentRenderer) throws {
+        try SpecialModes.leave(&doc, for: gray ? .workingGray : .workingRGB, renderer: renderer)
         guard doc.canvas.colorSpace.modeName != (gray ? "Gray" : "RGB") else { return }
         try DocumentColorProfile.convert(&doc, to: gray ? .workingGray : .workingRGB, dither: dither, flatten: flatten, renderer: renderer)
     }
@@ -278,6 +279,7 @@ extension DocumentMode {
     /// same mode changes nothing).
     public static func setMode(_ doc: inout PhotonDocument, to profile: DocColorSpace, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true,
                                flatten: Bool = false, dither: Bool = true, renderer: DocumentRenderer) throws {
+        try SpecialModes.leave(&doc, for: profile, renderer: renderer)                 // SpecialModes.swift
         guard doc.canvas.colorSpace.modeName != profile.modeName else { return }
         try DocumentColorProfile.convert(&doc, to: profile, intent: intent, blackPointCompensation: blackPoint, dither: dither, flatten: flatten, renderer: renderer)
     }

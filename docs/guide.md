@@ -255,6 +255,20 @@ A photo placed in a CMYK document is separated through the profile as it is draw
 
 Layers blend by their Lab numbers here, so a layered picture can change a little as you switch; flatten first to keep its look.
 
+## Duotone, Indexed Color, Bitmap and Multichannel
+
+These four are in **Image ▸ Mode** too. All of them are 8 bits or less, and each opens and saves as a PSD in its own mode.
+
+**Duotone** prints a Grayscale picture with one to four inks of your choice: a warm black, or black and a brand colour. Pick the **Type** (Monotone to Quadtone), an ink's colour and name, and click its small graph for the curve, which says how much ink goes where the picture has each grey. The layers stay and edits go on in grey. **Duotone…** opens the options again, and **Grayscale** gives the greys back.
+
+**Indexed Color** limits a picture to a table of at most 256 colours, as GIF does. Choose the **Palette**, how many **Colors**, and the **Dither** that mixes them for soft tones. **Color Table…** shows them; click one to change it everywhere it is used, or load and save `.act` files. What you paint takes the nearest colour of the table.
+
+**Bitmap** is pure black and white, for stamps, engraving and screen printing. It starts from a Grayscale document: **50% Threshold**, **Pattern Dither**, **Diffusion Dither**, **Halftone Screen** (lines per inch, angle and dot shape) or a **Custom Pattern**. **Output** sets the resolution of the result. To leave it, choose **Grayscale**; **Size Ratio** averages that many dots a side into one grey.
+
+**Multichannel** turns the colour channels into channels of their own, with nothing over them: Cyan, Magenta, Yellow and Black from CMYK, and Cyan, Magenta and Yellow from RGB. Paint, filter and adjust them one by one, delete or reorder them. Lab's three become plain alpha channels.
+
+Indexed Color, Bitmap and Multichannel documents have one picture and no layers, so Photon asks before flattening, and the Layer menu, the filters and most adjustments are dimmed. Multichannel keeps them for the channel you select, and Bitmap keeps Invert. **Export As** writes Duotone and Multichannel pictures in sRGB, as they look.
+
 ## Colours, swatches and gradients
 
 These three panels are in Compose's **Window** menu.

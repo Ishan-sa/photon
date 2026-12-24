@@ -145,11 +145,13 @@ final class DocumentModel: Identifiable {
         let act = activeLayerID
         var d = document
         body(&d)
+        if d.canvas.isFlat, gestureStart == nil { d = settled(d) }                    // SpecialModeDialogs.swift
         guard d != document else { return }
         let before = document
         d.followComps(from: before)                     // LayerComps.swift
         if gestureStart == nil { push(label: label, before: document, selection: selection) } else if gestureLabel == nil { gestureLabel = label }
         document = d
+        if d.canvas.isFlat { keepLayerSelected() }
         if gestureStart == nil { Self.stepObserver?(self, label, before, d, act) }
     }
 
@@ -236,6 +238,7 @@ final class DocumentModel: Identifiable {
         gestureStart = nil
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
+        if document.canvas.isFlat { let d = settled(document); if d != document { document = d }; keepLayerSelected() }
         if start != document {
             if !document.comps.isEmpty { var d = document; d.followComps(from: start); if d != document { document = d } }
             push(label: l, before: start, selection: gestureSelection)

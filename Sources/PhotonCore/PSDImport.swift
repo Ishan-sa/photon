@@ -30,12 +30,15 @@ public enum PSDImport {
     }
 
     public static func read(data: Data, into package: DocumentPackage, fallbackURL: URL? = nil) throws -> Result {
-        let file: PSDFile
+        var file: PSDFile
         do {
             file = try PSDFile.parse(data)
         } catch PSDError.unsupported(let why) {
             return try composite(of: data, url: fallbackURL, into: package, reason: why)
         }
+        if [0, 2, 7].contains(file.colorMode), let r = try PSDSpecial.read(file, into: package) { return r }
+        let duotone = file.colorMode == 8 && file.depth == 8 ? PSDDuotone.read(file.modeData) : nil
+        if duotone != nil { file.colorMode = 1 }                       // its one channel is a Grayscale document's
         guard [1, 3, 4, 9].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
             return try composite(of: data, url: fallbackURL, into: package, reason: "only RGB, CMYK and greyscale documents keep their layers")
         }
@@ -46,6 +49,7 @@ public enum PSDImport {
             else { return try composite(of: data, url: fallbackURL, into: package, reason: "it has no layers") }
         }
         var doc = PhotonDocument(canvas: b.canvas, layers: b.top)
+        if let duotone { doc.canvas.special = .duotone(duotone) }
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)

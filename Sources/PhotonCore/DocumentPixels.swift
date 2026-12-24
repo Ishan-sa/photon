@@ -37,7 +37,10 @@ public struct DocPixelFormat: Equatable, Hashable, Sendable {
 extension DocCanvas {
     public var pixelFormat: DocPixelFormat { DocPixelFormat(space: colorSpace, bits: bitDepth) }
     /// Photoshop's status bar Document Profile: "ProPhoto RGB (16bpc)".
-    public var profileStatusLabel: String { "\(colorSpace.profileName) (\(bitDepth)bpc)" }
+    public var profileStatusLabel: String {
+        if let k = special?.kind { return "\(k.command) (\(isBitmap ? 1 : 8)bpc)" }
+        return "\(colorSpace.profileName) (\(bitDepth)bpc)"
+    }
 }
 
 public enum DocumentPixels {

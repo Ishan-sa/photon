@@ -33,8 +33,8 @@ extension DocumentModel {
 
     /// The panel's rows, as Photoshop orders them: the picture's channels, the temporary ones, the alphas.
     var channelRows: [ChannelRow] {
-        var r: [ChannelRow] = [.composite]
-        r += ColorChannels.each(in: document.canvas.colorSpace).map { .color($0) }
+        var r: [ChannelRow] = document.canvas.isMultichannel ? [] : [.composite]              // no picture of its own
+        if !document.canvas.isIndexed { r += ColorChannels.each(in: document.canvas.colorSpace).map { .color($0) } }
         if let l = activeLayer, l.mask != nil { r.append(.layerMask(l.id)) }
         if quickMask { r.append(.quickMask) }
         return r + document.savedSelections.map { .alpha($0.id) }
@@ -42,7 +42,7 @@ extension DocumentModel {
 
     func channelName(_ r: ChannelRow) -> String {
         switch r {
-        case .composite: document.canvas.colorSpace.modeName
+        case .composite: document.canvas.modeName
         case .color(let c): c.label(in: document.canvas.colorSpace)
         case .layerMask(let id): "\(document.layer(id)?.name ?? "Layer") Mask"
         case .quickMask: "Quick Mask"

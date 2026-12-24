@@ -280,9 +280,9 @@ extension PSHarness {
         if let d = DocumentSession.shared.active {
             let c = d.document.canvas
             let scale = min(1, 2000 / CGFloat(max(c.width, c.height, 1)))
-            let img = d.renderer.render(d.document, scale: scale)
+            let img = d.renderer.picture(d.document, scale: scale)
             try? DocCanvasNSView.context.writePNGRepresentation(of: img, to: url.deletingPathExtension().appendingPathExtension("preview.png"),
-                                                                format: .RGBA8, colorSpace: c.colorSpace.cgSpace)
+                                                                format: .RGBA8, colorSpace: c.lookSpace.cgSpace)
         }
     }
 }

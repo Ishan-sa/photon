@@ -583,6 +583,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let h = CGFloat(document.canvas.height)
         var full = renderer.render(document, scale: scale)
         if channels != .all { full = DocumentChannels.shown(channels, of: full, in: document).cropped(to: full.extent) }
+        full = document.canvas.look(full)                       // a Duotone's inks
         if let proof { full = SoftProof.apply(full, proof).cropped(to: full.extent) }
         if !spots.isEmpty { full = SpotChannels.over(full, spots, in: space, package: renderer.package, live: live?.0, on: live?.1 ?? []) }
         // whole pixels inside the box: a partly covered edge pixel would show as a light seam

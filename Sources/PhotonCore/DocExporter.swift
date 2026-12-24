@@ -32,9 +32,9 @@ public enum DocExporter {
             let bits = options.format == .tiff ? options.bitDepth ?? doc.canvas.bitDepth : 8
             return InkFiles.flattened(doc, renderer: renderer, scale: scale, bits: bits, alpha: options.format == .tiff)
         }
-        var img = renderer.render(doc, scale: scale)
+        var img = renderer.picture(doc, scale: scale)
         if options.format.isLossy || options.format == .pdf { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
-        let space = doc.canvas.isGray ? doc.canvas.colorSpace : options.colorProfile.space
+        let space = doc.canvas.lookSpace.isGray ? doc.canvas.colorSpace : options.colorProfile.space
         if options.bitDepth == 16, !options.format.isLossy { return renderer.cgImage(img, format: DocPixelFormat(space: space, bits: 16)) }
         return renderer.cgImage(img, colorSpace: space)
     }

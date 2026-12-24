@@ -39,6 +39,7 @@ public enum DocOperations {
     static func save(_ d: Doc) throws {
         var d = d
         try DocChannelTools.putMasksBack(in: &d)
+        try SpecialModes.settle(&d.doc, renderer: DocumentRenderer(package: d.package))
         if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {
@@ -56,11 +57,11 @@ public enum DocOperations {
         let long = CGFloat(max(doc.canvas.width, doc.canvas.height))
         let scale = maxEdge.map { min(1, $0 / long) } ?? 1
         let r = DocumentRenderer(package: p)
-        var img = r.render(doc, scale: scale)
+        var img = r.picture(doc, scale: scale)
         let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
         img = img.cropped(to: extent)
         if flatten { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
-        return r.cgImage(img, colorSpace: doc.canvas.colorSpace)
+        return r.cgImage(img, colorSpace: doc.canvas.lookSpace)
     }
 
     // MARK: Addressing layers

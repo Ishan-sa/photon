@@ -38,7 +38,7 @@ extension DocumentModel {
 
     /// The same for any mode, by its working space.
     func setColorMode(to space: DocColorSpace, flatten: Bool = false) {
-        guard space.modeName != document.canvas.colorSpace.modeName else { return }
+        guard space.modeName != document.canvas.modeName else { return }
         var d = document
         do { try DocumentMode.setMode(&d, to: space, flatten: flatten, renderer: renderer) } catch {
             DocumentSession.shared.alert = error.localizedDescription; return
@@ -298,7 +298,10 @@ struct AssignProfileView: View {
     static func run(_ doc: DocumentModel, gray: Bool) { run(doc, to: gray ? .workingGray : .workingRGB) }
 
     static func run(_ doc: DocumentModel, to space: DocColorSpace) {
-        guard space.modeName != doc.document.canvas.colorSpace.modeName else { return }
+        let c = doc.document.canvas
+        guard space.modeName != c.modeName else { return }
+        if c.isBitmap { if space.isGray { SpecialModeDialogs.presentGray(doc) } else { NSSound.beep() }; return }        // as Photoshop: by way of Grayscale
+        if c.special != nil, !(c.isIndexed && space.isGray), !space.isCMYK { return doc.setColorMode(to: space) }        // its colours are few, or only a look
         let lost = DocumentMode.adjustments(in: doc.document, notIn: space).count
         guard lost > 0 || doc.document.allLayers.contains(where: { if case .adjustment = $0.content { return true }; return false }) else {
             return discard(doc, to: space, flatten: false)
@@ -324,7 +327,7 @@ struct AssignProfileView: View {
         }
     }
 
-    private static func ask(_ text: String, note: String = "", yes: String, no: String?, then: @escaping (Bool?) -> Void) {
+    static func ask(_ text: String, note: String = "", yes: String, no: String?, then: @escaping (Bool?) -> Void) {
         PSDialog.present { close in
             let done: (Bool?) -> Void = { a in answer = nil; close(); then(a) }
             answer = done
@@ -352,30 +355,43 @@ struct ColorModeQuestion: View {
     }
 }
 
-/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color, CMYK Color, Lab Color) and the bit depths, the
-/// current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
+/// Image ▸ Mode: Photoshop's list and the bit depths, the current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
 struct ImageModeMenu: View {
     let doc: DocumentModel?
 
     var body: some View {
         Menu("Mode") {
+            special(.bitmap, "image.bitmap")
             mode(.workingGray).psKey("image.grayscale")
+            special(.duotone, "image.duotone")
+            special(.indexed, "image.indexed")
             mode(.workingRGB).psKey("image.rgbColor")
             mode(.workingCMYK).psKey("image.cmykColor")
             mode(.lab).psKey("image.labColor")
+            special(.multichannel, "image.multichannel")
             Divider()
             ForEach([8, 16], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
                                                           set: { on in if on { doc?.setBitDepth(b) } }))
                     .psKey("image.bits\(b)")
+                    .disabled(b == 16 && doc?.document.canvas.special != nil)
             }
             Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
+            Divider()
+            PSMenuItem(id: "image.colorTable")
         }
         .disabled(doc == nil)
     }
 
     private func mode(_ space: DocColorSpace) -> some View {
-        Toggle(space.modeCommand, isOn: Binding(get: { doc?.document.canvas.colorSpace.modeName == space.modeName },
+        Toggle(space.modeCommand, isOn: Binding(get: { doc?.document.canvas.modeName == space.modeName },
                                                 set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } }))
+            .disabled(doc?.document.canvas.isBitmap == true && !space.isGray)
+    }
+
+    /// Checked in its own mode, where Duotone… opens its options again.
+    private func special(_ k: SpecialMode.Kind, _ id: String) -> some View {
+        Toggle(PSCommandTable.command(id)?.title ?? k.command, isOn: Binding(get: { doc?.document.canvas.special?.kind == k }, set: { _ in PSShortcutActions.perform(id) }))
+            .disabled(doc.map { !SpecialModes.available(k, for: $0.document.canvas) } ?? true).psKey(id)
     }
 }

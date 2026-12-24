@@ -161,7 +161,7 @@ public enum ChannelDocuments {
     }
 
     /// A flattened document's numbers, at its depth.
-    private struct Pixels: @unchecked Sendable {
+    struct Pixels: @unchecked Sendable {
         let bits: Int
         private let ctx: CGContext?, base: UnsafeMutableRawPointer, row: Int
         /// A CMYK document's C, M, Y, K, 65535 = all the ink.

@@ -80,6 +80,10 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     /// Image ▸ Mode's bits per channel: 8 or 16. Pixel layers' bitmaps are stored at this depth in
     /// `colorSpace` (DocumentPixels.swift). Documents from before it are 8.
     public var bitDepth: Int = 8
+    /// Bitmap, Indexed Color, Duotone or Multichannel (SpecialModes.swift); nil in every other document.
+    public var special: SpecialMode?
+    /// The bitmap a Bitmap or Indexed document's pixels were last settled in (`SpecialModes.settle`).
+    public var settled: String?
     public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) {
         self.width = max(1, width); self.height = max(1, height); self.ppi = ppi; self.colorSpace = colorSpace
         self.bitDepth = DocCanvas.validDepth(bitDepth)
@@ -91,13 +95,16 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
         ppi = min(max((try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300, 1), 30_000)
         colorSpace = (try? c.decodeIfPresent(DocColorSpace.self, forKey: .colorSpace)) ?? .sRGB
         bitDepth = DocCanvas.validDepth((try? c.decodeIfPresent(Int.self, forKey: .bitDepth)) ?? 8)
+        special = try? c.decodeIfPresent(SpecialMode.self, forKey: .special)
+        settled = try? c.decodeIfPresent(String.self, forKey: .settled)
     }
     /// 16 for 16 (and anything above), else 8.
     public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
     /// Image ▸ Mode ▸ Grayscale: the document has one Gray channel (DocumentGrayscale.swift).
     public var isGray: Bool { colorSpace.isGray }
     /// Photoshop's mode label for the tab title and status bar: "RGB/8", "Gray/16".
-    public var modeLabel: String { "\(colorSpace.modeName)/\(bitDepth)" }
+    /// "Index" and "Bitmap" have no depth to tell.
+    public var modeLabel: String { isBitmap || isIndexed ? modeName : "\(modeName)/\(bitDepth)" }
     /// Image ▸ Mode ▸ CMYK Color: Cyan, Magenta, Yellow and Black (InkDocument.swift).
     public var isCMYK: Bool { colorSpace.isCMYK }
     public var isRGB: Bool { colorSpace.isRGB }

@@ -237,8 +237,8 @@ private struct SnapshotThumb: View {
     nonisolated private static func render(_ d: PhotonDocument, _ r: DocumentRenderer) -> CGImage? {
         let scale = 48 / CGFloat(max(d.canvas.width, d.canvas.height, 1))
         let extent = CGRect(x: 0, y: 0, width: max(1, (CGFloat(d.canvas.width) * scale).rounded()), height: max(1, (CGFloat(d.canvas.height) * scale).rounded()))
-        let img = r.render(d, scale: scale).cropped(to: extent)
-        return r.cgImage(img, colorSpace: d.canvas.colorSpace)
+        let img = r.picture(d, scale: scale).cropped(to: extent)
+        return r.cgImage(img, colorSpace: d.canvas.lookSpace)
     }
 
     /// A symbol for a History row, by what the step was.

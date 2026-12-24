@@ -17,6 +17,7 @@ import SwiftUI
         await s.cmyk()
         await s.lab()
         await s.spots()
+        await s.special()
         print("modes suite: \(s.passed) passed, \(s.failed) failed")
     }
 

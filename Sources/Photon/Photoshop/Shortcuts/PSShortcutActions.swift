@@ -84,7 +84,15 @@ import SwiftUI
 
     // MARK: Actions
 
+    /// What a command does; nil when it has no action. In a Bitmap, Indexed or Multichannel document the
+    /// ones that need layers or a full picture are off (SpecialModes.swift).
     static func action(_ id: String) -> Action? {
+        guard let a = plainAction(id) else { return nil }
+        guard let c = doc?.document.canvas, c.special != nil else { return a }
+        return Action(enabled: { SpecialModes.allows(id, in: c, onChannels: doc?.targetsAlpha == true) && a.enabled() }, run: a.run)
+    }
+
+    private static func plainAction(_ id: String) -> Action? {
         let hasDoc: () -> Bool = { doc != nil }
         let hasLayer: () -> Bool = { doc?.activeLayer != nil }
         let hasSelection: () -> Bool = { doc?.selection != nil }

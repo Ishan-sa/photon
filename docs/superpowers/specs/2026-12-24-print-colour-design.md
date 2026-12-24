@@ -1,4 +1,4 @@
-# Print colour: CMYK, Lab, spot channels and the flat modes (2026-12-24)
+# Print colour: CMYK, Lab, spot channels and the other modes (2026-12-24)
 
 Compose documents get Photoshop's other modes. Core Image and Core Graphics rasters hold four values a pixel (three
 colours and transparency); a CMYK layer needs five. This is how Photon keeps the fifth, and what is worked out where.
@@ -105,15 +105,23 @@ solidity goes from 0 to 100%. Layers never touch them, and `DocumentRenderer.ren
 last, so exports leave them out as Photoshop's do. Merge Spot Channel puts them into the colour channels: in CMYK on the ink
 numbers, so 0/60/100/0 arrives as that and pixels without spot ink aren't touched.
 
-## Flat modes
+## The other four modes
 
-Indexed, Bitmap, Duotone and Multichannel documents have no layers in Photoshop.
+`DocCanvas.special` says which one a document is in; the document under it is an ordinary RGB, Grayscale or, for
+Multichannel, Grayscale one, so painting, selecting and saving work as they do there. An older Photon opens it as that.
 
-- **Indexed Color**: an RGB document of one layer with a colour table; what is painted takes the nearest colour in it.
-- **Bitmap**: a grey document of one layer whose numbers are 0 or 1.
-- **Duotone**: a Grayscale document with one to four inks and their curves, shown through a table of 256 looks. (It keeps
-  layers in Photoshop, and here.)
-- **Multichannel**: only spot channels.
+- **Duotone**: a Grayscale document with its layers, and one to four inks with curves. `canvas.look` shows the finished
+  composite through a table of 256 colours: each ink's own colour raised to its amount, multiplied in linear light.
+- **Indexed Color**: an RGB document of one layer, and a colour table of up to 256 (255 with transparency).
+- **Bitmap**: a Grayscale document of one layer whose numbers are 0 or 255.
+- **Multichannel**: a white Paper layer, and the channels as spot channels (alpha channels from Lab).
+
+The last three are flat. `SpecialModes.settle` runs after each edit: whatever the edit made (a stroke, a fill, a pasted
+layer) is flattened and brought to the nearest colour the mode has. A document that is already settled isn't touched.
+Commands that need layers are dimmed by one function, `SpecialModes.allows`.
+
+Pictures leave through `DocumentRenderer.picture`, which adds the look, in `canvas.lookSpace` (sRGB where there is one).
+Going from Duotone to Grayscale drops the inks; going to any other mode flattens and keeps the look.
 
 ## Files
 

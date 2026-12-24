@@ -37,11 +37,11 @@ struct SpotChannelTests {
         #expect(!plain.contains("options"))
     }
 
-    /// 0% Solidity multiplies, 100% covers; where there is no ink nothing changes, and on empty paper it shows.
+    /// In its own colour, over a Grayscale picture too. 0% Solidity multiplies, 100% covers; where there is no ink nothing changes, and on empty paper it shows.
     @Test(arguments: spaces) func printsOverThePicture(_ space: DocColorSpace) throws {
         var (d, package) = try Self.document(space)
         let r = DocumentRenderer(package: package), base = r.render(d, scale: 1), under = Self.pixel(base, 5, 5)
-        let ink = RGB(1, 0.5, 0), shown = DocumentPixels.shown(ink, in: space).plain, light = [shown.r, shown.g, shown.b].map(InkProfile.decode)
+        let ink = RGB(1, 0.5, 0), light = [ink.r, ink.g, ink.b].map(InkProfile.decode)
         let id = SpotChannels.add(Mask(base: 1), color: ink, in: &d)
         var v = Self.pixel(SpotChannels.proof(d, renderer: r), 5, 5)
         for c in 0..<3 { #expect(abs(v[c] - under[c] * light[c]) < 0.002, "\(space): \(v), \(under)") }
@@ -136,7 +136,13 @@ struct SpotChannelTests {
         for y in 0..<40 { for x in 0..<30 { v.pixels[y * 60 + x] = 200 } }
         let id = SpotChannels.add(try DocumentChannels.mask(v, into: package), color: RGB(1, 0.6, 0.1), solidity: 0.5, in: &d)
         DocumentChannels.new(in: &d)
-        let proof = Self.all(SpotChannels.proof(d, renderer: r))
+        var proof = Self.all(SpotChannels.proof(d, renderer: r))
+        if space.isGray {                                             // the ink's colour goes, its lightness stays
+            for i in stride(from: 0, to: proof.count, by: 4) {
+                let y = (0..<3).reduce(Float(0)) { $0 + proof[i + $1] * Float(GrayProfile.weights[$1]) }
+                for c in 0..<3 { proof[i + c] = y }
+            }
+        }
         try SpotChannels.merge([id], in: &d, renderer: r)
         #expect(d.layers.count == 1 && d.layers[0].isBackground && d.spots.isEmpty && d.savedSelections.count == 1)
         let out = r.render(d, scale: 1), now = Self.all(out)

@@ -41,13 +41,13 @@ public enum SpotChannels {
     /// Solidity lets the picture through, as printing inks do (the two multiply); one of 100% covers it.
     /// Paper is white, so ink shows on empty parts too. `live` is an edit under way on the channels `on`.
     public static func over(_ linear: CIImage, _ spots: [NamedSelection], in space: DocColorSpace, package: DocumentPackage,
-                            live: ChannelLive? = nil, on ids: Set<UUID> = []) -> CIImage {
+                            live: ChannelLive? = nil, on ids: Set<UUID> = [], merged: Bool = false) -> CIImage {
         let ext = linear.extent
         guard !spots.isEmpty, ext.width >= 1, ext.height >= 1, !ext.isInfinite else { return linear }
         var out = linear
         for s in spots {
             guard let m = picture(s, ext, package: package, live: live, on: ids) else { continue }
-            let c = DocumentPixels.shown(s.shown.color, in: space).plain
+            let c = (merged ? DocumentPixels.shown(s.shown.color, in: space) : s.shown.color).plain          // a Grayscale document shows its inks in colour
             let ink = CIVector(x: InkProfile.decode(c.r), y: InkProfile.decode(c.g), z: InkProfile.decode(c.b), w: s.shown.opacity)
             out = SpotKernels.color("spotOver").apply(extent: ext, arguments: [out, m, ink]) ?? out
         }
@@ -101,7 +101,7 @@ public enum SpotChannels {
             guard let b = p.bitmap(bits: c.bitDepth) else { throw ChannelError.failed("Couldn't merge the spot channel.") }
             asset = try package.addAsset(ink: b)
         } else {
-            let img = over(base, spots, in: c.colorSpace, package: package).cropped(to: ext)
+            let img = over(base, spots, in: c.colorSpace, package: package, merged: true).cropped(to: ext)
             guard let cg = renderer.cgImage(img, format: c.pixelFormat) else { throw ChannelError.failed("Couldn't merge the spot channel.") }
             asset = try package.addAsset(image: cg, format: c.pixelFormat)
         }

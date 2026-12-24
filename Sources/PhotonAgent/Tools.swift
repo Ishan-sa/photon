@@ -270,6 +270,7 @@ public enum Tools {
         + CollectionTools.all   // collections, smart collections, collection sets
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
+        + DocSpecialModeTools.all   // Color Table
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
         + DocContactSheetTools.all

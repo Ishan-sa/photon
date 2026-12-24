@@ -124,7 +124,7 @@ struct DocLayerProperties: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The Background is locked: it can't move, be transparent, or go anywhere but the bottom.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Convert to Layer") { doc.convertBackground() }.controlSize(.small)
+            Button("Convert to Layer") { doc.convertBackground() }.controlSize(.small).disabled(doc.document.canvas.isFlat)
         }
     }
 }

@@ -141,7 +141,7 @@ enum DocChannelTools {
     // MARK: Results
 
     static func list(_ d: DocOperations.Doc) -> JSON {
-        var out: [JSON] = ([d.doc.canvas.colorSpace.modeName] + ColorChannels.each(in: d.doc.canvas.colorSpace).map { $0.label(in: d.doc.canvas.colorSpace) }).map { ["name": .string($0), "kind": "color"] }
+        var out: [JSON] = (d.doc.canvas.isMultichannel ? [] : [d.doc.canvas.modeName] + (d.doc.canvas.isIndexed ? [] : ColorChannels.each(in: d.doc.canvas.colorSpace)).map { $0.label(in: d.doc.canvas.colorSpace) }).map { ["name": .string($0), "kind": "color"] }
         for s in d.doc.savedSelections where d.doc.layer(s.id) == nil { out.append(describe(s, in: d)) }
         return .array(out)
     }

@@ -180,6 +180,8 @@ public enum DocumentColorProfile {
                                intent: RenderingIntent = .relativeColorimetric, blackPointCompensation: Bool = true,
                                dither: Bool = true, flatten: Bool = false, renderer: DocumentRenderer) throws {
         guard profile != doc.canvas.colorSpace || flatten else { return }
+        if doc.canvas.special != nil, doc.canvas.colorSpace.modeName != profile.modeName { try SpecialModes.leave(&doc, for: profile, renderer: renderer) }
+        let dither = dither && !doc.canvas.isFlat
         if flatten, needsFlattening(doc) { try DocumentLayerOps.flatten(in: &doc, renderer: renderer) }
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
@@ -212,6 +214,10 @@ public enum DocumentColorProfile {
             let c = old.gray.map { $0.color($0.numbers(c)) } ?? c
             let shifted = shift.map { apply($0, c) } ?? c
             return DocumentPixels.compositorColor(DocumentPixels.documentNumbers(shifted, in: profile), from: profile)
+        }
+        if var t = doc.canvas.colorTable {
+            t.colors = t.colors.map { PaletteColor(DocumentPixels.documentNumbers(colour(DocumentPixels.compositorColor($0.rgb, from: old)), in: profile)) }
+            doc.canvas.special = .indexed(t)
         }
         let step = shift == nil ? nil : ColorReinterpretation(from: old, to: profile, absolute: true)
         var cross = crossing ? GrayCrossing(from: old, to: profile, color: colour, package: package) : nil

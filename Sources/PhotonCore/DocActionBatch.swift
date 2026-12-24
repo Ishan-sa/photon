@@ -130,7 +130,7 @@ public enum DocActionBatch {
         let long = CGFloat(max(doc.canvas.width, doc.canvas.height))
         let scale = min(1, 1024 / max(long, 1))
         let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
-        let img = renderer.render(doc, scale: scale).cropped(to: extent).composited(over: CIImage(color: .white).cropped(to: extent))
-        return renderer.cgImage(img, colorSpace: doc.canvas.colorSpace)
+        let img = renderer.picture(doc, scale: scale).cropped(to: extent).composited(over: CIImage(color: .white).cropped(to: extent))
+        return renderer.cgImage(img, colorSpace: doc.canvas.lookSpace)
     }
 }

@@ -217,6 +217,7 @@ struct LayersPanelBody: View {
         }
         .buttonStyle(.borderless)
         .font(.system(size: 13))
+        .disabled(doc.document.canvas.isFlat)                   // one layer, always (SpecialModes.swift)
     }
 
     // MARK: Drag and drop

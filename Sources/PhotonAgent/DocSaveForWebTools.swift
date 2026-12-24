@@ -152,8 +152,8 @@ enum DocSaveForWebTools {
         guard ["none", "user", "all"].contains(which) else { throw AgentError.badArgument("slices is none, user or all.") }
 
         let r = DocumentRenderer(package: d.package)
-        let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : d.doc.canvas.colorSpace.cgSpace
-        guard let cg = r.cgImage(r.render(d.doc, scale: 1), colorSpace: convert ? .sRGB : d.doc.canvas.colorSpace) else {
+        let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : d.doc.canvas.lookSpace.cgSpace
+        guard let cg = r.cgImage(r.picture(d.doc, scale: 1), colorSpace: convert ? .sRGB : d.doc.canvas.lookSpace) else {
             throw AgentError.badArgument("The document couldn't be rendered.")
         }
         let dry = try a.bool("dry_run")

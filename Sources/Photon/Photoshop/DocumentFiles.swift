@@ -245,9 +245,9 @@ extension DocumentSession {
     nonisolated static func previewImage(_ d: PhotonDocument, renderer: DocumentRenderer) -> CGImage? {
         let c = d.canvas
         let scale = min(1, 1600 / CGFloat(max(c.width, c.height)))
-        let img = renderer.render(d, scale: scale)
+        let img = renderer.picture(d, scale: scale)
         let white = CIImage(color: .white).cropped(to: img.extent)
-        return renderer.cgImage(img.composited(over: white), colorSpace: c.colorSpace)
+        return renderer.cgImage(img.composited(over: white), colorSpace: c.lookSpace)
     }
 
     /// Renders the package's preview off the main thread and writes it in, unless a save

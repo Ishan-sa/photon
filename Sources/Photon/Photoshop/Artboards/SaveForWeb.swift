@@ -45,8 +45,8 @@ import SwiftUI
                 case .allUser: slices = all.filter { !$0.isAuto }
                 case .selected: slices = all.filter { $0.userID.map(selected.contains) ?? false }
                 }
-                let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : document.canvas.colorSpace.cgSpace
-                guard let cg = renderer.cgImage(renderer.render(document, scale: 1), colorSpace: convert ? .sRGB : document.canvas.colorSpace) else {
+                let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : document.canvas.lookSpace.cgSpace
+                guard let cg = renderer.cgImage(renderer.picture(document, scale: 1), colorSpace: convert ? .sRGB : document.canvas.lookSpace) else {
                     throw DocumentError.unreadable(folder, "the document couldn't be rendered")
                 }
                 let files = try WebExport.optimize(slices, of: cg, doc: document, documentName: name, base: base, percent: percent,
@@ -196,7 +196,7 @@ import SwiftUI
         let document = doc.document, renderer = doc.renderer, convert = convertToSRGB
         Task {
             let img = await Task.detached(priority: .userInitiated) {
-                renderer.cgImage(renderer.render(document, scale: 1), colorSpace: convert ? .sRGB : document.canvas.colorSpace)
+                renderer.cgImage(renderer.picture(document, scale: 1), colorSpace: convert ? .sRGB : document.canvas.lookSpace)
             }.value
             composite = img
             refreshAll()
@@ -214,7 +214,7 @@ import SwiftUI
         var document = doc.document
         for k in document.slices.indices { document.slices[k].web = i == 0 ? sliceSettings[document.slices[k].id] : nil }
         let base = panes[i], percent = percent, resample = resample, name = doc.title
-        let space = convertToSRGB ? CGColorSpace(name: CGColorSpace.sRGB)! : document.canvas.colorSpace.cgSpace
+        let space = convertToSRGB ? CGColorSpace(name: CGColorSpace.sRGB)! : document.canvas.lookSpace.cgSpace
         let size = imageSize
         tasks[i] = Task {
             let r = await Task.detached(priority: .userInitiated) { () -> PaneResult? in

@@ -17,6 +17,9 @@ import SwiftUI
         let hasSelection: () -> Bool = { doc?.selection != nil }
         func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
         func on(_ body: @escaping (DocumentModel) -> Void) -> Action { Action(enabled: hasDoc, run: d(body)) }
+        func special(_ k: SpecialMode.Kind) -> Action {
+            Action(enabled: { doc.map { SpecialModes.available(k, for: $0.document.canvas) } ?? false }, run: d { SpecialModeDialogs.present(k, $0) })
+        }
 
         let dot = id.firstIndex(of: ".") ?? id.endIndex
         let family = String(id[..<dot]), name = String(id[dot...].dropFirst())
@@ -75,6 +78,11 @@ import SwiftUI
         case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
         case "image.cmykColor": return on { ColorModeCommand.run($0, to: .workingCMYK) }
         case "image.labColor": return on { ColorModeCommand.run($0, to: .lab) }
+        case "image.bitmap": return special(.bitmap)
+        case "image.duotone": return special(.duotone)
+        case "image.indexed": return special(.indexed)
+        case "image.multichannel": return special(.multichannel)
+        case "image.colorTable": return Action(enabled: { doc?.document.canvas.isIndexed == true }, run: d { SpecialModeDialogs.presentTable($0) })
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":

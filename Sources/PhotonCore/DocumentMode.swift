@@ -18,6 +18,7 @@ public enum DocumentMode {
     public static func setBitDepth(_ doc: inout PhotonDocument, to bits: Int, dither: Bool = true, package: DocumentPackage) throws {
         let b = DocCanvas.validDepth(bits)
         guard b != doc.canvas.bitDepth else { return }
+        if let s = doc.canvas.special { throw SpecialModeError.option("\(s.kind.command) documents have 8 bits a channel in Photon.") }
         if b == 8 {
             let format = DocPixelFormat(space: doc.canvas.colorSpace, bits: 8)
             var done: [String: String] = [:]

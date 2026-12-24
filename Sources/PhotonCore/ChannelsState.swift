@@ -31,7 +31,10 @@ public struct ChannelsState: Equatable, Hashable, Sendable {
     public private(set) var spots: Set<UUID> = []
 
     public init(ink: Bool = false, spots: Set<UUID> = []) { self.ink = ink; self.spots = spots; shownAlphas = spots }
-    public init(_ doc: PhotonDocument) { self.init(ink: doc.canvas.isCMYK, spots: Set(doc.spots.map(\.id))) }
+    public init(_ doc: PhotonDocument) {
+        self.init(ink: doc.canvas.isCMYK, spots: Set(doc.spots.map(\.id)))
+        if doc.canvas.isMultichannel, let first = doc.savedSelections.first { select(.alpha(first.id)) }        // it has no composite
+    }
     /// Knows the channels `doc` has, when nothing is selected (`follow` otherwise).
     public func fits(_ doc: PhotonDocument) -> Bool { isDefault && ink == doc.canvas.isCMYK && spots == Set(doc.spots.map(\.id)) }
 

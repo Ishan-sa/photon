@@ -49,12 +49,14 @@ public enum PSDExport {
         let c = doc.canvas
         let most = PSDFile.maxSide(large: large)
         guard c.width <= most, c.height <= most else { throw PSDError.tooLarge(c.width, c.height) }
+        if c.isFlat { return try PSDSpecial.file(doc, renderer: renderer, large: large) }        // PSDSpecial.swift
         if c.isGray, !PSDEffects.grayscale { return try PSDEffects.$grayscale.withValue(true) { try file(doc, renderer: renderer, large: large) } }
         let b = Builder(doc, renderer, large: large)
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
         f.colorMode = c.isGray ? 1 : c.isCMYK ? 4 : c.isLab ? 9 : 3
+        if let d = c.duotone { f.colorMode = 8; f.modeData = PSDDuotone.data(d) }
         f.large = large
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)

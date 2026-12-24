@@ -14,8 +14,10 @@ struct PSDFile {
     var depth = 8
     /// 1 = greyscale, 3 = RGB (others are read only far enough to fall back on the composite).
     var colorMode = 3
+    /// The colour mode data: an Indexed file's colours, a Duotone's inks.
+    var modeData = Data()
     /// The colour channels each mode has: one, or R, G, B, or C, M, Y, K.
-    var colorCount: Int { colorMode == 1 ? 1 : colorMode == 4 ? 4 : 3 }
+    var colorCount: Int { [0, 1, 2, 8].contains(colorMode) ? 1 : colorMode == 4 ? 4 : colorMode == 7 ? 0 : 3 }
     /// Channels in the merged image (3 for RGB, 4 with transparency).
     var channels = 3
     var resources: [(id: Int, data: Data)] = []
@@ -93,7 +95,7 @@ struct PSDFile {
         var head = PSDBytes()
         head.key("8BPS"); head.u16(large ? 2 : 1); head.zeros(6)
         head.u16(UInt16(channels)); head.u32(UInt32(height)); head.u32(UInt32(width)); head.u16(UInt16(depth)); head.u16(UInt16(colorMode))
-        head.u32(0)                                      // colour mode data
+        head.u32(UInt32(modeData.count)); head.bytes(modeData)
         head.section { r in
             for res in resources {
                 r.key("8BIM"); r.u16(UInt16(res.id)); r.pascal(resourceNames[res.id] ?? "", pad: 2)
@@ -177,7 +179,7 @@ struct PSDFile {
         guard w > 0, h > 0, w <= maxSide(large: large), h <= maxSide(large: large) else { throw PSDError.tooLarge(w, h) }
         var f = PSDFile(width: w, height: h, depth: depth, colorMode: mode, channels: channels)
         f.large = large
-        try c.skip(Int(try c.u32()))                     // colour mode data
+        f.modeData = try c.bytes(Int(try c.u32()))
         let resLen = Int(try c.u32())
         let resEnd = c.offset + resLen
         try c.need(resLen)
