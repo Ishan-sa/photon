@@ -559,6 +559,8 @@ public enum BlendIfChannel: String, Codable, CaseIterable, Sendable, Identifiabl
         }
     }
     /// Its name in a CMYK document.
+    /// A Lab document's names (it has no Gray).
+    public var labLabel: String { switch self { case .green: "a"; case .blue: "b"; default: "Lightness" } }
     public var inkLabel: String {
         switch self {
         case .gray: "Gray"

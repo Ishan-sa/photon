@@ -216,7 +216,7 @@ extension DocumentRenderPass {
     func applyStyles(_ list: [StyleImage], onto a: CIImage, opacity k: Double = 1) -> CIImage {
         var out = a
         for st in list where st.opacity * k > 0 {
-            out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, extent: canvas)
+            out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, lab: isLab, extent: canvas)
         }
         return out
     }

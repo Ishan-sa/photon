@@ -113,6 +113,15 @@ public struct ApplyImage: Equatable, Sendable {
 
     public static func label(_ c: Channel, in doc: PhotonDocument) -> String {
         if case .saved(let id) = c { return doc.savedSelections.first { $0.id == id }?.name ?? c.label }
+        if doc.canvas.isLab {
+            switch c {
+            case .rgb: return "Lab"
+            case .red: return "Lightness"
+            case .green: return "a"
+            case .blue: return "b"
+            default: break
+            }
+        }
         if doc.canvas.isCMYK {
             switch c {
             case .rgb: return "CMYK"
@@ -165,7 +174,7 @@ public struct ApplyImage: Equatable, Sendable {
         let placed = img.keepingInk { $0.transformed(by: onto).cropped(to: ext) }
         switch p.channel {
         case .black:
-            guard let i = placed.carriedInk else { throw Failure.missing("Only a CMYK document has a Black channel.") }
+            guard let i = placed.carriedInk, !i.profile.isLab else { throw Failure.missing("Only a CMYK document has a Black channel.") }
             return .grey(pick(i.k, CIVector(x: 1, y: 0, z: 0, w: 0)))
         case .red, .green, .blue:
             // the document's own numbers, as its Channels show them (nothing where the layer is empty)
@@ -288,7 +297,7 @@ public struct ApplyImage: Equatable, Sendable {
         let out: CIImage
         switch blending {
         case .mode(let m):
-            out = DocKernels.blend(i.source, onto: base, mode: m, opacity: k, mask: i.limit, picked: picked, extent: ext)
+            out = DocKernels.blend(i.source, onto: base, mode: m, opacity: k, mask: i.limit, picked: picked, lab: i.black?.profile.isLab == true, extent: ext)
         case .add, .subtract:
             out = DocKernels.color("docApplyAdd").apply(extent: ext, arguments: [
                 base, i.source, i.limit ?? DocKernels.white(ext), k, blending == .add ? 1.0 : -1.0, min(max(scale, 1), 2), min(max(offset, -255), 255) / 255,
@@ -300,6 +309,7 @@ public struct ApplyImage: Equatable, Sendable {
     /// The blended picture as light, a CMYK one with its inks.
     func light(_ i: Inputs, preserve: Bool, in doc: PhotonDocument) -> CIImage {
         guard let k = i.black else { return DocumentNumbers(doc).decode(blend(i, preserve: preserve)) }
+        if k.profile.isLab { let one = blend(i, preserve: preserve); return InkPicture(cmy: one, k: one, profile: k.profile).look }
         var picked: CIImage?
         if case .mode(let m) = blending, m == .darkerColor || m == .lighterColor {
             picked = InkMixKernels.color("inkPick").apply(extent: i.base.extent, arguments: [i.source, k.source, i.base, k.base, m == .darkerColor ? 1.0 : 0.0])

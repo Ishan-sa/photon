@@ -139,13 +139,13 @@ public enum ColorSliders: String, Codable, CaseIterable, Sendable {
         case .cmyk:
             // a CMYK document's own inks; elsewhere the working space's, and where the sliders stood
             // while they still make this colour
-            if let p = space.ink { return p.ink(n).values.map { $0 * 100 } }
+            if space.isCMYK, let p = space.ink { return p.ink(n).values.map { $0 * 100 } }
             if let old, old.count == 4 {
                 let was = numbers(old, in: space)
                 if max(abs(was.r - n.r), abs(was.g - n.g), abs(was.b - n.b)) < 0.002 { return old }
             }
             return InkProfile.working.separate(DocumentPixels.compositorColor(n, from: space)).values.map { $0 * 100 }
-        case .lab: let c = LabColor(DocumentPixels.compositorColor(n, from: space)); return [c.l, c.a, c.b]
+        case .lab: let c = n.ink?.lab ?? LabColor(DocumentPixels.compositorColor(n, from: space)); return [c.l, c.a, c.b]
         }
     }
 
@@ -160,9 +160,11 @@ public enum ColorSliders: String, Codable, CaseIterable, Sendable {
         case .web: return PSColorMath.webSafe(RGB(v[0] / 255, v[1] / 255, v[2] / 255))
         case .hsb: return PSColorMath.rgb(h: v[0] / 360, s: v[1] / 100, b: v[2] / 100)
         case .cmyk:
-            let c = (space.ink ?? .working).color(Ink(v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100))
+            let c = (space.isLab ? .working : space.ink ?? .working).color(Ink(v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100))
             return space.isCMYK ? c : DocumentPixels.documentNumbers(c.plain, in: space)
-        case .lab: return DocumentPixels.documentNumbers(LabColor(l: v[0], a: v[1], b: v[2]).rgb, in: space)
+        case .lab:
+            let c = LabColor(l: v[0], a: v[1], b: v[2])
+            return space.isLab ? InkProfile.lab(c) : DocumentPixels.documentNumbers(c.rgb, in: space)
         }
     }
 

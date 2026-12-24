@@ -586,7 +586,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         // covers the whole canvas, so no sliver of checkerboard shows at a rounded edge)
         let whole = rect == CGRect(x: 0, y: 0, width: CGFloat(document.canvas.width), height: h)
         let r = whole ? rect : CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
-        return pool.render(full, area: ci, rect: r, deep: document.canvas.bitDepth == 16, colorSpace: space.cgSpace, context: context)
+        return pool.render(full, area: ci, rect: r, deep: document.canvas.bitDepth == 16, colorSpace: space.screenSpace, context: context)
     }
 
     private func finished(_ key: RenderKey, image: CanvasFrame?) {
@@ -1094,12 +1094,12 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let x = floor(p.x), y = floor(p.y)
         guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
         if let g = doc.channelGrey(at: p) { return g }
-        if c.isCMYK, doc.shownColorChannels == .all, let s = DocInfo.sample(doc.document, renderer: doc.renderer, at: p, size: 1) {
-            // a CMYK document's colour is its inks, as its depth holds them
+        if c.hasPlanes, doc.shownColorChannels == .all, let s = DocInfo.sample(doc.document, renderer: doc.renderer, at: p, size: 1) {
+            // a CMYK document's colour is its inks (a Lab one's its L, a and b), as its depth holds them
             guard s.alpha > 0, let i = s.ink, let inks = c.colorSpace.ink else { return nil }
             let k = c.bitDepth == 16 ? 65535.0 : 255.0
             func v(_ x: Double) -> Double { (x * k).rounded() / k }
-            return inks.color(Ink(v(i.c), v(i.m), v(i.y), v(i.k)))
+            return inks.color(Ink(v(i.c), v(i.m), v(i.y), i.isLab ? i.k : v(i.k)))
         }
         var img = doc.renderer.render(doc.document, scale: 1)
         if doc.shownColorChannels != .all { img = DocumentChannels.shown(doc.shownColorChannels, of: img, in: doc.document) }

@@ -39,10 +39,18 @@ extension DocumentRenderPass {
         ctx.picture = { [r] in r.fileImage(r.package.assetURL($0), raw: true) }
         var img = c.placed
         for var f in l.filters where f.enabled {
-            if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
             let received = img
-            img = SmartFilterEngine.apply(f, to: img, ctx)
-            if let c = plane?.channels(f.channels) ?? (plane == nil ? f.channels : nil) { img = c.only(img, over: received, extent: canvas) }
+            if isLab, SmartFilterKind.worksOnTheLook.contains(f.kind) {
+                f.foreground = f.foreground.plain; f.background = f.background.plain
+                img = encode(DocKernels.decode(SmartFilterEngine.apply(f, to: DocKernels.encode(decodeLab(img)), ctx)))
+            } else {
+                if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
+                ctx.lab = isLab
+                img = SmartFilterEngine.apply(f, to: img, ctx)
+                // grey noise is Lightness's alone
+                if isLab, f.kind == .addNoise, f.value("mono") > 0.5 { img = ColorChannels.red.only(img, over: received, lab: true, extent: canvas) }
+            }
+            if let c = plane?.channels(f.channels) ?? (plane == nil ? f.channels : nil) { img = c.only(img, over: received, lab: isLab, extent: canvas) }
             if f.staysGray { img = GrayProfile.gamma22.neutral(img) }
         }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
@@ -51,7 +59,7 @@ extension DocumentRenderPass {
             img = SmartFilterKernels.color("sfClampPremul", canvas, [img.cropped(to: canvas)]) ?? img
         }
         img = grayed(img)                                            // coloured noise, a Camera Raw tint
-        if plane != nil { img = InkMixKernels.color("inkClean").apply(extent: canvas, arguments: [img]) ?? img }
+        if plane != nil, !isLab { img = InkMixKernels.color("inkClean").apply(extent: canvas, arguments: [img]) ?? img }
         SmartFilterEngine.countRun()
         let (m, cost) = DocumentRenderCache.materialize(img.cropped(to: canvas), context: DocumentRenderer.context)
         guard cost > 0 else { return img.cropped(to: canvas) }       // too big to keep (full-size export): lazy
@@ -82,7 +90,7 @@ extension DocumentRenderer {
     /// overlay; shown even while disabled. nil when the layer has none.
     public func filterMaskImage(_ layerID: UUID, in doc: PhotonDocument, scale: CGFloat) -> CIImage? {
         guard let l = doc.layer(layerID), l.filterMask != nil else { return nil }
-        let inks = doc.canvas.isCMYK && plane == nil
+        let inks = doc.canvas.hasPlanes && plane == nil
         let pass = DocumentRenderPass(inks ? planeRenderer(.cmy) : self, doc, scale: scale, prefixCache: false)
         if inks { pass.share = InkShare() }
         return pass.filterMask(l, below: pass.clear, content: pass.content(l), force: true)
@@ -97,7 +105,7 @@ extension DocumentRenderer {
         l.visible = true
         var d = doc
         d.update(layerID) { $0 = l }
-        if doc.canvas.isCMYK, plane == nil {
+        if doc.canvas.hasPlanes, plane == nil {
             return inkPlanes(d, scale: scale) { pass in
                 pass.content(l).map { pass.smartFiltered(l, $0, below: pass.clear).placed.cropped(to: pass.pixels(rect)) }
             }?.look

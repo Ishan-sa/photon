@@ -54,7 +54,7 @@ public enum PSDExport {
         b.emit(doc.layers, topLevel: true)
         var f = PSDFile(width: c.width, height: c.height)
         f.depth = b.bits
-        f.colorMode = c.isGray ? 1 : c.isCMYK ? 4 : 3
+        f.colorMode = c.isGray ? 1 : c.isCMYK ? 4 : c.isLab ? 9 : 3
         f.large = large
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
@@ -107,7 +107,7 @@ public enum PSDExport {
         var version = PSDBytes()
         version.u32(1); version.u8(1); version.unicode("Photon"); version.unicode("Photon"); version.u32(1)
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
-        if let icc = doc.canvas.colorSpace.fileSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
+        if !doc.canvas.isLab, let icc = doc.canvas.colorSpace.fileSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
         out.append((PSDSlices.resourceID, PSDSlices.resource(doc)))      // slices (PSDSlices.swift)
         return out
@@ -198,7 +198,7 @@ public enum PSDExport {
             var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
             r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
             // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks
-            if l.blendIf != nil || doc.canvas.isGray || doc.canvas.isCMYK { r.blendingRanges = ranges(l.blendIf) }
+            if l.blendIf != nil || doc.canvas.isGray || doc.canvas.hasPlanes { r.blendingRanges = ranges(l.blendIf) }
             r.blocks += PSDBlending.blocks(l.advancedBlending)
             r.blocks += PSDExtras.blocks(l)
             if l.locks.transparency { r.flags |= 0x01 }
@@ -254,7 +254,7 @@ public enum PSDExport {
                 div.name = "</Layer group>"
                 div.flags = 0x18
                 div.channels = emptyChannels()
-                if doc.canvas.isGray || doc.canvas.isCMYK { div.blendingRanges = ranges(nil) }
+                if doc.canvas.isGray || doc.canvas.hasPlanes { div.blendingRanges = ranges(nil) }
                 var luni = PSDBytes(); luni.unicode(div.name)
                 var sect = PSDBytes(); sect.u32(3)
                 div.blocks = [PSDFile.Block(key: "luni", data: luni.data), PSDFile.Block(key: "lsct", data: sect.data)]
@@ -481,8 +481,8 @@ public enum PSDExport {
         /// The pictures whose rows make the file's channels: the image, or a CMYK document's two planes.
         private func pictures(_ img: CIImage) -> [(image: CIImage, space: CGColorSpace?)] {
             guard let ink = doc.canvas.colorSpace.ink else { return [numbers(img)] }
-            let p = img.carriedInk ?? InkPicture(light: img, profile: ink)
-            return [(p.cmy, nil), (p.k, nil)]
+            let p = img.ink(as: ink)
+            return ink.isLab ? [(p.cmy, nil)] : [(p.cmy, nil), (p.k, nil)]
         }
 
         /// Renders `region` (canvas px, top-left) of `img` as 8-bit RGBA, premultiplied, rows top first.
@@ -606,7 +606,7 @@ public enum PSDExport {
 
         /// 16-bit premultiplied RGBA rows → alpha, red, green, blue channel rows of big-endian
         /// samples (colour unpremultiplied, or matted on white with `matte`).
-        static func split16(_ p: UnsafePointer<UInt16>, rowElements: Int, w: Int, rows n: Int, matte: Bool, into b: inout [PSDChannelBuilder]) {
+        static func split16(_ p: UnsafePointer<UInt16>, rowElements: Int, w: Int, rows n: Int, matte: Bool, neutral: Bool = false, into b: inout [PSDChannelBuilder]) {
             let planes = UnsafeMutablePointer<UInt8>.allocate(capacity: w * 8)
             defer { planes.deallocate() }
             @inline(__always) func put(_ c: Int, _ x: Int, _ v: Int) {
@@ -622,7 +622,7 @@ public enum PSDExport {
                     for c in 0..<3 {
                         let v = Int(px[c])
                         let out: Int
-                        if matte { out = min(65535, v &+ (65535 &- a)) }
+                        if matte { out = min(65535, v &+ (neutral && c > 0 ? ((65535 &- a) &* 32896 &+ 32767) / 65535 : 65535 &- a)) }
                         else if a == 65535 { out = v }
                         else if a == 0 { out = 0 }
                         else { out = min(65535, (v &* 65535 &+ a / 2) / a) }
@@ -651,8 +651,9 @@ public enum PSDExport {
         }
 
         /// Premultiplied RGBA rows → alpha, red, green, blue channel rows (builders 0…3): colour
-        /// unpremultiplied, or matted on white (`matte`, the merged image's convention).
-        static func split(_ p: UnsafePointer<UInt8>, rowBytes: Int, w: Int, rows n: Int, matte: Bool, into b: inout [PSDChannelBuilder]) {
+        /// unpremultiplied, or matted on white (`matte`, the merged image's convention; `neutral`: a Lab
+        /// document's, whose a and b are 128 there).
+        static func split(_ p: UnsafePointer<UInt8>, rowBytes: Int, w: Int, rows n: Int, matte: Bool, neutral: Bool = false, into b: inout [PSDChannelBuilder]) {
             let planes = UnsafeMutablePointer<UInt8>.allocate(capacity: w * 4)
             defer { planes.deallocate() }
             var y = 0
@@ -664,10 +665,10 @@ public enum PSDExport {
                     let a = px[3]
                     planes[x] = a
                     if matte {
-                        let m = 255 &- Int(a)
+                        let m = 255 &- Int(a), n = neutral ? (m &* 128 &+ 127) / 255 : m
                         planes[w &+ x] = UInt8(min(255, Int(px[0]) &+ m))
-                        planes[2 &* w &+ x] = UInt8(min(255, Int(px[1]) &+ m))
-                        planes[3 &* w &+ x] = UInt8(min(255, Int(px[2]) &+ m))
+                        planes[2 &* w &+ x] = UInt8(min(255, Int(px[1]) &+ n))
+                        planes[3 &* w &+ x] = UInt8(min(255, Int(px[2]) &+ n))
                     } else if a == 255 {
                         planes[w &+ x] = px[0]; planes[2 &* w &+ x] = px[1]; planes[3 &* w &+ x] = px[2]
                     } else if a == 0 {
@@ -792,10 +793,10 @@ public enum PSDExport {
                 for (i, pic) in pics.enumerated() {
                     if bits == 16 {
                         let buf = renderRows16(pic, PSDFile.Rect(top: y, left: 0, bottom: y + n, right: W))
-                        buf.withUnsafeBufferPointer { p in Self.split16(p.baseAddress!, rowElements: W * 4, w: W, rows: n, matte: true, into: &parts[i]) }
+                        buf.withUnsafeBufferPointer { p in Self.split16(p.baseAddress!, rowElements: W * 4, w: W, rows: n, matte: true, neutral: doc.canvas.isLab, into: &parts[i]) }
                     } else {
                         let buf = renderRows(pic, PSDFile.Rect(top: y, left: 0, bottom: y + n, right: W))
-                        buf.withUnsafeBufferPointer { p in Self.split(p.baseAddress!, rowBytes: W * 4, w: W, rows: n, matte: true, into: &parts[i]) }
+                        buf.withUnsafeBufferPointer { p in Self.split(p.baseAddress!, rowBytes: W * 4, w: W, rows: n, matte: true, neutral: doc.canvas.isLab, into: &parts[i]) }
                     }
                 }
                 y += n

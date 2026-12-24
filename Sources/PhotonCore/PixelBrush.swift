@@ -574,7 +574,7 @@ extension PixelBrush {
     private static func work(_ job: Job, inks: InkBitmap, brush: inout MixerBrushLoad) -> (image: CGImage, rect: CGRect)? {
         let profile = inks.profile ?? .working
         var used: [MixerBrushLoad] = [], done: [CGImage] = [], rect = CGRect.zero
-        for p in InkPlane.allCases {
+        for p in profile.isLab ? [.cmy] : InkPlane.allCases {
             var j = job, b = brush
             j.finger = job.finger.map { p.numbers(profile.ink($0)) }
             b.reservoir = brush.reservoir?.plane(p, profile); b.pickup = brush.pickup?.plane(p, profile)
@@ -582,18 +582,18 @@ extension PixelBrush {
             used.append(b); done.append(img); rect = r
         }
         func both(_ k: KeyPath<MixerBrushLoad, PixelPatch?>) -> PixelPatch? {
-            guard let c = used[0][keyPath: k], let k = used[1][keyPath: k] else { return nil }
+            guard let c = used[0][keyPath: k], let k = used[used.count - 1][keyPath: k] else { return nil }
             var out = c
-            out.inks = [c, k]
+            out.inks = profile.isLab ? [c] : [c, k]
             for i in stride(from: 0, to: out.px.count, by: 4) where c.px[i + 3] > 0 {
-                let a = Double(c.px[i + 3]), look = profile.color(Ink(1 - Double(c.px[i]) / a, 1 - Double(c.px[i + 1]) / a, 1 - Double(c.px[i + 2]) / a, 1 - Double(k.px[i]) / a))
+                let a = Double(c.px[i + 3]), look = profile.color(Ink(1 - Double(c.px[i]) / a, 1 - Double(c.px[i + 1]) / a, 1 - Double(c.px[i + 2]) / a, profile.isLab ? -1 : 1 - Double(k.px[i]) / a))
                 out.px[i] = Float(look.r * a); out.px[i + 1] = Float(look.g * a); out.px[i + 2] = Float(look.b * a)
             }
             return out
         }
         brush.amount = used[0].amount; brush.pickupQuantity = used[0].pickupQuantity
         if job.kind == .mixer { brush.reservoir = both(\.reservoir); brush.pickup = both(\.pickup) }
-        guard let look = InkBitmap(cmy: done[0], k: done[1]).look(profile) else { return nil }
+        guard let look = InkBitmap(cmy: done[0], k: done[done.count - 1]).look(profile) else { return nil }
         return (look, rect)
     }
 
@@ -621,7 +621,7 @@ extension PixelBrush {
     public static func source(_ d: PhotonDocument, layer: UUID?, sampleAll: Bool, renderer r: DocumentRenderer) -> CGImage? {
         let rect = CGRect(x: 0, y: 0, width: d.canvas.width, height: d.canvas.height)
         func image(_ img: CIImage) -> CGImage? {
-            if d.canvas.isCMYK { return DocumentPixels.cgImage(img, d.canvas.pixelFormat) }
+            if d.canvas.hasPlanes { return DocumentPixels.cgImage(img, d.canvas.pixelFormat) }
             guard d.canvas.pixelFormat.wide else { return r.cgImage(img, colorSpace: d.canvas.colorSpace) }
             return DocumentRenderer.context.createCGImage(img, from: img.extent.integral, format: .RGBAh, colorSpace: DocumentPixels.extendedSRGB)
         }

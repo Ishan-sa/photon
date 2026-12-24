@@ -15,6 +15,7 @@ import SwiftUI
         guard a.contains("--ps-modes-suite") else { return }
         let s = ModesSuite(folder: PSHarness.value(a, "--ps-modes-png").map { URL(fileURLWithPath: $0) })
         await s.cmyk()
+        await s.lab()
         print("modes suite: \(s.passed) passed, \(s.failed) failed")
     }
 
@@ -112,6 +113,19 @@ import SwiftUI
         save(sheet?.contentView, name)
         session.sheet = nil
         await pause(400)
+    }
+
+    /// The Color Picker opened and closed with Return leaves the foreground as it was, inks and all.
+    func pickerKeeps(_ c: RGB, _ name: String) async {
+        session.foreground = c
+        let was = session.foreground
+        session.sheet = .colorPicker(foreground: true)
+        await pause(800)
+        save(sheet?.contentView, name)
+        await key(36, "\r")
+        check("OK in the Color Picker keeps the colour's own numbers", session.sheet == nil && session.foreground.ink != nil && session.foreground.ink == was.ink, "\(String(describing: session.foreground.ink))")
+        session.sheet = nil
+        await pause(300)
     }
 
     /// A drag on the canvas with real mouse events (canvas px).
@@ -236,6 +250,12 @@ import SwiftUI
         save(window?.contentView, "cmyk-channels-window.png")
         d.channels.toggleEye(.color(ColorChannels.eachInk[3]))
         await settle(d)
+        d.loadChannel(.color(ColorChannels.eachInk[3]))
+        let picked = d.selection.map { DocumentSelection.value($0, at: CGPoint(x: 700, y: 482), canvas: d.document.size, rasters: d.selectionRasters) }
+        d.loadChannel(.color(ColorChannels.eachInk[2]))
+        let yellow = d.selection.map { DocumentSelection.value($0, at: CGPoint(x: 700, y: 482), canvas: d.document.size, rasters: d.selectionRasters) }
+        check("Black loads as a selection of its own (ink is not selected)", (picked ?? 1) < 0.02 && (yellow ?? 0) > 0.98, "\(String(describing: picked)) \(String(describing: yellow))")
+        d.setSelection(nil, label: "Deselect")
         TypeMenuActions.showPanel(PanelID.info)
         await pause(700)
         InfoPointer.shared.read(d, at: CGPoint(x: 700, y: 482))
@@ -248,7 +268,7 @@ import SwiftUI
         await pause(300)
         save(window?.contentView, "cmyk-window.png")
         d.undo()
-        await picture(.colorPicker(foreground: true), "cmyk-color-picker.png")
+        await pickerKeeps(InkProfile.working.color(Ink(0, 0, 0, 1)), "cmyk-color-picker.png")
         await picture(.exportAs, "cmyk-export.png")
         await picture(.newDocument, "new-document.png")
 

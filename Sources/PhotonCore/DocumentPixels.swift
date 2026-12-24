@@ -129,7 +129,7 @@ public enum DocumentPixels {
         let r = image.extent.integral
         guard !r.isInfinite, r.width >= 1, r.height >= 1 else { return nil }
         if let ink = f.space.ink {                                      // how it looks, carrying its inks (InkDocument.swift)
-            return (image.carriedInk ?? InkPicture(light: image, profile: ink)).map { $0.cropped(to: r) }.bitmap(bits: f.bits)?.look(ink)
+            return image.ink(as: ink).map { $0.cropped(to: r) }.bitmap(bits: f.bits)?.look(ink)
         }
         let w = Int(r.width), h = Int(r.height)
         let bpr = w * 4 * f.bits / 8

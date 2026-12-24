@@ -73,3 +73,39 @@ import Testing
         #expect(zip(i, [20, 40, 60, 80]).allSatisfy { abs($0 - $1) < 0.5 }, "\(i)")
     }
 }
+
+/// Lab Color documents from the command line.
+@Suite struct DocLabToolsTests {
+    init() { _ = Sandbox.ready }
+
+    @Test func labFromTheCommandLine() async throws {
+        let t = DocInkToolsTests(), dir = Sandbox.dir(), url = dir.appendingPathComponent("lab.photon")
+        _ = try await t.cli(["doc", "new", url.path, "--width", "32", "--height", "16", "--mode", "lab", "--background", "lab(60/-100/60)", "--replace"])
+        #expect(try t.read(url).canvas.modeLabel == "Lab/8")
+        func lab() async throws -> [Double] { try await t.cli(["doc", "sample-color", url.path, "5,5"])["samples"]?.array?.first?["lab"]?.array?.compactMap(\.number) ?? [] }
+        var v = try await lab()
+        #expect(v.count == 3 && abs(v[0] - 60) < 0.3 && abs(v[1] + 100) < 0.6 && abs(v[2] - 60) < 0.6, "\(v)")
+        var r = try await t.cli(["doc", "channels", url.path])
+        #expect(r["channels"]?.array?.prefix(4).compactMap { $0["name"]?.string } == ["Lab", "Lightness", "a", "b"], "\(r)")
+        // a PSD and back
+        let psd = dir.appendingPathComponent("lab.psd"), again = dir.appendingPathComponent("again.photon")
+        _ = try await t.cli(["doc", "export-psd", url.path, "--out", psd.path])
+        _ = try await t.cli(["doc", "import-psd", psd.path, "--out", again.path])
+        #expect(try t.read(again).canvas.isLab)
+        // split and merge
+        r = try await t.cli(["doc", "channels", url.path, "split", "--out", dir.appendingPathComponent("parts").path])
+        let parts = (r["made"]?.array ?? []).compactMap { $0["doc"]?.string }
+        #expect(parts.count == 3)
+        if parts.count == 3 {
+            let back = dir.appendingPathComponent("back.photon")
+            _ = try await t.cli(["doc", "channels", parts[0], "merge", "--a", parts[1], "--b", parts[2], "--out", back.path])
+            #expect(try t.read(back).canvas.isLab)
+        }
+        await #expect(throws: AgentError.self) { try await t.cli(["doc", "add-layer", url.path, "--adjustment", "channelMixer"]) }
+        await #expect(throws: AgentError.self) { try await t.cli(["doc", "add-layer", url.path, "--fill", "lab(50/200/0)"]) }
+        r = try await t.cli(["doc", "mode", url.path, "--mode", "rgb"])
+        #expect(r["after"] == "RGB/8" && r["before"] == "Lab/8")
+        v = try await lab()
+        #expect(v[1] > -95, "sRGB can't hold it: \(v)")
+    }
+}

@@ -20,7 +20,7 @@ public enum InkPlane: String, Hashable, Sendable, CaseIterable {
     var other: InkPlane { self == .cmy ? .k : .cmy }
 
     /// A colour's numbers in this plane.
-    func numbers(_ i: Ink) -> RGB { self == .cmy ? RGB(1 - i.c, 1 - i.m, 1 - i.y) : RGB(1 - i.k, 1 - i.k, 1 - i.k) }
+    func numbers(_ i: Ink) -> RGB { self == .cmy ? RGB(1 - i.c, 1 - i.m, 1 - i.y) : i.isLab ? .white : RGB(1 - i.k, 1 - i.k, 1 - i.k) }
 
     /// The channels of a CMYK document's `c` (nil = all) that lie in this plane.
     func channels(_ c: ColorChannels?) -> ColorChannels? {
@@ -34,14 +34,21 @@ public enum InkPlane: String, Hashable, Sendable, CaseIterable {
 extension DocColorSpace {
     /// A CMYK Color document's profile.
     public var isCMYK: Bool { if case .cmyk = self { return true }; return false }
-    public var ink: InkProfile? { if case .cmyk(let id) = self { return InkProfile.find(id) }; return nil }
+    /// What joins the planes of a document that has them: a CMYK document's profile, or Lab itself.
+    public var ink: InkProfile? {
+        switch self {
+        case .cmyk(let id): InkProfile.find(id)
+        case .lab: .lab
+        default: nil
+        }
+    }
     /// The CMYK profiles a document can be given.
     public static var cmyks: [DocColorSpace] { InkProfile.choices().map { .cmyk($0.id) } }
     /// The profiles of the same mode as this one.
-    public var siblings: [DocColorSpace] { isGray ? Self.grays : isCMYK ? Self.cmyks : Self.allCases }
+    public var siblings: [DocColorSpace] { isGray ? Self.grays : isCMYK ? Self.cmyks : isLab ? [.lab] : Self.allCases }
     /// The working space of the same mode.
-    public var workingSibling: DocColorSpace { isGray ? .workingGray : isCMYK ? .workingCMYK : .workingRGB }
-    public var isRGB: Bool { !isGray && !isCMYK }
+    public var workingSibling: DocColorSpace { isGray ? .workingGray : isCMYK ? .workingCMYK : isLab ? .lab : .workingRGB }
+    public var isRGB: Bool { !isGray && !hasPlanes }
     /// What Image ▸ Mode ▸ CMYK Color converts to: Color Settings' working space.
     public static var workingCMYK: DocColorSpace { .cmyk(InkProfile.working.id) }
 }
@@ -66,18 +73,24 @@ public struct InkPicture {
     /// How it looks (linear light), carrying the inks: `DocumentPixels.cgImage` and
     /// `DocumentPackage.addAsset` keep them instead of working them out from the look.
     public var look: CIImage {
-        let out = profile.look(cmy: cmy, k: k)
+        let out = light
         out.carriedInk = self
         return out
     }
 
+    /// The look alone.
+    var light: CIImage { profile.look(cmy: cmy, k: k) }
+
     /// Both planes through the same change (a crop, a move, a filter).
-    public func map(_ f: (CIImage) -> CIImage) -> InkPicture { InkPicture(cmy: f(cmy), k: f(k), profile: profile) }
+    public func map(_ f: (CIImage) -> CIImage) -> InkPicture {
+        let c = f(cmy)
+        return InkPicture(cmy: c, k: k === cmy ? c : f(k), profile: profile)
+    }
 
     /// Light (linear, premultiplied) separated through the profile.
     public init(light: CIImage, profile: InkProfile, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) {
         cmy = profile.separate(light, .cmy, intent: intent, blackPoint: blackPoint)
-        k = profile.separate(light, .k, intent: intent, blackPoint: blackPoint)
+        k = profile.isLab ? cmy : profile.separate(light, .k, intent: intent, blackPoint: blackPoint)
         self.profile = profile
     }
     public init(cmy: CIImage, k: CIImage, profile: InkProfile) { self.cmy = cmy; self.k = k; self.profile = profile }
@@ -87,8 +100,10 @@ public struct InkPicture {
         func one(_ i: CIImage) -> CGImage? {            // sRGB's curve there and back: the numbers stay
             DocumentPixels.cgImage(DocKernels.decode(i), DocPixelFormat(space: .sRGB, bits: bits == 8 && dither ? 16 : bits))
         }
-        guard let a = one(cmy), let b = one(k) else { return nil }
-        return bits == 8 && dither ? InkBitmap(cmy: a, k: b).eightBit(dither: true) : InkBitmap(cmy: a, k: b)
+        guard let a = one(cmy), let b = k === cmy ? a : one(k) else { return nil }
+        var out = InkBitmap(cmy: a, k: b)
+        if profile.isLab { out.profile = profile }
+        return bits == 8 && dither ? out.eightBit(dither: true) : out
     }
 }
 
@@ -99,11 +114,14 @@ public struct InkBitmap: @unchecked Sendable {
     /// Known on a picture that came from `look`.
     var profile: InkProfile?
     public init(cmy: CGImage, k: CGImage) { self.cmy = cmy; self.k = k }
+    /// A Lab document's: one picture of L, a and b (LabDocument.swift).
+    init(lab: CGImage) { cmy = lab; k = lab; profile = .lab }
     public subscript(_ p: InkPlane) -> CGImage { p == .cmy ? cmy : k }
 
     /// As numbers for the compositor (origin 0,0).
     public func picture(_ profile: InkProfile) -> InkPicture {
-        InkPicture(cmy: LayerRaster.encoded(cmy), k: LayerRaster.encoded(k), profile: profile)
+        let c = LayerRaster.encoded(cmy)
+        return InkPicture(cmy: c, k: k === cmy ? c : LayerRaster.encoded(k), profile: profile)
     }
 
     /// At 8 bits. Dither moves a pixel's channels and transparency by the same noise, so a channel
@@ -129,7 +147,7 @@ public struct InkBitmap: @unchecked Sendable {
             return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: DocumentPixels.srgb,
                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
-        guard let a = one(cmy), let b = one(k) else { return nil }
+        guard let a = one(cmy), let b = k === cmy ? a : one(k) else { return nil }
         var out = InkBitmap(cmy: a, k: b)
         out.profile = profile
         return out
@@ -137,7 +155,7 @@ public struct InkBitmap: @unchecked Sendable {
 
     /// Both planes through the same change; nil when either fails.
     public func map(_ f: (CGImage) -> CGImage?) -> InkBitmap? {
-        guard let a = f(cmy), let b = f(k) else { return nil }
+        guard let a = f(cmy), let b = k === cmy ? a : f(k) else { return nil }
         var out = InkBitmap(cmy: a, k: b)
         out.profile = profile
         return out
@@ -145,7 +163,7 @@ public struct InkBitmap: @unchecked Sendable {
 
     /// How it looks: a 16-bit ProPhoto picture (it holds every colour inks make), carrying the inks.
     public func look(_ profile: InkProfile) -> CGImage? {
-        let out = DocumentPixels.cgImage(profile.look(cmy: LayerRaster.encoded(cmy), k: LayerRaster.encoded(k)), DocPixelFormat(space: .proPhotoRGB, bits: 16))
+        let out = DocumentPixels.cgImage(picture(profile).light, DocPixelFormat(space: .proPhotoRGB, bits: 16))
         var own = self
         own.profile = profile
         out?.carriedInk = own
@@ -190,8 +208,8 @@ public struct InkBitmap: @unchecked Sendable {
     }
 
     /// Planes from straight ink values as files hold them (0 = no ink, 65535 = full), rows top first.
-    /// `alpha`: transparency, or nil when it has none.
-    public static func make(_ w: Int, _ h: Int, bits: Int, ink: (_ i: Int, _ c: Int) -> Int, alpha: ((Int) -> Int)? = nil) -> InkBitmap? {
+    /// `alpha`: transparency, or nil when it has none. `lab`: they are 65535 less L, a and b instead.
+    public static func make(_ w: Int, _ h: Int, bits: Int, ink: (_ i: Int, _ c: Int) -> Int, alpha: ((Int) -> Int)? = nil, lab: Bool = false) -> InkBitmap? {
         guard w > 0, h > 0 else { return nil }
         func plane(_ p: InkPlane) -> CGImage? {
             let size = bits == 16 ? 2 : 1
@@ -211,7 +229,9 @@ public struct InkBitmap: @unchecked Sendable {
             return CGImage(width: w, height: h, bitsPerComponent: bits, bitsPerPixel: bits * 4, bytesPerRow: w * 4 * size, space: DocumentPixels.srgb,
                            bitmapInfo: CGBitmapInfo(rawValue: info), provider: q, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
-        guard let a = plane(.cmy), let b = plane(.k) else { return nil }
+        guard let a = plane(.cmy) else { return nil }
+        if lab { return InkBitmap(lab: a) }
+        guard let b = plane(.k) else { return nil }
         return InkBitmap(cmy: a, k: b)
     }
 
@@ -251,8 +271,16 @@ extension CIImage {
     /// The same with another picture worked in: its own inks, or ones worked out from how it looks.
     public func keepingInk(with other: CIImage, _ f: (CIImage, CIImage) -> CIImage) -> CIImage {
         guard let i = carriedInk else { return f(self, other) }
-        let o = other.carriedInk ?? InkPicture(light: other, profile: i.profile)
-        return InkPicture(cmy: f(i.cmy, o.cmy), k: f(i.k, o.k), profile: i.profile).look
+        let o = other.ink(as: i.profile)
+        let c = f(i.cmy, o.cmy)
+        return InkPicture(cmy: c, k: i.k === i.cmy ? c : f(i.k, o.k), profile: i.profile).look
+    }
+
+    /// The planes the picture carries when they are `profile`'s kind (inks, or Lab), else ones worked
+    /// out from how it looks.
+    func ink(as profile: InkProfile) -> InkPicture {
+        if let i = carriedInk, i.profile.isLab == profile.isLab { return i }
+        return InkPicture(light: self, profile: profile)
     }
 
     /// A flat colour as light, with its inks in a CMYK document.
@@ -261,7 +289,8 @@ extension CIImage {
             return CIImage(color: CIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: 1, colorSpace: DocumentPixels.srgb)!).cropped(to: extent)
         }
         func one(_ plane: InkPlane) -> CIImage { let n = plane.numbers(p.ink(c)); return DocKernels.constant(n.r, n.g, n.b, extent: extent) }
-        return InkPicture(cmy: one(.cmy), k: one(.k), profile: p).look
+        let c = one(.cmy)
+        return InkPicture(cmy: c, k: p.isLab ? c : one(.k), profile: p).look
     }
 }
 
@@ -290,15 +319,24 @@ extension DocumentPackage {
 
     func addAsset(ink b: InkBitmap) throws -> String {
         try ensureFolders()
+        if b.profile?.isLab == true {
+            let id = UUID().uuidString + Self.labSuffix
+            try Self.writePNG(b.cmy, to: assetURL(id))
+            return id
+        }
         let id = "\(UUID().uuidString).png"
         try Self.writePNG(b.k, to: assetURL(Self.blackPlane(id)))
         try Self.writePNG(b.cmy, to: assetURL(id))
         return id
     }
 
-    /// A CMYK pixel layer's planes; nil for any other asset.
+    /// What a Lab document's bitmaps end in: their numbers are L, a and b, not colours.
+    static let labSuffix = ".lab.png"
+
+    /// A CMYK pixel layer's planes (a Lab one's numbers); nil for any other asset.
     public func inkBitmap(_ id: String) -> InkBitmap? {
         guard !id.hasPrefix("/") else { return nil }
+        if id.hasSuffix(Self.labSuffix) { return DocumentPixels.read(assetURL(id)).map { InkBitmap(lab: $0) } }
         let black = assetURL(Self.blackPlane(id))
         guard FileManager.default.fileExists(atPath: black.path), let k = DocumentPixels.read(black), let c = DocumentPixels.read(assetURL(id)) else { return nil }
         return InkBitmap(cmy: c, k: k)
@@ -312,7 +350,7 @@ extension DocumentPackage {
 
     /// Keeps the document's CMYK profile in the package.
     func keepProfile(_ s: DocColorSpace) throws {
-        guard let p = s.ink else { return }
+        guard let p = s.ink, !p.isLab else { return }
         let u = assetURL(Self.profileFile(p.id))
         guard !FileManager.default.fileExists(atPath: u.path) else { return }
         try ensureFolders()
@@ -336,8 +374,9 @@ extension DocumentRenderer {
         let d = PhotonDocument(canvas: DocCanvas(width: w, height: h, colorSpace: format.space, bitDepth: format.bits))
         func one(_ plane: InkPlane) -> CGImage? {
             let r = planeRenderer(plane), pass = DocumentRenderPass(r, d, scale: 1, prefixCache: false)
-            return r.paintBitmap(pass.numbers(p), w: w, h: h, format: DocPixelFormat(space: .sRGB, bits: format.bits), tile: { pass.planeTile($0) })
+            return r.paintBitmap(pass.numbers(p), w: w, h: h, format: pass.planeFormat, tile: { pass.planeTile($0) })
         }
+        if profile.isLab { return one(.cmy).flatMap { InkBitmap(lab: $0).look(profile) } }
         guard let a = one(.cmy), let b = one(.k) else { return nil }
         return InkBitmap(cmy: a, k: b).look(profile)
     }
@@ -359,6 +398,7 @@ extension DocumentRenderer {
             pass.share = share
             return pass.numbers()
         }
+        if doc.canvas.isLab { let n = one(.cmy); return InkPicture(cmy: n, k: n, profile: .lab) }
         return InkPicture(cmy: one(.cmy), k: one(.k), profile: doc.canvas.colorSpace.ink ?? .working)
     }
 
@@ -380,7 +420,7 @@ extension DocumentRenderer {
             pass.share = share
             return f(pass)
         }
-        guard let c = one(.cmy), let k = one(.k) else { return nil }
+        guard let c = one(.cmy), let k = doc.canvas.isLab ? c : one(.k) else { return nil }
         return InkPicture(cmy: c, k: k, profile: doc.canvas.colorSpace.ink ?? .working)
     }
 }
@@ -392,11 +432,14 @@ extension DocumentRenderPass {
     }
 
     var plane: InkPlane? { r.plane }
+    /// What a layer's paint is drawn in, in this plane.
+    var planeFormat: DocPixelFormat { DocPixelFormat(space: isLab ? .lab : .sRGB, bits: doc.canvas.bitDepth) }
     var inks: InkProfile { space.ink ?? .working }
 
     /// This pass's pictures of layer `id` kept for the other plane, and the other's of the same ones.
     /// nil without a plane, or while this pass only runs to answer such a question.
     func cross(_ id: UUID, _ what: String, _ mine: [CIImage]) -> [CIImage]? {
+        if isLab { return mine }                             // there is only this plane
         guard let plane, let share else { return nil }
         let tag = "\(id)\(what)"
         let visit = visits[tag, default: 0]
@@ -465,6 +508,7 @@ extension DocumentRenderPass {
     /// What adjustment layer `l` makes of this plane of the composite below it.
     func inkAdjusted(_ a: Adjustment, _ l: DocLayer, _ acc: CIImage) -> CIImage {
         guard let plane else { return acc }
+        if isLab { return labAdjusted(a, acc) }
         /// The K plane with one channel's settings.
         func own(_ a: Adjustment) -> CIImage { oneValue(adjustedNumbers(a, acc)) }
         /// Worked out on how the picture looks, then separated again.
@@ -532,7 +576,7 @@ extension DocumentRenderPass {
     /// Darker Color and Lighter Color: which of the two each pixel keeps, by all four inks together
     /// (1 = the layer's). nil for any other mode, and outside a CMYK document.
     func picked(_ l: DocLayer, _ src: CIImage, _ dst: CIImage, _ mode: BlendMode) -> CIImage? {
-        guard plane != nil, mode == .darkerColor || mode == .lighterColor else { return nil }
+        guard plane != nil, !isLab, mode == .darkerColor || mode == .lighterColor else { return nil }
         guard let o = cross(l.id, "pick", [src, dst]), o.count == 2 else { return DocKernels.white(canvas) }
         let s = planes(src, o[0]), d = planes(dst, o[1])
         return InkMixKernels.color("inkPick").apply(extent: canvas, arguments: [s.cmy, s.k, d.cmy, d.k, mode == .darkerColor ? 1.0 : 0.0])
@@ -540,6 +584,16 @@ extension DocumentRenderPass {
 
     /// Blend If in a CMYK document: Gray reads all four inks, the others their own.
     func inkBlendIf(_ l: DocLayer, _ b: BlendIf, _ content: CIImage, _ below: CIImage) -> CIImage? {
+        if isLab {                                          // Gray is Lightness
+            var parts = [blendIfWeight(b, content, below: below)]
+            if !b.gray.isDefault {
+                var only = b; only.gray = BlendIf.Pair()
+                var l = BlendIf(); l.red = b.gray
+                parts = [only.isDefault ? nil : blendIfWeight(only, content, below: below), blendIfWeight(l, content, below: below)]
+            }
+            let on = parts.compactMap { $0 }
+            return on.count == 2 ? DocKernels.maskMul(on[0], on[1]) : on.first
+        }
         guard let o = cross(l.id, "blend-if", [content, below]), o.count == 2 else { return nil }
         let c = planes(content, o[0]), u = planes(below, o[1])
         func gray(_ p: InkPicture) -> CIImage { InkMixKernels.color("inkTogether").apply(extent: canvas, arguments: [p.cmy, p.k]) ?? p.cmy }

@@ -11,6 +11,8 @@ struct BlendIfSlider: View {
     @Binding var range: BlendIfRange
     /// A CMYK document's: from the ink to none of it.
     var ink = false
+    /// A Lab document's: a from green to red, b from blue to yellow.
+    var lab = false
 
     enum Handle { case blackLow, blackHigh, whiteLow, whiteHigh }
     @State private var dragging: [Handle] = []
@@ -48,7 +50,12 @@ struct BlendIfSlider: View {
             }
             return LinearGradient(colors: [full, .white], startPoint: .leading, endPoint: .trailing)
         }
-        let end: Color = switch channel {
+        if lab, channel == .green || channel == .blue {
+            let ends = channel == .green ? [Color(red: 0, green: 0.6, blue: 0.45), Color(white: 0.5), Color(red: 0.85, green: 0.1, blue: 0.45)]
+                : [Color(red: 0.1, green: 0.35, blue: 0.9), Color(white: 0.5), Color(red: 0.9, green: 0.75, blue: 0)]
+            return LinearGradient(colors: ends, startPoint: .leading, endPoint: .trailing)
+        }
+        let end: Color = switch lab ? .gray : channel {
         case .gray, .black: .white
         case .red: Color(red: 1, green: 0, blue: 0)
         case .green: Color(red: 0, green: 1, blue: 0)

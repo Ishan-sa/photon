@@ -26,7 +26,7 @@ with three equal values Hue, Saturation and Color keep the backdrop's K, Luminos
 
 A plane is an ordinary `DocumentRenderer` with its own caches and a `plane`. The hooks an ICC profile already has
 (`encode`, `decode`, `numbers`, `fromDrawn`) hand it the plane's numbers. The two finished planes are joined and shown
-through the profile. RGB, Grayscale and Lab documents never take this path.
+through the profile. RGB and Grayscale documents never take this path.
 
 **What needs both planes at once** (Channel Mixer, Selective Color, Darker and Lighter Color, a mask that reads the
 picture, Gradient Map) asks the other plane for its composite below the same layer (`InkShare`). Each plane records what
@@ -74,8 +74,26 @@ inside a frame. A layer that needs both planes composites what is below it once 
 
 ## Lab
 
-Three channels, so one picture: `DocColorSpace.lab`, with L/100, (a+128)/255 and (b+128)/255 as its numbers. Its profile
-is an "RGB" ICC profile whose tables say exactly that, so Core Graphics and Core Image read and write it like any other.
+Three channels, so one picture: `DocColorSpace.lab`, with L/100, (a+128)/255 and (b+128)/255 as its numbers.
+
+The first idea was an "RGB" ICC profile whose tables say exactly that, so Core Graphics and Core Image would read and
+write it like any other. A probe turned it down: ColorSync brought neutrals back 1.2 of 255 off (greys got a tint), and
+Core Image clipped what lies outside sRGB (a = 127 came back as 87).
+
+So a Lab document takes CMYK's path with one plane instead of two. `InkProfile.lab` stands where the CMYK profile does, and
+its look is a formula in both directions, on the GPU and off it. The plane is stored as `<id>.lab.png`; a colour holds its
+Lab numbers where a CMYK one holds its inks.
+
+What isn't like CMYK is that a and b have their zero in the middle:
+
+- **Blend modes**: Lightness goes through the mode. The modes that turn on a middle grey (Overlay and the lights) do the same
+  to a and b around neutral. Darkening ones add a and b, each weighed by the other colour's lightness, and lightening ones
+  by its darkness, so Multiply with white and Screen with black change nothing. Hue, Saturation, Color and Luminosity take
+  their part of the numbers. Photoshop doesn't publish its own formulas; these are Photon's.
+- **Adjustments**: Levels, Curves and Posterize go channel by channel, Brightness/Contrast and Threshold on Lightness.
+  Those defined on RGB (Hue/Saturation, Color Balance, Photo Filter) work on the look, and the change they make there is
+  added to L, a and b. What they leave alone stays exact, also outside sRGB.
+- **Filters** that move pixels about work on the numbers. The ones that make colours of their own work on the look.
 
 ## Spot channels
 

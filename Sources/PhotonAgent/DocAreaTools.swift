@@ -575,7 +575,9 @@ enum DocAreaTools {
             o["rgb"] = [.number(Double(c.r)), .number(Double(c.g)), .number(Double(c.b))]
             o["hsb"] = [.number(Double(hsb.h)), .number(Double(hsb.s)), .number(Double(hsb.b))]
             o["lab"] = [.number(Double(lab.l)), .number(Double(lab.a)), .number(Double(lab.b))]
-            if let i = s.ink {
+            if let l = s.ink?.lab {
+                o["lab"] = [DocOperations.r2(l.l), DocOperations.r2(l.a), DocOperations.r2(l.b)]
+            } else if let i = s.ink {
                 o["cmyk"] = .array(i.values.map { DocOperations.r2($0 * 100) })
                 o["totalInk"] = DocOperations.r2(i.values.reduce(0, +) * 100)
             }

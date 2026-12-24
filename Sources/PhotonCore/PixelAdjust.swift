@@ -161,7 +161,7 @@ public enum PixelAdjust {
         guard let l = doc.layer(id) else { return }
         let f = doc.canvas.pixelFormat
         var img = image(p)
-        if doc.canvas.isCMYK {
+        if doc.canvas.hasPlanes {
             // what the command left alone keeps its inks; the rest is separated
             let was = read(l, in: doc, renderer: renderer)
             if was.count == p.count {
@@ -228,7 +228,7 @@ public enum PixelAdjust {
                              in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { throw PixelAdjustError.failed("No such layer.") }
         if doc.canvas.isGray, op.needsColor { throw NeedsColor(op.label) }
-        if doc.canvas.isCMYK, op.label == "Match Color" { throw NeedsColor(op.label, in: doc.canvas.colorSpace) }
+        if doc.canvas.hasPlanes, op.label == "Match Color" { throw NeedsColor(op.label, in: doc.canvas.colorSpace) }
         if let b = blocker(l) {
             switch b {
             case .smartObject, .mustRasterize:
@@ -238,28 +238,28 @@ public enum PixelAdjust {
             }
         }
         guard let cur = doc.layer(id) else { return }
-        if doc.canvas.isCMYK, case .equalize(let area) = op { return try equalizeInks(cur, area, selection, in: &doc, renderer: renderer) }
+        if doc.canvas.hasPlanes, case .equalize(let area) = op { return try equalizeInks(cur, area, selection, in: &doc, renderer: renderer) }
         let p = read(cur, in: doc, renderer: renderer)
         let sel = self.selection(selection, over: p, in: doc, package: renderer.package)
         try write(result(op, p, selection: sel, in: doc), to: id, in: &doc, renderer: renderer)
     }
 
-    /// Equalize on a CMYK layer: one curve for its four inks.
+    /// Equalize on a CMYK layer: one curve for its four inks. On a Lab one: Lightness.
     private static func equalizeInks(_ l: DocLayer, _ area: EqualizeArea, _ selection: Mask?, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         let f = frame(l, in: doc), b = renderer.package, bits = doc.canvas.bitDepth
         guard let profile = doc.canvas.colorSpace.ink, let own = DocumentPixelMove.layerPixels([l], frame: f, in: doc, renderer: renderer).carriedInk else { return }
-        let p = [own.cmy, own.k].map { read($0, frame: f, maxEdge: .infinity) }
+        let p = (profile.isLab ? [own.cmy] : [own.cmy, own.k]).map { read($0, frame: f, maxEdge: .infinity) }
         let sel = self.selection(selection, over: p[0], in: doc, package: b)
-        guard let lut = Equalize.curve(p, channels: [3, 1], measured: sel, bits: bits) else { return }
+        guard let lut = Equalize.curve(p, channels: profile.isLab ? [1] : [3, 1], measured: sel, bits: bits) else { return }
         let done = p.map { half -> CIImage in
             var out = half
             for i in 0..<half.count {
                 let k = area == .selectedAreaOnly ? (sel?[i] ?? 1) : 1
-                for c in 0..<3 { let v = half.px[i * 4 + c]; out.px[i * 4 + c] = v + (Equalize.at(lut, v) - v) * k }
+                for c in 0..<(profile.isLab ? 1 : 3) { let v = half.px[i * 4 + c]; out.px[i * 4 + c] = v + (Equalize.at(lut, v) - v) * k }
             }
             return image(out)
         }
-        guard let cg = DocumentPixels.cgImage(InkPicture(cmy: done[0], k: done[1], profile: profile).look, doc.canvas.pixelFormat) else {
+        guard let cg = DocumentPixels.cgImage(InkPicture(cmy: done[0], k: done[done.count - 1], profile: profile).look, doc.canvas.pixelFormat) else {
             throw PixelAdjustError.failed("Couldn't render the layer's pixels.")
         }
         try place(try b.addAsset(image: cg, format: doc.canvas.pixelFormat), p[0], on: l, in: &doc, renderer: renderer)

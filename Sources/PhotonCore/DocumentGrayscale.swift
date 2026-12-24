@@ -404,7 +404,7 @@ struct GrayCrossing {
 
     mutating func layer(_ l: inout DocLayer) throws {
         if !l.styles.isEmpty { l.styles = try patterns(l.styles) }
-        if toGray { Self.blending(&l.advancedBlending, &l.blendIf) }
+        if toGray || from.isLab != to.isLab { Self.blending(&l.advancedBlending, &l.blendIf) }       // (Red isn't Lightness)
         if from.isCMYK { l.advancedBlending?.black = nil; l.blendIf?.black = BlendIf.Pair() }
         for k in l.filters.indices {
             if l.filters[k].kind.usesColors { l.filters[k].foreground = color(l.filters[k].foreground); l.filters[k].background = color(l.filters[k].background) }
@@ -425,7 +425,7 @@ struct GrayCrossing {
         for k in c.layers.indices {
             var s = c.layers[k]
             s.styles = try patterns(DocumentColorProfile.recolour(s.styles, color))
-            if toGray { Self.blending(&s.advancedBlending, &s.blendIf) }
+            if toGray || from.isLab != to.isLab { Self.blending(&s.advancedBlending, &s.blendIf) }
             if from.isCMYK { s.advancedBlending?.black = nil; s.blendIf?.black = BlendIf.Pair() }
             c.layers[k] = s
         }

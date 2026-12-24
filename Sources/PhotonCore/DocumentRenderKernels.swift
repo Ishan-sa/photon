@@ -353,25 +353,27 @@ enum DocKernels {
 
     /// `src` over `dst` in `mode`. `seed` picks Dissolve's pattern (stable per layer: `seed(for:)`).
     static func blend(_ src: CIImage, onto dst: CIImage, mode: BlendMode, opacity: Double, mask: CIImage? = nil,
-                      seed: Double = 0, picked: CIImage? = nil, extent: CGRect) -> CIImage {
+                      seed: Double = 0, picked: CIImage? = nil, lab: Bool = false, extent: CGRect) -> CIImage {
         if mode == .normal, opacity >= 1, mask == nil { return src.composited(over: dst).cropped(to: extent) }
         let m = mask ?? white(extent)
         if let picked { return InkMixKernels.color("inkBlendPicked").apply(extent: extent, arguments: [dst, src, m, picked, opacity]) ?? dst }
         if mode == .dissolve {
             return color("docDissolve").apply(extent: extent, arguments: [dst, src, m, opacity, seed]) ?? dst
         }
+        if lab { return LabKernels.color("labBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index), 1.0]) ?? dst }
         return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
     }
 
     /// A layer's content in its blend mode at Fill `fill` (Opacity `opacity` × `mask`): the
     /// special eight take Fill inside their formula, every other mode fades the content by it.
     static func blendLayer(_ src: CIImage, onto dst: CIImage, mode: BlendMode, fill: Double, opacity: Double, mask: CIImage? = nil,
-                           seed: Double = 0, picked: CIImage? = nil, extent: CGRect) -> CIImage {
+                           seed: Double = 0, picked: CIImage? = nil, lab: Bool = false, extent: CGRect) -> CIImage {
         guard fill > 0 else { return dst }
         if mode.fillWorksInFormula, fill < 1 {
+            if lab { return LabKernels.color("labBlend").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, Double(mode.index), fill]) ?? dst }
             return color("docBlendFill").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, Double(mode.index), fill]) ?? dst
         }
-        return blend(scale(src, by: nil, fill), onto: dst, mode: mode, opacity: opacity, mask: mask, seed: seed, picked: picked, extent: extent)
+        return blend(scale(src, by: nil, fill), onto: dst, mode: mode, opacity: opacity, mask: mask, seed: seed, picked: picked, lab: lab, extent: extent)
     }
 
     /// Channels: `after` with the unchecked channels' colour taken from `before`.
@@ -381,9 +383,12 @@ enum DocKernels {
     }
 
     static func adjustMix(_ below: CIImage, _ adjusted: CIImage, mask: CIImage?, opacity: Double, mode: BlendMode,
-                          seed: Double = 0, extent: CGRect) -> CIImage {
+                          seed: Double = 0, lab: Bool = false, extent: CGRect) -> CIImage {
         if mode == .dissolve {
             return color("docAdjustDissolve").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, seed]) ?? below
+        }
+        if lab, mode != .normal {
+            return LabKernels.color("labAdjustMix").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, Double(mode.index)]) ?? below
         }
         return color("docAdjustMix").apply(extent: extent, arguments: [below, adjusted, mask ?? white(extent), opacity, Double(mode.index)]) ?? below
     }

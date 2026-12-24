@@ -183,6 +183,10 @@ struct InfoPanelBody: View {
 
     private func rgbRows(_ s: DocInfo.Sample?) -> [(String, String)] {
         if doc.document.canvas.isGray { return [("K", s.flatMap { $0.alpha > 0 ? "\(DocumentPixels.inkPercent(number: $0.r))%" : nil } ?? "")] }
+        if doc.document.canvas.isLab {
+            let l = s?.ink?.lab
+            return [("L", l.map { "\(Int($0.l.rounded()))" } ?? ""), ("a", l.map { "\(Int($0.a.rounded()))" } ?? ""), ("b", l.map { "\(Int($0.b.rounded()))" } ?? "")]
+        }
         if doc.document.canvas.isCMYK {
             let v = s?.ink?.values.map { "\(Int(($0 * 100).rounded()))%" } ?? ["", "", "", ""]
             return Array(zip(["C", "M", "Y", "K"], v))
@@ -205,7 +209,7 @@ struct InfoPanelBody: View {
 
     private func labLine(_ s: DocInfo.Sample?) -> String {
         guard let s, s.alpha > 0 else { return "Lab" }
-        let l = DocInfo.lab(s.rgb)
+        let l = s.ink?.lab.map { (l: Int($0.l.rounded()), a: Int($0.a.rounded()), b: Int($0.b.rounded())) } ?? DocInfo.lab(s.rgb)
         return "L \(l.l)  a \(l.a)  b \(l.b)"
     }
 

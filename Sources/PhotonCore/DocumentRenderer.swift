@@ -55,7 +55,7 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// The whole canvas, composited.
     public func render(_ doc: PhotonDocument, scale: CGFloat) -> CIImage {
-        if doc.canvas.isCMYK, plane == nil { return inkPicture(doc, scale: scale, prefixCache: true).look }
+        if doc.canvas.hasPlanes, plane == nil { return inkPicture(doc, scale: scale, prefixCache: true).look }
         return DocumentRenderPass(self, doc, scale: scale, prefixCache: true).run()
     }
 
@@ -65,7 +65,7 @@ public final class DocumentRenderer: @unchecked Sendable {
     public func render(_ doc: PhotonDocument, layers ids: Set<UUID>, scale: CGFloat) -> CIImage {
         var d = doc
         d.layers = Self.filter(doc.layers, ids)
-        if doc.canvas.isCMYK, plane == nil { return inkPicture(d, scale: scale, prefixCache: false).look }
+        if doc.canvas.hasPlanes, plane == nil { return inkPicture(d, scale: scale, prefixCache: false).look }
         return DocumentRenderPass(self, d, scale: scale, prefixCache: false).run()
     }
 
@@ -86,7 +86,7 @@ public final class DocumentRenderer: @unchecked Sendable {
             raw = { $0.raster(l, need: maxEdge / max(size.width, size.height, 1))?.image }
         }
         var img: CIImage
-        if doc.canvas.isCMYK, plane == nil {
+        if doc.canvas.hasPlanes, plane == nil {
             guard let p = inkPlanes(doc, scale: scale, raw) else { return nil }
             img = p.look
         } else {
@@ -116,7 +116,7 @@ public final class DocumentRenderer: @unchecked Sendable {
     }
 
     private func probe(_ id: UUID, in doc: PhotonDocument, scale: CGFloat) -> (mask: CIImage?, vector: CIImage?) {
-        let inks = doc.canvas.isCMYK && plane == nil
+        let inks = doc.canvas.hasPlanes && plane == nil
         let pass = DocumentRenderPass(inks ? planeRenderer(.cmy) : self, doc, scale: scale, prefixCache: false)
         if inks { pass.share = InkShare() }
         pass.probe = id
@@ -254,8 +254,8 @@ public final class DocumentRenderer: @unchecked Sendable {
     /// An asset without inks of its own (a picture stored as RGB) as this plane's numbers.
     private func planeOf(_ id: String) -> CGImage? {
         guard let plane, let cg = package.bitmap(id) else { return nil }
-        let light = CIImage(cgImage: cg)
-        return DocumentPixels.cgImage(DocKernels.decode(InkProfile.working.separate(light, plane)), DocPixelFormat(space: .sRGB, bits: cg.bitsPerComponent))
+        let light = CIImage(cgImage: cg), profile = package.inkProfile ?? .working
+        return DocumentPixels.cgImage(DocKernels.decode(profile.separate(light, plane)), DocPixelFormat(space: .sRGB, bits: cg.bitsPerComponent))
     }
 
     var maskLoader: (String) -> CIImage? {
@@ -410,7 +410,7 @@ extension DocumentRenderer {
     /// one call to the next. With a stroke on top of what was drawn already (being painted, or just
     /// added), it starts from that picture instead of every stroke the layer has had.
     func paintPicture(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat) -> CGImage? {
-        if format.space.isCMYK, plane == nil { return inkPaint(p, w: w, h: h, format: format) }
+        if format.space.hasPlanes, plane == nil { return inkPaint(p, w: w, h: h, format: format) }
         return painted(p, p.items[...], w, h, format)?.bitmap
     }
     func paintBitmap(_ p: PaintContent, w: Int, h: Int, format: DocPixelFormat, tile: ((PatternFill) -> CGImage?)?) -> CGImage? {
@@ -649,11 +649,11 @@ final class DocumentRenderPass {
         let bi = blendIfMask(base, out.masked, below: backdrop)
         let result: CIImage
         if out.styles.isEmpty, out.knockoutShape == nil {
-            result = DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), extent: canvas)
+            result = DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), lab: isLab, extent: canvas)
         } else {
             guard base.opacity > 0 else { return acc }
             var a = applyStyles(out.styles.behind, onto: backdrop)
-            a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), extent: canvas)
+            a = DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), lab: isLab, extent: canvas)
             a = applyStyles(out.styles.top, onto: a)
             result = base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
         }
@@ -770,13 +770,13 @@ final class DocumentRenderPass {
         let seed = DocKernels.seed(for: l.id)
         guard !out.styles.isEmpty || out.knockoutShape != nil else {
             return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed,
-                                         picked: picked(l, out.masked, acc, l.blend), extent: canvas)
+                                         picked: picked(l, out.masked, acc, l.blend), lab: isLab, extent: canvas)
         }
         let merge = adv.blendInteriorAsGroup && !out.styles.interior.isEmpty
         var a = applyStyles(out.styles.behind, onto: base)
         let own = merge ? mergeInterior(out) : out.masked
         a = DocKernels.blendLayer(own, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi,
-                                  seed: seed, picked: picked(l, own, a, l.blend), extent: canvas)
+                                  seed: seed, picked: picked(l, own, a, l.blend), lab: isLab, extent: canvas)
         a = applyStyles(merge ? out.styles.top : out.styles.overContent, onto: a)
         return l.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: l.opacity, extent: canvas)
     }
@@ -786,7 +786,7 @@ final class DocumentRenderPass {
         let k = l.opacity * l.fill
         guard k > 0 else { return acc }
         return DocKernels.adjustMix(acc, adjusted(a, l, acc), mask: masks(l, below: acc, content: nil), opacity: k, mode: l.blend,
-                                    seed: DocKernels.seed(for: l.id), extent: canvas)
+                                    seed: DocKernels.seed(for: l.id), lab: isLab, extent: canvas)
     }
 
     // MARK: Layer styles
@@ -959,7 +959,7 @@ final class DocumentRenderPass {
             let cost = w * h * (wide ? 8 : 4)
             if plane != nil {
                 // drawn in the plane's numbers from the start
-                let own = DocPixelFormat(space: .sRGB, bits: doc.canvas.bitDepth)
+                let own = planeFormat
                 return Raster(image: r.paintImage(numbers(p), w: w, h: h, format: own, tile: { [unowned self] in planeTile($0) }) ?? CIImage.empty(),
                               rect: CGRect(origin: .zero, size: size), size: size, transform: p.transform, own: nil)
             }

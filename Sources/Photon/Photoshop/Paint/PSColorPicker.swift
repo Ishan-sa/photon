@@ -34,10 +34,12 @@ struct PSColorPickerSheet: View {
         return DocumentPixels.compositorColor(current, from: space)
     }
     /// The inks a colour is separated into: the document's profile's, or the working one's.
-    private var profile: InkProfile { space.ink ?? .working }
-    private var currentInks: Ink { inks ?? profile.ink(currentColour) }
-    /// Inks as the document's numbers (holding them, in CMYK).
+    private var profile: InkProfile { space.isCMYK ? space.ink ?? .working : .working }
+    private var currentInks: Ink { inks.flatMap { $0.isLab ? nil : $0 } ?? profile.ink(currentColour.plain) }
+    private var currentLab: LabColor { inks?.lab ?? LabColor(currentColour.plain) }
+    /// Inks (or a Lab colour) as the document's numbers (holding them, in CMYK; Lab ones in Lab).
     private func numbers(_ i: Ink) -> RGB {
+        if let l = i.lab { return ColorSliders.lab.numbers([l.l, l.a, l.b], in: space) }
         let c = profile.color(i)
         return space.isCMYK ? c : DocumentPixels.documentNumbers(c.plain, in: space)
     }
@@ -124,7 +126,7 @@ struct PSColorPickerSheet: View {
             Text("current").font(.system(size: 10)).foregroundStyle(.secondary)
         }
         .overlay(alignment: .topTrailing) {
-            if !space.isGray, inks == nil, !profile.holds(currentColour) {
+            if !space.isGray, inks.map(\.isLab) ?? true, !profile.holds(currentColour.plain) {
                 Button { setInks(currentInks) } label: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.system(size: 13)) }
                     .buttonStyle(.plain).offset(x: 20, y: 16).suiteSpot("Out of gamut for printing")
                     .help("Warning: out of gamut for printing. Click to select the closest colour \(profile.name) can print.")
@@ -158,10 +160,18 @@ struct PSColorPickerSheet: View {
                 label("#")
                 TextField("", text: $hexText)
                     .textFieldStyle(.roundedBorder).font(.system(size: 12).monospaced()).frame(width: 80)
-                    .onSubmit { if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
+                    .onSubmit { if hexText == PSColorMath.hex(current) { return }; if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
                     .gridCellColumns(3)
             }
             if !space.isGray {
+                GridRow {
+                    label("L:"); number(labBinding(\.l, 0...100))
+                    label("a:"); number(labBinding(\.a, -128...127))
+                }
+                GridRow {
+                    Text(""); Text(""); Text("")
+                    label("b:"); number(labBinding(\.b, -128...127))
+                }
                 GridRow {
                     label("C:"); number(inkBinding(\.c)); unit("%")
                     label("Y:"); number(inkBinding(\.y)); unit("%")
@@ -203,7 +213,8 @@ struct PSColorPickerSheet: View {
     private func unit(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).frame(width: 14, alignment: .leading) }
 
     private func number(_ v: Binding<Int>) -> some View {
-        TextField("", value: v, format: .number)
+        // a field writes its value back when the cursor leaves it: unchanged, it must leave the inks alone
+        TextField("", value: Binding(get: { v.wrappedValue }, set: { if $0 != v.wrappedValue { v.wrappedValue = $0 } }), format: .number)
             .textFieldStyle(.roundedBorder).frame(width: 52).multilineTextAlignment(.trailing)
     }
 
@@ -222,6 +233,15 @@ struct PSColorPickerSheet: View {
             i = Ink((i.c * 100).rounded() / 100, (i.m * 100).rounded() / 100, (i.y * 100).rounded() / 100, (i.k * 100).rounded() / 100)
             i[keyPath: kp] = Double(min(max(v, 0), 100)) / 100
             setInks(i)
+        })
+    }
+
+    private func labBinding(_ kp: WritableKeyPath<LabColor, Double>, _ r: ClosedRange<Double>) -> Binding<Int> {
+        Binding(get: { Int(currentLab[keyPath: kp].rounded()) }, set: { v in
+            var c = currentLab
+            c = LabColor(l: c.l.rounded(), a: c.a.rounded(), b: c.b.rounded())
+            c[keyPath: kp] = min(max(Double(v), r.lowerBound), r.upperBound)
+            setInks(Ink(lab: c))
         })
     }
 
@@ -252,10 +272,11 @@ struct PSColorPickerSheet: View {
 
     /// Shows the document's numbers `n`.
     private func setNumbers(_ n: RGB) {
-        let x = PSColorMath.hsb(n, keepHue: h)
+        func u(_ v: Double) -> Double { min(max(v, 0), 1) }                    // a Lab colour can lie outside sRGB
+        let x = PSColorMath.hsb(space.isLab ? RGB(u(n.r), u(n.g), u(n.b)) : n, keepHue: h)
         h = x.h; s = x.s; b = x.b
         syncHex()
-        inks = space.isCMYK ? n.ink : nil
+        inks = space.hasPlanes ? n.ink : nil
     }
 
     /// What was changed is the look: its inks are worked out again.

@@ -76,7 +76,7 @@ struct NewDocumentSheet: View {
                 LabeledContent("Color Mode") {
                     HStack {
                         Picker("", selection: Binding(get: { colorSpace.workingSibling }, set: { colorSpace = $0 })) {
-                            ForEach([DocColorSpace.workingGray, .workingRGB, .workingCMYK], id: \.self) { Text($0.modeCommand).tag($0) }
+                            ForEach([DocColorSpace.workingGray, .workingRGB, .workingCMYK, .lab], id: \.self) { Text($0.modeCommand).tag($0) }
                         }
                         .labelsHidden().fixedSize()
                         Picker("", selection: $bitDepth) {

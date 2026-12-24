@@ -21,6 +21,8 @@ struct SmartFilterContext {
     var layerFrame: CGRect? = nil
     /// A picture in the document's assets, its numbers as they are (Displace's map).
     var picture: ((String) -> CIImage?)? = nil
+    /// The numbers are a Lab document's (LabDocument.swift).
+    var lab = false
 }
 
 enum SmartFilterKernels {
@@ -255,7 +257,7 @@ public enum SmartFilterEngine {
         if f.blend == .normal {
             return f.opacity >= 1 ? out : DocKernels.mix(img, out, mask: nil, opacity: f.opacity, extent: ext)
         }
-        return DocKernels.blend(out, onto: img, mode: f.blend, opacity: f.opacity, extent: ext)
+        return DocKernels.blend(out, onto: img, mode: f.blend, opacity: f.opacity, lab: ctx.lab, extent: ext)
     }
 
     // MARK: Kinds

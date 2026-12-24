@@ -74,6 +74,7 @@ import SwiftUI
         case "image.grayscale": return on { ColorModeCommand.run($0, gray: true) }
         case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
         case "image.cmykColor": return on { ColorModeCommand.run($0, to: .workingCMYK) }
+        case "image.labColor": return on { ColorModeCommand.run($0, to: .lab) }
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":

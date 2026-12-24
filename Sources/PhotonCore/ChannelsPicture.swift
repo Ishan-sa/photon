@@ -150,6 +150,10 @@ extension DocumentChannels {
                 let one = ApplyImage.pick(c == .black ? p.k : p.cmy, v)
                 return made(InkPicture(cmy: one, k: one, profile: p.profile))
             }
+            if p.profile.isLab {
+                let k = LabKernels.color("labKeep").apply(extent: ext, arguments: [p.cmy, c.vector]) ?? p.cmy
+                return made(InkPicture(cmy: k, k: k, profile: p.profile))
+            }
             func kept(_ j: CIImage, _ a: Bool, _ b: Bool, _ c: Bool) -> CIImage {
                 InkMixKernels.color("inkKeep").apply(extent: ext, arguments: [j, CIVector(x: a ? 1 : 0, y: b ? 1 : 0, z: c ? 1 : 0)]) ?? j
             }

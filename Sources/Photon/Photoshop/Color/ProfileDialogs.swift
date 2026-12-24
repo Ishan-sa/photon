@@ -163,6 +163,10 @@ private struct ProfilePicker: View {
                 Divider()
                 Text("Load CMYK…").tag(Self.load)
             }
+            if !sameMode || profile.isLab {
+                Divider()
+                Text(DocColorSpace.lab.profileName).tag(DocColorSpace.lab)
+            }
         }
         .labelsHidden().frame(width: 260, alignment: .leading)
     }
@@ -348,7 +352,7 @@ struct ColorModeQuestion: View {
     }
 }
 
-/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color, CMYK Color) and the bit depths, the
+/// Image ▸ Mode: Photoshop's list with the modes Photon has (Grayscale, RGB Color, CMYK Color, Lab Color) and the bit depths, the
 /// current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
 struct ImageModeMenu: View {
     let doc: DocumentModel?
@@ -358,6 +362,7 @@ struct ImageModeMenu: View {
             mode(.workingGray).psKey("image.grayscale")
             mode(.workingRGB).psKey("image.rgbColor")
             mode(.workingCMYK).psKey("image.cmykColor")
+            mode(.lab).psKey("image.labColor")
             Divider()
             ForEach([8, 16], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },

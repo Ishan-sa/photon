@@ -81,7 +81,7 @@ import PhotonCore
         doc.change(label: label) { d in
             do {
                 var l = try DocumentFactory.imageLayer(for: cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
-                if d.canvas.isCMYK, let own = inks, own.space == d.canvas.colorSpace, origin?.changeCount == pasteboard.changeCount {
+                if d.canvas.hasPlanes, let own = inks, own.space == d.canvas.colorSpace, origin?.changeCount == pasteboard.changeCount {
                     // from a CMYK document: the inks themselves, as pixels
                     let t = l.content.transform ?? .centred(in: d.canvas)
                     l.content = .paint(PaintContent(width: own.image.width, height: own.image.height, transform: t,

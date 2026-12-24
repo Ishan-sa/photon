@@ -4,7 +4,7 @@ import PhotonCore
 /// `photon-cli doc convert-profile <doc> <profile> [--intent …] [--no-bpc] [--flatten]`,
 /// `photon-cli doc assign-profile <doc> <profile>` and their MCP tools: Photoshop's Edit ▸ Convert
 /// to Profile and Edit ▸ Assign Profile on a Compose document. Profiles: sRGB, displayP3,
-/// adobeRGB, proPhotoRGB, the grey grayGamma22 and grayGamma18, and cmyk or a CMYK profile by name or .icc file. No profile: shows the document's.
+/// adobeRGB, proPhotoRGB, the grey grayGamma22 and grayGamma18, cmyk or a CMYK profile by name or .icc file, and lab. No profile: shows the document's.
 enum DocProfileTools {
     private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
         var o = extra
@@ -13,7 +13,7 @@ enum DocProfileTools {
         return .object(o)
     }
 
-    static let names = (DocColorSpace.allCases + DocColorSpace.grays).map(\.rawValue) + ["cmyk"]
+    static let names = (DocColorSpace.allCases + DocColorSpace.grays).map(\.rawValue) + ["cmyk", "lab"]
     static let profile = prop("string", "sRGB, displayP3, adobeRGB or proPhotoRGB (Photoshop's names work too: “Adobe RGB (1998)”, “ProPhoto RGB”…); grayGamma22 or grayGamma18 for Grayscale documents; for CMYK ones cmyk (Generic CMYK), an installed CMYK profile's name, or the path of a .icc file.")
 
     static let all: [Tool] = [

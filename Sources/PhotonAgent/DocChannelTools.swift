@@ -39,7 +39,7 @@ enum DocChannelTools {
                 "params": prop(["object", "string"], "adjust: its values, merged over the defaults (see list_layer_kinds)."),
                 "size": prop("integer", "image: long edge, px (default 1024; never above the canvas)."),
                 "green": prop("string", "merge: the document for the green channel (doc is the red one)."), "blue": prop("string", "merge: the document for the blue channel."),
-                "magenta": prop("string", "merge, for a CMYK document: the magenta ink's document (doc is the cyan one)."), "yellow": prop("string", "merge: the yellow ink's document."), "black": prop("string", "merge: the black ink's document."),
+                "magenta": prop("string", "merge, for a CMYK document: the magenta ink's document (doc is the cyan one)."), "yellow": prop("string", "merge: the yellow ink's document."), "a": prop("string", "merge, for a Lab document: a's document (doc is the Lightness one)."), "b": prop("string", "merge, for a Lab document: b's document."), "black": prop("string", "merge: the black ink's document."),
                 "out": prop("string", "image: also save it to this path (PNG). split: the folder for the new documents (default the document's own). merge: the new document."),
              ], required: ["doc"], positionals: ["doc", "action", "channel", "name"], aliases: ["json": "params"], run: run),
     ]
@@ -102,6 +102,15 @@ enum DocChannelTools {
             default: throw AgentError.badArgument("One channel at a time: cyan, magenta, yellow or black.")
             }
         }
+        if d.doc.canvas.isLab, let c = ColorChannels(parsingLab: r) {
+            switch c {
+            case .all: return .rgb
+            case .red: return .red
+            case .green: return .green
+            case .blue: return .blue
+            default: throw AgentError.badArgument("One channel at a time: lightness, a or b.")
+            }
+        }
         switch r {
         case "rgb", "gray", "grey", "composite": return .rgb
         case "red", "green", "blue", "r", "g", "b":
@@ -111,13 +120,13 @@ enum DocChannelTools {
         }
     }
 
-    static let channelsProp: JSON = ["type": "string", "description": "Only these colour channels change, as with them selected in the Channels panel: red, green, blue, or two (rg, red,blue); in a CMYK document cyan, magenta, yellow, black, or some of them (cm, k). Default all."]
+    static let channelsProp: JSON = ["type": "string", "description": "Only these colour channels change, as with them selected in the Channels panel: red, green, blue, or two (rg, red,blue); in a CMYK document cyan, magenta, yellow, black, or some of them (cm, k); in a Lab document lightness, a, b, or two of them (ab). Default all."]
 
     /// The `channels` argument; nil for all of them.
     static func colors(_ a: Arguments, in d: DocOperations.Doc) throws -> ColorChannels? {
         guard let s = try a.optString("channels") else { return nil }
         guard let c = ColorChannels(parsing: s, in: d.doc.canvas.colorSpace) else {
-            throw AgentError.badArgument(d.doc.canvas.isCMYK ? "“channels” is cyan, magenta, yellow, black, or some of them (cm, k)." : "“channels” is red, green, blue, or two of them (rg, red,blue).")
+            throw AgentError.badArgument(d.doc.canvas.isCMYK ? "“channels” is cyan, magenta, yellow, black, or some of them (cm, k)." : d.doc.canvas.isLab ? "“channels” is lightness, a, b, or two of them (ab)." : "“channels” is red, green, blue, or two of them (rg, red,blue).")
         }
         if d.doc.canvas.isGray, c != .all { throw AgentError.badArgument("A Grayscale document has one colour channel, so “channels” doesn't apply.") }
         return c == .all ? nil : c
@@ -313,12 +322,14 @@ enum DocChannelTools {
         var out = Operations.path(try a.string("out"))
         if out.pathExtension.lowercased() != DocumentPackage.pathExtension { out = out.appendingPathExtension(DocumentPackage.pathExtension) }
         let inks = ["magenta", "yellow", "black"], cmyk = inks.contains(where: a.has)
-        if cmyk, a.has("green") || a.has("blue") { throw AgentError.badArgument("merge takes green and blue, or magenta, yellow and black.") }
-        let all = [red] + (try (cmyk ? inks : ["green", "blue"]).map { try DocOperations.open(a, $0) })
+        let lab = a.has("a") || a.has("b")
+        if (cmyk ? 1 : 0) + (lab ? 1 : 0) + (a.has("green") || a.has("blue") ? 1 : 0) > 1 { throw AgentError.badArgument("merge takes green and blue, or magenta, yellow and black, or a and b.") }
+        let all = [red] + (try (cmyk ? inks : lab ? ["a", "b"] : ["green", "blue"]).map { try DocOperations.open(a, $0) })
         let s: [ChannelDocuments.Source] = all.map { ($0.doc, DocumentRenderer(package: $0.package), $0.url.lastPathComponent) }
         let package = try new(out)
         let made = DocOperations.Doc(package: package, doc: try said {
             cmyk ? try ChannelDocuments.merge(cyan: s[0], magenta: s[1], yellow: s[2], black: s[3], into: package)
+                : lab ? try ChannelDocuments.merge(lightness: s[0], a: s[1], b: s[2], into: package)
                 : try ChannelDocuments.merge(red: s[0], green: s[1], blue: s[2], into: package)
         })
         try DocOperations.save(made)

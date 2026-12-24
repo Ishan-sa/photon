@@ -53,6 +53,10 @@ public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
     /// "Cyan, Black" in a CMYK document; "CMYK" for all four.
     public func label(in space: DocColorSpace) -> String {
         if space.isGray { return "Gray" }
+        if space.isLab {
+            if self == .all { return "Lab" }
+            return zip(Self.each, ["Lightness", "a", "b"]).filter { contains($0.0) }.map(\.1).joined(separator: ", ")
+        }
         guard space.isCMYK else { return label }
         if self == .all { return "CMYK" }
         return zip(Self.eachInk, ["Cyan", "Magenta", "Yellow", "Black"]).filter { hasInk($0.0) }.map(\.1).joined(separator: ", ")
@@ -79,7 +83,22 @@ public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
     }
     /// The names a document in `space` gives its channels.
     public init?(parsing s: String, in space: DocColorSpace) {
-        if space.isCMYK { self.init(parsingInk: s) } else { self.init(parsing: s) }
+        if space.isCMYK { self.init(parsingInk: s) } else if space.isLab { self.init(parsingLab: s) } else { self.init(parsing: s) }
+    }
+    /// A Lab document's: "lightness", "l", "a", "b", "ab"; nil when it isn't any.
+    public init?(parsingLab s: String) {
+        let t = s.lowercased().trimmingCharacters(in: .whitespaces)
+        if t == "lab" || t == "all" || t == "composite" { self = .all; return }
+        var out: ColorChannels = []
+        for w in t.split(whereSeparator: { ", +".contains($0) }) {
+            if w == "lightness" { out.insert(.red); continue }
+            guard w.allSatisfy({ "lab".contains($0) }) else { return nil }
+            if w.contains("l") { out.insert(.red) }
+            if w.contains("a") { out.insert(.green) }
+            if w.contains("b") { out.insert(.blue) }
+        }
+        guard !out.isEmpty else { return nil }
+        self = out
     }
 
     /// "Red", "Red, Green"; "RGB" for all of them.
@@ -112,6 +131,11 @@ public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
     /// What a brush in `c` paints with: its grey on one channel, the colour itself on two.
     public func paintColor(_ c: RGB, in space: DocColorSpace = .sRGB) -> RGB {
         guard count == 1 else { return c }
+        if space.isLab {
+            // the grey its Lightness makes: white is 255 on every channel
+            let v = (InkProfile.lab.ink(c).lab ?? LabColor(c)).l / 100
+            return InkProfile.lab.color(Ink(1 - v, 1 - v, 1 - v, -1))
+        }
         if let p = space.ink {
             // the grey its own inks make, on paper: black ink is black, no ink is white
             let i = p.ink(c), v = 1 - ((1 - i.c) * 0.2126 + (1 - i.m) * 0.7152 + (1 - i.y) * 0.0722) * (1 - i.k)
@@ -133,8 +157,9 @@ public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
 
     /// `after` where the channels in it changed, `before` in the others (numbers, premultiplied).
     /// Where a layer had no pixels the others become white, so the new ones show only in these.
-    func only(_ after: CIImage, over before: CIImage, extent: CGRect) -> CIImage {
+    func only(_ after: CIImage, over before: CIImage, lab: Bool = false, extent: CGRect) -> CIImage {
         guard self != .all else { return after }
+        if lab { return LabKernels.color("labOnlyChannels").apply(extent: extent, arguments: [before, after, vector]) ?? after }
         return DocKernels.color("docOnlyChannels").apply(extent: extent, arguments: [before, after, vector]) ?? after
     }
 }
@@ -193,7 +218,7 @@ extension PaintRaster {
             let i = CIImage(cgImage: cg, options: [.colorSpace: NSNull()])
             return n.own ? n.encode(DocKernels.decode(i)) : i
         }
-        let out = channels.only(numbers(after), over: numbers(before), extent: ext)
+        let out = channels.only(numbers(after), over: numbers(before), lab: space.isLab, extent: ext)
         DocumentFade.write(n.own ? DocKernels.encode(n.decode(out)) : out, into: ctx)
     }
 }

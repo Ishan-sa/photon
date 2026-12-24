@@ -11,7 +11,8 @@ struct BlendingOptionsPane: View {
     @State private var channel: BlendIfChannel = .gray
 
     var body: some View {
-        let isGroup = editor.work.isGroup, gray = editor.doc.document.canvas.isGray, ink = editor.doc.document.canvas.isCMYK
+        let isGroup = editor.work.isGroup, gray = editor.doc.document.canvas.isGray, ink = editor.doc.document.canvas.isCMYK, lab = editor.doc.document.canvas.isLab
+        let channel = lab && channel == .gray ? BlendIfChannel.red : channel          // Lightness: there is no Gray
         VStack(alignment: .leading, spacing: 14) {
             Text("Blending Options").font(.headline)
             FXSection(title: "General Blending") {
@@ -34,6 +35,10 @@ struct BlendingOptionsPane: View {
                         Toggle("M", isOn: adv(\.green)).toggleStyle(.checkbox)
                         Toggle("Y", isOn: adv(\.blue)).toggleStyle(.checkbox)
                         Toggle("K", isOn: Binding(get: { editor.work.blending.black != false }, set: { adv(\.black).wrappedValue = $0 ? nil : false })).toggleStyle(.checkbox)
+                    } else if lab {
+                        Toggle("L", isOn: adv(\.red)).toggleStyle(.checkbox)
+                        Toggle("a", isOn: adv(\.green)).toggleStyle(.checkbox)
+                        Toggle("b", isOn: adv(\.blue)).toggleStyle(.checkbox)
                     } else {
                         Toggle("R", isOn: adv(\.red)).toggleStyle(.checkbox)
                         Toggle("G", isOn: adv(\.green)).toggleStyle(.checkbox)
@@ -59,13 +64,13 @@ struct BlendingOptionsPane: View {
             }
             FXSection(title: "Blend If") {
                 FXRow(label: "Blend If:") {
-                    Picker("", selection: $channel) {
-                        ForEach(gray ? [.gray] : ink ? BlendIfChannel.inkCases : BlendIfChannel.allCases) { Text(ink ? $0.inkLabel : $0.label).tag($0) }
+                    Picker("", selection: Binding(get: { channel }, set: { self.channel = $0 })) {
+                        ForEach(gray ? [.gray] : lab ? [.red, .green, .blue] : ink ? BlendIfChannel.inkCases : BlendIfChannel.allCases) { Text(lab ? $0.labLabel : ink ? $0.inkLabel : $0.label).tag($0) }
                     }
                     .labelsHidden().frame(width: 100)
                 }
-                BlendIfSlider(title: "This Layer:", channel: channel, range: blendIf(\.this), ink: ink)
-                BlendIfSlider(title: "Underlying Layer:", channel: channel, range: blendIf(\.underlying), ink: ink)
+                BlendIfSlider(title: "This Layer:", channel: channel, range: blendIf(\.this, channel), ink: ink, lab: lab)
+                BlendIfSlider(title: "Underlying Layer:", channel: channel, range: blendIf(\.underlying, channel), ink: ink, lab: lab)
                 Text("⌥-drag a slider to split it and fade the blend.").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -86,8 +91,7 @@ struct BlendingOptionsPane: View {
                 })
     }
 
-    private func blendIf(_ kp: WritableKeyPath<BlendIf.Pair, BlendIfRange>) -> Binding<BlendIfRange> {
-        let ch = channel
+    private func blendIf(_ kp: WritableKeyPath<BlendIf.Pair, BlendIfRange>, _ ch: BlendIfChannel) -> Binding<BlendIfRange> {
         return Binding(get: { (editor.work.blendIf ?? BlendIf())[ch][keyPath: kp] },
                        set: { v in
                            var b = editor.work.blendIf ?? BlendIf()

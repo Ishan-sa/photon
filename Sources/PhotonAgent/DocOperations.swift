@@ -109,7 +109,7 @@ public enum DocOperations {
     }
 
     /// `#rrggbb`, `#rgb`, `rrggbb`, white or black; `cmyk(0/0/0/100)`, inks in percent, which a CMYK
-    /// document keeps as they are.
+    /// document keeps as they are; `lab(50/20/-30)`, which a Lab document keeps as it is.
     static func color(_ s: String) throws -> RGB {
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
         if t.hasPrefix("cmyk") {
@@ -117,11 +117,18 @@ public enum DocOperations {
             guard v.count == 4, v.allSatisfy({ $0.map { (0...100).contains($0) } ?? false }) else { throw AgentError.badArgument("“\(s)”: inks are cmyk(c/m/y/k), each 0–100.") }
             return InkProfile.working.color(Ink(v[0]! / 100, v[1]! / 100, v[2]! / 100, v[3]! / 100))
         }
+        if t.hasPrefix("lab") {
+            let v = t.dropFirst(3).split(whereSeparator: { "(),/ ".contains($0) }).map { Double($0) }
+            guard v.count == 3, let l = v[0], let a = v[1], let b = v[2], (0...100).contains(l), (-128...127).contains(a), (-128...127).contains(b) else {
+                throw AgentError.badArgument("“\(s)”: a Lab colour is lab(L/a/b), L 0–100, a and b -128–127.")
+            }
+            return InkProfile.lab(LabColor(l: l, a: a, b: b))
+        }
         if t == "white" { return .white }
         if t == "black" { return .black }
         var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
         if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent).") }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent, or lab(L/a/b)).") }
         return RGB(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
     }
 
@@ -263,7 +270,7 @@ public enum DocOperations {
         if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
         var space: DocColorSpace? = try a.optString("color_space").map { s in
             guard let v = DocColorSpace.parse(s) else {
-                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document; cmyk, or an installed CMYK profile's name, for a CMYK one).")
+                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document; lab for a Lab one; cmyk, or an installed CMYK profile's name, for a CMYK one).")
             }
             return v
         }

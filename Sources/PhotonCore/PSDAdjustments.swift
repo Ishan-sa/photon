@@ -22,12 +22,18 @@ enum PSDAdjustments {
 
     /// A colour in the old blocks: its space (0 RGB, 2 CMYK, where 0 is all the ink) and four values.
     private static func put(_ c: RGB, _ b: inout PSDBytes) {
+        if let l = c.ink?.lab {                                                   // 7 is Lab, in hundredths
+            b.u16(7); b.i16(Int((l.l * 100).rounded())); b.i16(Int((l.a * 100).rounded())); b.i16(Int((l.b * 100).rounded())); b.i16(0)
+            return
+        }
         b.u16(c.ink == nil ? 0 : 2)
         for v in c.ink.map({ $0.values.map { 1 - $0 } }) ?? [c.r, c.g, c.b, 0] { b.u16(UInt16(min(max(v, 0), 1) * 65535)) }
     }
     private static func color(space: UInt16, _ v: [Double]) -> RGB? {
-        switch space {
+        func signed(_ v: Double) -> Double { Double(Int16(truncatingIfNeeded: Int((v * 65535).rounded()))) / 100 }
+        return switch space {
         case 0: RGB(v[0], v[1], v[2])
+        case 7: InkProfile.lab(LabColor(l: v[0] * 655.35, a: signed(v[1]), b: signed(v[2])))
         case 2: InkProfile.working.color(Ink(1 - v[0], 1 - v[1], 1 - v[2], 1 - v[3]))
         default: nil
         }
@@ -204,6 +210,7 @@ enum PSDAdjustments {
         if let y = c.number("Cyn "), let m = c.number("Mgnt"), let w = c.number("Ylw "), let k = c.number("Blck") {
             return InkProfile.working.color(Ink(y / 100, m / 100, w / 100, k / 100))
         }
+        if let l = c.number("Lmnc"), let a = c.number("A   "), let b = c.number("B   ") { return InkProfile.lab(LabColor(l: l, a: a, b: b)) }
         if let g = c.number("Gry ") { let v = 1 - g / 100; return RGB(v, v, v) }
         return nil
     }

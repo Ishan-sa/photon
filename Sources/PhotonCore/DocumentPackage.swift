@@ -105,7 +105,8 @@ public final class DocumentPackage: @unchecked Sendable {
         do {
             let (doc, whole) = try LibraryFile.decode(PhotonDocument.self, try Data(contentsOf: documentURL))
             partlyRead = !whole || doc.version > PhotonDocument.currentVersion
-            if doc.canvas.isCMYK { loadProfiles(); inkProfile = doc.canvas.colorSpace.ink }
+            if doc.canvas.isCMYK { loadProfiles() }
+            inkProfile = doc.canvas.colorSpace.ink
             return doc
         } catch {
             throw DocumentError.unreadable(directory, error.localizedDescription)
@@ -190,7 +191,7 @@ public final class DocumentPackage: @unchecked Sendable {
     public func addAsset(image: CGImage, format: DocPixelFormat) throws -> String {
         try ensureFolders()
         if let ink = format.space.ink {                                      // two planes (InkDocument.swift)
-            guard let b = image.carriedInk ?? InkPicture(light: CIImage(cgImage: image), profile: ink).bitmap(bits: format.bits) else {
+            guard let b = image.carriedInk.flatMap({ ($0.profile?.isLab == true) == ink.isLab ? $0 : nil }) ?? InkPicture(light: CIImage(cgImage: image), profile: ink).bitmap(bits: format.bits) else {
                 throw DocumentError.unreadable(assetsDirectory, "can't separate the bitmap")
             }
             // worked on in half floats, or at another depth: as this document keeps them
@@ -208,7 +209,7 @@ public final class DocumentPackage: @unchecked Sendable {
     /// A stored bitmap (any depth, in its own profile).
     /// A CMYK one is how it looks, carrying its inks.
     public func bitmap(_ id: String) -> CGImage? {
-        if let b = inkBitmap(id) { return b.look(inkProfile ?? .working) }
+        if let b = inkBitmap(id) { return b.look(b.profile ?? inkProfile.flatMap { $0.isLab ? nil : $0 } ?? .working) }
         return DocumentPixels.read(assetURL(id))
     }
 

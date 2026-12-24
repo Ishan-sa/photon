@@ -114,10 +114,12 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
     case grayGamma22, grayGamma18
     /// A CMYK document's, by its profile's id (InkProfile.swift).
     case cmyk(String)
+    /// Lab Color documents (LabDocument.swift).
+    case lab
 
     public init?(rawValue: String) {
         if rawValue.hasPrefix(Self.cmykPrefix) { self = .cmyk(String(rawValue.dropFirst(Self.cmykPrefix.count))); return }
-        guard let hit = (Self.allCases + Self.grays).first(where: { $0.rawValue == rawValue }) else { return nil }
+        guard let hit = (Self.allCases + Self.grays + [.lab]).first(where: { $0.rawValue == rawValue }) else { return nil }
         self = hit
     }
     private static let cmykPrefix = "cmyk:"
@@ -130,6 +132,7 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
         case .grayGamma22: "grayGamma22"
         case .grayGamma18: "grayGamma18"
         case .cmyk(let id): Self.cmykPrefix + id
+        case .lab: "lab"
         }
     }
     public init(from decoder: Decoder) throws {
@@ -140,7 +143,7 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
     public func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
 
     /// The mode a document with this profile is in, as the title bar shows it.
-    public var modeName: String { isCMYK ? "CMYK" : isGray ? "Gray" : "RGB" }
+    public var modeName: String { isCMYK ? "CMYK" : isLab ? "Lab" : isGray ? "Gray" : "RGB" }
     /// As sentences name it: "Grayscale", "CMYK", "RGB".
     public var modeTitle: String { isGray ? "Grayscale" : modeName }
     /// Its command in Image ▸ Mode, and the History step.
@@ -158,6 +161,7 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
         case .grayGamma22: "Gray Gamma 2.2"
         case .grayGamma18: "Gray Gamma 1.8"
         case .cmyk: ink?.name ?? "CMYK"
+        case .lab: "Lab Color"
         }
     }
     /// The profile's name as Photoshop's profile menus show it.
@@ -167,11 +171,11 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
         case .proPhotoRGB: "ProPhoto RGB"
-        case .grayGamma22, .grayGamma18, .cmyk: label
+        case .grayGamma22, .grayGamma18, .cmyk, .lab: label
         }
     }
     /// What the document's numbers are in. A grey profile's is an RGB space with its tone curve, so
-    /// equal numbers are that grey; files get `fileSpace`. A CMYK document's is sRGB: the numbers of
+    /// equal numbers are that grey; files get `fileSpace`. A CMYK or Lab document's is sRGB: the numbers of
     /// how it looks (its inks are kept apart, InkDocument.swift).
     public var cgSpace: CGColorSpace {
         switch self {
@@ -181,7 +185,7 @@ public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Se
         case .proPhotoRGB: CGColorSpace(name: CGColorSpace.rommrgb)!     // ProPhoto RGB is ROMM RGB
         case .grayGamma22: GrayProfile.gamma22.rgb
         case .grayGamma18: GrayProfile.gamma18.rgb
-        case .cmyk: CGColorSpace(name: CGColorSpace.sRGB)!
+        case .cmyk, .lab: CGColorSpace(name: CGColorSpace.sRGB)!
         }
     }
 }

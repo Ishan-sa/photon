@@ -150,11 +150,15 @@ public enum DocumentChannels {
         if channels.isEmpty { return white }
         guard !doc.canvas.isGray else { return linear }
         if let p = doc.canvas.colorSpace.ink {
-            let i = linear.carriedInk ?? InkPicture(light: linear, profile: p), on = channels.inks
+            let i = linear.ink(as: p), on = channels.inks
             if channels.count == 1, channels != .withoutBlack {
                 let one = channels == .black ? ApplyImage.pick(i.k, CIVector(x: 1, y: 0, z: 0, w: 0))
                     : ApplyImage.pick(i.cmy, CIVector(x: channels.vector.x, y: channels.vector.y, z: channels.vector.z, w: 0))
                 return DocKernels.decode(one.composited(over: white).cropped(to: ext))
+            }
+            if p.isLab {                                         // the others are neutral, and Lightness a middle grey
+                let k = LabKernels.color("labKeep").apply(extent: ext, arguments: [i.cmy, channels.vector]) ?? i.cmy
+                return p.look(cmy: k, k: k)
             }
             // the others hold no ink: their numbers are the paper's
             func kept(_ j: CIImage, _ a: Bool, _ b: Bool, _ c: Bool) -> CIImage {

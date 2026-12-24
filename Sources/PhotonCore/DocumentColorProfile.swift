@@ -74,7 +74,7 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
         var out = img
         for s in steps where s.from != s.to || s.gray == true {
             if let a = s.from.ink, let b = s.to.ink {               // the same inks on another profile's paper
-                let p = InkPicture(light: out, profile: a)
+                let p = out.ink(as: a)
                 out = b.look(cmy: p.cmy, k: p.k)
                 continue
             }
@@ -161,6 +161,7 @@ extension DocColorSpace {
         case "graygamma22", "greygamma22", "gray", "grey": return .grayGamma22
         case "graygamma18", "greygamma18": return .grayGamma18
         case "cmyk", "workingcmyk": return .workingCMYK
+        case "lab", "labcolor", "labcolour": return .lab
         default:
             if let v = DocColorSpace(rawValue: s), v.isCMYK { return v }
             return InkProfile.installed().first { $0.name.lowercased().filter { $0.isLetter || $0.isNumber } == k }.map { .cmyk($0.id) }
@@ -184,13 +185,14 @@ public enum DocumentColorProfile {
         guard profile != old else { return }
         let crossing = old.modeName != profile.modeName                 // DocumentGrayscale.swift, InkMode.swift
         if crossing { DocumentMode.dropAdjustments(&doc, notIn: profile) }
-        let shift = old.isCMYK || profile.isCMYK ? nil : intent.effective == .absoluteColorimetric ? whiteShift(from: old, to: profile) : nil
+        if crossing, old.hasPlanes || profile.hasPlanes { try settleChannelStrokes(&doc, renderer: renderer) }
+        let shift = old.hasPlanes || profile.hasPlanes ? nil : intent.effective == .absoluteColorimetric ? whiteShift(from: old, to: profile) : nil
         let format = DocPixelFormat(space: profile, bits: doc.canvas.bitDepth)
         let package = renderer.package
         var rewritten: [String: String] = [:]
         func rewrite(_ id: String) throws -> String {
             if let hit = rewritten[id] { return hit }
-            if old.isCMYK || profile.isCMYK {
+            if old.hasPlanes || profile.hasPlanes {
                 guard let new = try InkMode.converted(id, from: old, to: profile, bits: format.bits, intent: intent, blackPoint: blackPointCompensation,
                                                       dither: dither, package: package) else { return id }
                 rewritten[id] = new
@@ -206,7 +208,7 @@ public enum DocumentColorProfile {
             return new
         }
         let colour: (RGB) -> RGB = { c in
-            if old.isCMYK || profile.isCMYK { return InkMode.converted(c, from: old, to: profile, intent: intent, blackPoint: blackPointCompensation) }
+            if old.hasPlanes || profile.hasPlanes { return InkMode.converted(c, from: old, to: profile, intent: intent, blackPoint: blackPointCompensation) }
             let c = old.gray.map { $0.color($0.numbers(c)) } ?? c
             let shifted = shift.map { apply($0, c) } ?? c
             return DocumentPixels.compositorColor(DocumentPixels.documentNumbers(shifted, in: profile), from: profile)
@@ -249,6 +251,18 @@ public enum DocumentColorProfile {
         renderer.invalidate()
     }
 
+    /// Strokes on some channels only (Red, or Lightness) mean nothing in a mode with other channels:
+    /// their layers become plain bitmaps, which convert as they look.
+    private static func settleChannelStrokes(_ doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        for l in doc.allLayers {
+            guard case .paint(let p) = l.content, p.items.contains(where: { if case .stroke(let s) = $0 { s.channels != nil } else { $0.channels != nil } }) else { continue }
+            let filters = l.filters, mask = l.filterMask
+            doc.update(l.id) { $0.filters = []; $0.filterMask = nil }
+            try LayerRasterize.bake(l.id, in: &doc, renderer: renderer)
+            doc.update(l.id) { $0.filters = filters; $0.filterMask = mask }
+        }
+    }
+
     /// A linear image as a stored bitmap in `f`; 8-bit with `dither` goes through 16 bits and
     /// `DocumentPixels.eightBit`.
     /// `gray`: the picture is grey, so its channels dither as one.
@@ -265,7 +279,7 @@ public enum DocumentColorProfile {
         switch p {
         case .sRGB, .adobeRGB: (0.9505, 1, 1.0891)       // ICC v2, D65
         case .proPhotoRGB, .displayP3: d50               // D50 (Display P3 is ICC v4: always D50)
-        case .grayGamma22, .grayGamma18, .cmyk: d50
+        case .grayGamma22, .grayGamma18, .cmyk, .lab: d50
         }
     }
     static let d50 = (0.9642, 1.0, 0.8249)

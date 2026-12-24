@@ -108,6 +108,8 @@ struct AdjustmentEditor: View {
     var gray = false
     /// A CMYK document's has Cyan, Magenta, Yellow and Black.
     var ink = false
+    /// A Lab document's has Lightness, a and b, and no composite.
+    var lab = false
     @State private var channel = 0
     @State private var tone = 1
     @State private var range = -1
@@ -134,7 +136,7 @@ struct AdjustmentEditor: View {
             let b = bind(p) { .levels($0) }
             channelPicker(channelNames)
             let black = Binding(get: { p.black ?? LevelsChannel() }, set: { b.wrappedValue.black = $0 == LevelsChannel() ? nil : $0 })
-            let ch: Binding<LevelsChannel> = [b.rgb, b.red, b.green, b.blue, black][gray ? 0 : min(channel, channelNames.count - 1)]
+            let ch: Binding<LevelsChannel> = [b.rgb, b.red, b.green, b.blue, black][gray ? 0 : min(channel, channelNames.count - 1) + (lab ? 1 : 0)]
             slider("Input Black", ch.inBlack, 0...253)
             slider("Midtones (gamma)", ch.gamma, 0.1...9.99, step: 0.01, decimals: 2, def: 1)
             slider("Input White", ch.inWhite, 2...255, def: 255)
@@ -145,9 +147,9 @@ struct AdjustmentEditor: View {
             let b = bind(p) { .curves($0) }
             channelPicker(channelNames)
             let black = Binding(get: { p.black ?? Curves.identity }, set: { b.wrappedValue.black = $0 == Curves.identity ? nil : $0 })
-            let i = gray ? 0 : min(channel, channelNames.count - 1)
+            let i = gray ? 0 : min(channel, channelNames.count - 1) + (lab ? 1 : 0)
             let ch: Binding<[CurvePoint]> = [b.rgb, b.red, b.green, b.blue, black][i]
-            CurveEditor(gesture: gesture, points: ch, tint: (ink ? [Color.white, .cyan, .pink, .yellow, .gray] : [Color.white, .red, .green, .blue])[i])
+            CurveEditor(gesture: gesture, points: ch, tint: (lab ? [Color.white, .white, .pink, .yellow] : ink ? [Color.white, .cyan, .pink, .yellow, .gray] : [Color.white, .red, .green, .blue])[i])
             Text("Click to add a point, drag to shape, drag a point off the box to remove it.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
@@ -305,7 +307,7 @@ struct AdjustmentEditor: View {
     }
 
     private var channelNames: [String] {
-        gray ? ["Gray"] : ink ? ["CMYK", "Cyan", "Magenta", "Yellow", "Black"] : ["RGB", "Red", "Green", "Blue"]
+        gray ? ["Gray"] : lab ? ["Lightness", "a", "b"] : ink ? ["CMYK", "Cyan", "Magenta", "Yellow", "Black"] : ["RGB", "Red", "Green", "Blue"]
     }
 
     private func channelPicker(_ names: [String]) -> some View {

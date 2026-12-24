@@ -36,7 +36,7 @@ public enum PSDImport {
         } catch PSDError.unsupported(let why) {
             return try composite(of: data, url: fallbackURL, into: package, reason: why)
         }
-        guard [1, 3, 4].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
+        guard [1, 3, 4, 9].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
             return try composite(of: data, url: fallbackURL, into: package, reason: "only RGB, CMYK and greyscale documents keep their layers")
         }
         var b = Builder(file, package)
@@ -119,7 +119,7 @@ public enum PSDImport {
             }
             let icc = file.resource(0x040F), grey = file.colorMode == 1, cmyk = file.colorMode == 4
             let own = icc.flatMap(DocColorSpace.matching(icc:)).flatMap { $0.isGray == grey && $0.isCMYK == cmyk ? $0 : nil }
-            let profile = own ?? (grey ? .workingGray : cmyk ? .workingCMYK : .sRGB)
+            let profile = file.colorMode == 9 ? .lab : own ?? (grey ? .workingGray : cmyk ? .workingCMYK : .sRGB)
             // a grey profile Photon hasn't got (Dot Gain 20%…): the numbers are converted, the look stays
             if grey, own == nil, let icc, let cs = CGColorSpace(iccData: icc as CFData) { table = profile.gray?.table(from: cs) }
             canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: profile, bitDepth: file.depth == 16 ? 16 : 8)
@@ -352,17 +352,17 @@ public enum PSDImport {
 
         /// The record's pixels, stored.
         private func pixels(_ rec: PSDLayerRecord) throws -> String? {
-            guard canvas.isCMYK else { return try image(rec).map { try package.addAsset(image: $0, format: canvas.pixelFormat) } }
+            guard canvas.hasPlanes else { return try image(rec).map { try package.addAsset(image: $0, format: canvas.pixelFormat) } }
             let w = rec.rect.width, h = rec.rect.height
             func plane(_ id: Int) throws -> [UInt16]? { try rec.channel(id).map { try file.decode16($0, width: w, height: h) } }
             guard let c = try plane(0) else { return nil }
-            return try inks(w, h, [c] + (1..<4).map { try plane($0) ?? [UInt16](repeating: 65535, count: w * h) }, try plane(-1))
+            return try inks(w, h, [c] + (1..<(canvas.isLab ? 3 : 4)).map { try plane($0) ?? [UInt16](repeating: canvas.isLab ? 32896 : 65535, count: w * h) }, try plane(-1))
         }
 
-        /// A CMYK file's channels (all the ink is 0) as a stored bitmap, untouched by any profile.
+        /// A CMYK file's channels (all the ink is 0) or a Lab one's as a stored bitmap, untouched by any profile.
         private func inks(_ w: Int, _ h: Int, _ p: [[UInt16]], _ alpha: [UInt16]?) throws -> String? {
-            guard p.count >= 4, p.allSatisfy({ $0.count >= w * h }), alpha.map({ $0.count >= w * h }) ?? true else { return nil }
-            let b = InkBitmap.make(w, h, bits: canvas.bitDepth, ink: { i, c in 65535 - Int(p[c][i]) }, alpha: alpha.map { a in { Int(a[$0]) } })
+            guard p.count >= (canvas.isLab ? 3 : 4), p.allSatisfy({ $0.count >= w * h }), alpha.map({ $0.count >= w * h }) ?? true else { return nil }
+            let b = InkBitmap.make(w, h, bits: canvas.bitDepth, ink: { i, c in 65535 - Int(p[c][i]) }, alpha: alpha.map { a in { Int(a[$0]) } }, lab: canvas.isLab)
             return try b.map(package.addAsset(ink:))
         }
 
@@ -515,9 +515,9 @@ public enum PSDImport {
 
         /// The merged image as a Background, for files whose layers say nothing.
         func compositeLayer() throws -> DocLayer? {
-            if canvas.isCMYK {
-                guard let planes = try file.decodeComposite16(), planes.count >= 4,
-                      let id = try inks(file.width, file.height, Array(planes.prefix(4)), nil) else { return nil }
+            if canvas.hasPlanes {
+                guard let planes = try file.decodeComposite16(), planes.count >= file.colorCount,
+                      let id = try inks(file.width, file.height, Array(planes.prefix(file.colorCount)), nil) else { return nil }
                 return background(id)
             }
             let grey = file.colorMode == 1

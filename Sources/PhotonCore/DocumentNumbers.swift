@@ -20,7 +20,7 @@ struct DocumentNumbers {
     init(space: DocColorSpace) { self.space = space }
 
     /// They aren't sRGB's.
-    var own: Bool { space != .sRGB && !space.isCMYK }
+    var own: Bool { space != .sRGB && !space.hasPlanes }
 
     /// Linear light (premultiplied) as the document's numbers.
     func encode(_ linear: CIImage) -> CIImage {

@@ -9,7 +9,7 @@ public enum DocInfo {
     /// opacity (0 where the canvas is transparent).
     public struct Sample: Equatable, Sendable {
         public var r, g, b, alpha: Double
-        /// A CMYK document's inks there.
+        /// A CMYK document's inks there, or a Lab one's numbers (`Ink.lab`).
         public var ink: Ink?
         public init(r: Double, g: Double, b: Double, alpha: Double) { self.r = r; self.g = g; self.b = b; self.alpha = alpha }
         public var rgb: RGB { RGB(r, g, b) }
@@ -44,7 +44,7 @@ public enum DocInfo {
             let a = sum(inks.cmy, nil), b = sum(inks.k, nil), t = a[3] / k
             guard t > 1e-6 else { return Sample(r: 0, g: 0, b: 0, alpha: 0) }
             func ink(_ v: Double) -> Double { min(max(1 - v / a[3], 0), 1) }
-            let i = Ink(ink(a[0]), ink(a[1]), ink(a[2]), ink(b[0])), look = inks.profile.color(i)
+            let i = Ink(ink(a[0]), ink(a[1]), ink(a[2]), inks.profile.isLab ? -1 : ink(b[0])), look = inks.profile.color(i)
             var o = Sample(r: min(max(look.r, 0), 1), g: min(max(look.g, 0), 1), b: min(max(look.b, 0), 1), alpha: min(max(t, 0), 1))
             o.ink = i
             return o

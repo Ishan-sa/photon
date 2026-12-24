@@ -40,7 +40,7 @@ public enum ChannelDocuments {
     }
 
     public static func parts(of doc: PhotonDocument) -> [Part] {
-        let colors = doc.canvas.isGray ? ["Gray"] : doc.canvas.isCMYK ? ["Cyan", "Magenta", "Yellow", "Black"] : ["Red", "Green", "Blue"]
+        let colors = doc.canvas.isGray ? ["Gray"] : doc.canvas.isCMYK ? ["Cyan", "Magenta", "Yellow", "Black"] : doc.canvas.isLab ? ["Lightness", "a", "b"] : ["Red", "Green", "Blue"]
         return colors.enumerated().map { Part(name: $1, color: $0) } + doc.savedSelections.map { Part(name: $0.name, alpha: $0.id) }
     }
 
@@ -110,6 +110,20 @@ public enum ChannelDocuments {
         return PhotonDocument(canvas: canvas, layers: [bg])
     }
 
+    /// Merge Channels ▸ Lab Color: three greys as Lightness, a and b.
+    public static func merge(lightness: Source, a: Source, b: Source, into package: DocumentPackage) throws -> PhotonDocument {
+        let all = [lightness, a, b], first = lightness.doc.canvas
+        for s in all where !canMerge(s.doc) { throw Failure.notGray(s.name) }
+        guard all.allSatisfy({ $0.doc.canvas.width == first.width && $0.doc.canvas.height == first.height }) else { throw Failure.sizes }
+        let bits = all.map(\.doc.canvas.bitDepth).max()!, w = first.width
+        let canvas = DocCanvas(width: w, height: first.height, ppi: first.ppi, colorSpace: .lab, bitDepth: bits)
+        let px = try all.map { try Pixels($0.doc, $0.renderer) }
+        guard let made = InkBitmap.make(w, first.height, bits: bits, ink: { i, c in 65535 - Int(px[c][i % w, i / w, 0]) * (px[c].bits == 8 ? 257 : 1) }, lab: true) else { throw Failure.failed }
+        var bg = DocumentLayerOps.bitmapLayer(asset: try package.addAsset(ink: made), name: DocumentFactory.backgroundName, canvas: canvas)
+        bg.isBackground = true
+        return PhotonDocument(canvas: canvas, layers: [bg])
+    }
+
     public static func canMerge(_ doc: PhotonDocument) -> Bool { doc.canvas.isGray && isFlat(doc) }
 
     // MARK: Pixels
@@ -156,7 +170,7 @@ public enum ChannelDocuments {
         init(_ doc: PhotonDocument, _ renderer: DocumentRenderer) throws {
             let c = doc.canvas, rect = CGRect(x: 0, y: 0, width: c.width, height: c.height)
             bits = c.bitDepth
-            if c.isCMYK {
+            if c.hasPlanes {
                 let l = doc.layers[0]
                 var own: InkBitmap?
                 if case .paint(let p) = l.content, let id = p.bitmapAssetID, p.items.isEmpty, l == Self.plain(l, p, c) { own = renderer.package.inkBitmap(id) }

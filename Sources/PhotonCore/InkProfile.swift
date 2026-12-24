@@ -42,16 +42,18 @@ extension RGB {
         get {
             guard packedInk != Self.noInk else { return nil }
             func v(_ s: UInt64) -> Double { Double((packedInk >> s) & 0xFFFF) / 65280 }
-            return Ink(v(48), v(32), v(16), v(0))
+            return Ink(v(48), v(32), v(16), packedInk & 0xFFFF == Self.labMark ? -1 : v(0))
         }
         set {
             guard let i = newValue else { packedInk = Self.noInk; return }
             // 65280 = 255 × 256: whole 8-bit values come back exactly
             func p(_ v: Double) -> UInt64 { UInt64((min(max(v.isFinite ? v : 0, 0), 1) * 65280).rounded()) }
-            packedInk = p(i.c) << 48 | p(i.m) << 32 | p(i.y) << 16 | p(i.k)
+            packedInk = p(i.c) << 48 | p(i.m) << 32 | p(i.y) << 16 | (i.isLab ? Self.labMark : p(i.k))
         }
     }
     static let noInk = UInt64.max
+    /// Instead of an amount of black (65280 at most): these are Lab numbers (LabDocument.swift).
+    private static let labMark: UInt64 = 0xFF01
     public init(_ look: RGB, ink: Ink?) { self = look; self.ink = ink }
     /// The colour without its inks.
     public var plain: RGB { RGB(r, g, b) }
@@ -64,6 +66,9 @@ public final class InkProfile: @unchecked Sendable {
     public let icc: Data
     public let cgSpace: CGColorSpace
 
+    /// Not a profile: the numbers of a Lab document (`lab`, LabDocument.swift).
+    let isLab: Bool
+
     static let steps = 33              // ink → look
     static let labSteps = 49           // colour → ink
 
@@ -73,6 +78,10 @@ public final class InkProfile: @unchecked Sendable {
         cgSpace = cs
         id = SHA256.hash(data: icc).prefix(8).map { String(format: "%02x", $0) }.joined()
         name = ICCName.read(icc) ?? "CMYK Profile"
+        isLab = false
+    }
+    init(labNamed n: String) {
+        icc = Data(); cgSpace = CGColorSpace(name: CGColorSpace.sRGB)!; id = "lab"; name = n; isLab = true
     }
 
     // MARK: Known profiles
@@ -138,6 +147,7 @@ public final class InkProfile: @unchecked Sendable {
 
     /// Whether these inks can show a colour (Gamut Warning): how it prints looks the same.
     public func holds(_ c: RGB) -> Bool {
+        if isLab { return true }
         let a = LabColor(c), b = LabColor(color(separate(c)))
         return pow(a.l - b.l, 2) + pow(a.a - b.a, 2) + pow(a.b - b.b, 2) < Self.near * Self.near
     }
@@ -258,6 +268,7 @@ public final class InkProfile: @unchecked Sendable {
 
     /// How inks look (encoded sRGB, outside 0…1 when sRGB can't show them), holding them.
     public func color(_ i: Ink, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> RGB {
+        if isLab { return RGB(LabColor(numbers: RGB(1 - i.c, 1 - i.m, 1 - i.y)).rgb, ink: i) }
         let t = lookTable(intent, blackPoint: blackPoint).values, n = Self.steps, w = n * n
         let v = i.values.map { min(max($0, 0), 1) * Double(n - 1) }
         let b = v.map { min(Int($0), n - 2) }, f = (0..<4).map { v[$0] - Double(b[$0]) }
@@ -273,10 +284,14 @@ public final class InkProfile: @unchecked Sendable {
     }
 
     /// The inks of a colour: its own, or those the profile gives for how it looks.
-    public func ink(_ c: RGB, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> Ink { c.ink ?? separate(c, intent: intent, blackPoint: blackPoint) }
+    public func ink(_ c: RGB, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> Ink {
+        if let own = c.ink, own.isLab == isLab { return own }
+        return separate(c.plain, intent: intent, blackPoint: blackPoint)
+    }
 
     /// The inks the profile gives for a look, whatever inks the colour holds.
     public func separate(_ c: RGB, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> Ink {
+        if isLab { return Ink(lab: LabColor(c)) }
         let t = inkTable(intent), n = Self.labSteps, w = n * n, k = blackPoint && intent != .absoluteColorimetric ? t.black : 0
         func up(_ v: Double) -> Double { k > 0 ? Double(Self.encode(Float(Self.decode(v) * (1 - k) + k))) : v }
         let lab = LabColor(RGB(up(c.r), up(c.g), up(c.b)))
@@ -305,12 +320,14 @@ public final class InkProfile: @unchecked Sendable {
 
     /// The finished planes as light (linear, premultiplied).
     func look(cmy: CIImage, k: CIImage, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> CIImage {
+        if isLab { return LabKernels.color("labLook").apply(extent: cmy.extent, arguments: [cmy]) ?? cmy }
         let e = cmy.extent, t = lookTable(intent, blackPoint: blackPoint).image
         return InkKernels.kernel("inkLook").apply(extent: e, roiCallback: { i, r in i == 2 ? t.extent : r }, arguments: [cmy, k, t, Double(Self.steps)]) ?? cmy
     }
 
     /// Light (linear, premultiplied) as one plane's numbers.
     func separate(_ light: CIImage, _ plane: InkPlane, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) -> CIImage {
+        if isLab { return LabKernels.color("labNumbers").apply(extent: light.extent, arguments: [light, plane == .k ? 1.0 : 0.0]) ?? light }
         let t = inkTable(intent)
         return InkKernels.kernel("inkSeparate").apply(extent: light.extent, roiCallback: { i, r in i == 1 ? t.image.extent : r }, arguments: [
             light, t.image, Double(Self.labSteps), blackPoint && intent != .absoluteColorimetric ? t.black : 0, plane == .k ? 1.0 : 0.0]) ?? light

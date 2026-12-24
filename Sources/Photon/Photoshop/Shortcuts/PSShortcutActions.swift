@@ -178,7 +178,7 @@ import SwiftUI
         case "layer.blendNext", "layer.blendPrevious":
             let step = id == "layer.blendNext" ? 1 : -1
             return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
-                if brushing() { PaintSettings.shared[mode: session.tool] = PaintSettings.shared[mode: session.tool].step(step, for: session.tool) } else { doc?.cycleBlend(by: step) }
+                if brushing() { PaintSettings.shared[mode: session.tool] = PaintSettings.shared[mode: session.tool].stepAvailable(step, for: session.tool) } else { doc?.cycleBlend(by: step) }
             }
         case "layer.blendExtra":
             return Action(enabled: brushing) { c in PaintSettings.shared[mode: session.tool] = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }

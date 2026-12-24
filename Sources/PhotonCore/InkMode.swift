@@ -18,7 +18,8 @@ enum InkMode {
                           dither: Bool, package: DocumentPackage) throws -> String? {
         let light: CIImage
         if let own = from.ink, let b = package.inkBitmap(id) {
-            light = own.look(cmy: LayerRaster.encoded(b.cmy), k: LayerRaster.encoded(b.k), intent: intent, blackPoint: blackPoint)
+            let p = b.picture(own)
+            light = own.look(cmy: p.cmy, k: p.k, intent: intent, blackPoint: blackPoint)
         } else {
             guard let img = CIImage(contentsOf: package.assetURL(id)) else { return nil }
             light = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
@@ -36,10 +37,12 @@ enum InkMode {
     /// become Cyan, Magenta and Yellow (their numbers run the same way: 255 is no ink), and Black goes
     /// with CMYK. The Channel Mixer's rows are turned from light into ink.
     static func converted(_ a: Adjustment, from: DocColorSpace, to: DocColorSpace) -> Adjustment {
+        if from.isLab != to.isLab, !from.isCMYK, !to.isCMYK { return to.isLab ? a.byLabChannel : a.fromLabChannels }
         guard from.isCMYK != to.isCMYK else { return a }
+        if from.isLab { return a.fromLabChannels }                        // (to CMYK)
         switch a {
-        case .levels(var p): p.black = nil; return .levels(p)
-        case .curves(var p): p.black = nil; return .curves(p)
+        case .levels(var p): p.black = nil; return to.isLab ? Adjustment.levels(p).byLabChannel : .levels(p)
+        case .curves(var p): p.black = nil; return to.isLab ? Adjustment.curves(p).byLabChannel : .curves(p)
         case .channelMixer(var m):
             if to.isCMYK {
                 func row(_ r: [Double]) -> [Double] { [r[0], r[1], r[2], 0, 100 - r[0] - r[1] - r[2] - r[3]] }
@@ -65,14 +68,23 @@ extension Adjustment.Kind {
             default: return true
             }
         }
+        if space.isLab {
+            switch self {
+            case .vibrance, .blackWhite, .channelMixer, .selectiveColor, .colorLookup, .develop: return false
+            default: return true
+            }
+        }
         return true
     }
 }
 
 extension SmartFilterKind {
     /// Whether a document with this profile can have the filter (Photoshop dims the others).
-    public func available(in space: DocColorSpace) -> Bool { !(space.isCMYK && Self.needsRGB.contains(self)) }
+    public func available(in space: DocColorSpace) -> Bool { !(space.hasPlanes && Self.needsRGB.contains(self)) }
     static let needsRGB: Set<SmartFilterKind> = [.lensFlare, .lensCorrection, .oilPaint]
+    /// In a Lab document these work on how the picture looks: they make blacks, whites and colours of
+    /// their own, which aren't L, a and b.
+    static let worksOnTheLook: Set<SmartFilterKind> = needsRGB.union([.emboss, .findEdges, .colorHalftone, .mezzotint, .differenceClouds, .solarize, .traceContour, .custom, .extrude, .highPass, .shadowsHighlights])
 }
 
 extension DocumentMode {

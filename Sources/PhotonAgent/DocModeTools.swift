@@ -1,17 +1,17 @@
 import Foundation
 import PhotonCore
 
-/// `photon-cli doc mode <doc> [--mode grayscale|rgb|cmyk] [--flatten] [--bits 8|16] [--no-dither]` and its
-/// MCP tool: Photoshop's Image ▸ Mode ▸ Grayscale / RGB Color / CMYK Color and 8 / 16 Bits/Channel on a Compose
+/// `photon-cli doc mode <doc> [--mode grayscale|rgb|cmyk|lab] [--flatten] [--bits 8|16] [--no-dither]` and its
+/// MCP tool: Photoshop's Image ▸ Mode ▸ Grayscale / RGB Color / CMYK Color / Lab Color and 8 / 16 Bits/Channel on a Compose
 /// document. Neither: shows the mode.
 enum DocModeTools {
     static let all: [Tool] = [
         Tool(name: "photon_doc_mode", command: "doc mode",
-             summary: "Shows or changes a document's mode, as Photoshop's Image ▸ Mode. mode grayscale discards the colour: every pixel layer becomes grey, colours, styles and patterns too, and whatever is drawn after is grey; adjustment layers that need colour (Hue/Saturation, Color Balance, Vibrance, Black & White, Photo Filter, Channel Mixer, Color Lookup, Selective Color) are deleted, so flatten first when they matter. The profile becomes Gray Gamma 2.2. mode rgb goes back (sRGB); the picture stays grey. mode cmyk separates every colour into C, M, Y and K through the working CMYK profile (Generic CMYK; relative colorimetric with black point compensation; doc convert-profile picks another profile or intent): from then on the inks are what the document holds, so a colour given as cmyk(0/0/0/100) stays 0/0/0/100 through painting, saving, PSD, TIFF, JPEG and PDF. Vibrance, Black & White, Exposure, Color Lookup and Light & Color layers are deleted (flatten first when they matter). Image layers (smart objects) keep their own files. bits: going to 16 keeps the pixels and works everything new at 16 bits; going to 8 rewrites every 16-bit pixel layer bitmap at 8 bits with dither (Photoshop's default; no_dither rounds instead). For Lab, Indexed, Bitmap, Duotone and Multichannel Photon has no mode.",
+             summary: "Shows or changes a document's mode, as Photoshop's Image ▸ Mode. mode grayscale discards the colour: every pixel layer becomes grey, colours, styles and patterns too, and whatever is drawn after is grey; adjustment layers that need colour (Hue/Saturation, Color Balance, Vibrance, Black & White, Photo Filter, Channel Mixer, Color Lookup, Selective Color) are deleted, so flatten first when they matter. The profile becomes Gray Gamma 2.2. mode rgb goes back (sRGB); the picture stays grey. mode cmyk separates every colour into C, M, Y and K through the working CMYK profile (Generic CMYK; relative colorimetric with black point compensation; doc convert-profile picks another profile or intent): from then on the inks are what the document holds, so a colour given as cmyk(0/0/0/100) stays 0/0/0/100 through painting, saving, PSD, TIFF, JPEG and PDF. Vibrance, Black & White, Exposure, Color Lookup and Light & Color layers are deleted (flatten first when they matter). Image layers (smart objects) keep their own files. bits: going to 16 keeps the pixels and works everything new at 16 bits; going to 8 rewrites every 16-bit pixel layer bitmap at 8 bits with dither (Photoshop's default; no_dither rounds instead). mode lab keeps Lightness, a and b themselves, so channels: lightness changes no colour and colours no RGB profile holds survive (lab(L/a/b) gives one); Vibrance, Black & White, Channel Mixer, Selective Color, Color Lookup and Light & Color layers are deleted. For Indexed, Bitmap, Duotone and Multichannel Photon has no mode.",
              properties: [
                 "doc": DocTools.doc,
                 "bits": .object(["type": "integer", "description": "8 or 16.", "enum": [8, 16]]),
-                "mode": .object(["type": "string", "description": "grayscale, rgb or cmyk.", "enum": ["grayscale", "rgb", "cmyk"]]),
+                "mode": .object(["type": "string", "description": "grayscale, rgb, cmyk or lab.", "enum": ["grayscale", "rgb", "cmyk", "lab"]]),
                 "flatten": .object(["type": "boolean", "description": "Flatten the image before the mode change (Photoshop's Flatten button), which keeps what the adjustment layers did."]),
                 "no_dither": .object(["type": "boolean", "description": "Round to the nearest 8-bit value instead of dithering."]),
              ], required: ["doc"], positionals: ["doc", "bits"], aliases: [:], run: mode),
@@ -24,7 +24,8 @@ enum DocModeTools {
         case "grayscale", "greyscale", "gray", "grey": return .workingGray
         case "rgb", "rgb color", "rgb colour": return .workingRGB
         case "cmyk", "cmyk color", "cmyk colour": return .workingCMYK
-        default: throw AgentError.badArgument("“\(key)” is grayscale, rgb or cmyk.")
+        case "lab", "lab color", "lab colour": return .lab
+        default: throw AgentError.badArgument("“\(key)” is grayscale, rgb, cmyk or lab.")
         }
     }
 

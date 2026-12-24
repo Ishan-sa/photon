@@ -302,7 +302,7 @@ public enum DocumentClipboard {
         }
         // canvas top-left → Core Image's y-up
         let ci = CGRect(x: bounds.minX, y: CGFloat(c.height) - bounds.maxY, width: bounds.width, height: bounds.height)
-        if c.isCMYK {                                                        // carrying its inks, for a paste in Photon
+        if c.hasPlanes {                                                        // carrying its inks, for a paste in Photon
             let at = CGAffineTransform(translationX: -ci.minX, y: -ci.minY)
             return DocumentPixels.cgImage(img.keepingInk { $0.cropped(to: canvasRect).cropped(to: ci).transformed(by: at) }, c.pixelFormat).map { ($0, bounds) }
         }

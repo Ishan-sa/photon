@@ -162,11 +162,14 @@ extension DocumentModel {
         case .quickMask: return
         case .layerMask(let id): loadAsSelection(id, part: .mask, op: op); return
         case .composite: c = .rgb
-        case .color(let x): c = x == .red ? .red : x == .green ? .green : .blue
+        case .color(let x): c = Self.source(x)
         case .alpha(let id): c = .saved(id)
         }
         do { setSelection(try DocumentChannels.selection(c, in: document, renderer: renderer), op: op, label: "Load Selection", faint: true) } catch { channelFailed(error) }
     }
+
+    /// One colour channel, to read.
+    private static func source(_ c: ColorChannels) -> ApplyImage.Channel { c == .black ? .black : c == .red ? .red : c == .green ? .green : .blue }
 
     /// The rows the panel's buttons act on.
     var selectedChannels: [ChannelRow] { channelRows.filter(channelSelected) }
@@ -227,7 +230,7 @@ extension DocumentModel {
         func values(_ c: ApplyImage.Channel) throws -> Mask { try DocumentChannels.selection(c, in: document, renderer: renderer) }
         switch r {
         case .composite: return try values(.rgb)
-        case .color(let c): return try values(c == .red ? .red : c == .green ? .green : .blue)
+        case .color(let c): return try values(Self.source(c))
         case .alpha(let id): return try values(.saved(id))
         case .quickMask: return selection ?? Mask(base: 0)
         case .layerMask(let id):
