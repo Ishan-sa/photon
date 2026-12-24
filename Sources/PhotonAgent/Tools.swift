@@ -26,6 +26,9 @@ public struct Tool: Sendable {
             throw AgentError.badArgument("\(name) has no “\(k)” argument (it takes \(properties.keys.sorted().joined(separator: ", "))).")
         }
         for k in required where !a.has(k) { throw AgentError.badArgument("\(name) needs “\(k)”.") }
+        if VideoTools.photosOnly.contains(command), let p = args["photo"]?.string, PhotoScanner.isVideo(VirtualCopy.master(of: Operations.path(p))) {
+            throw AgentError.badArgument("\(command) is for photos, and \((p as NSString).lastPathComponent) is a video.")
+        }
         let out = try await turn(a) { try await run(a) }
         return out.noting(ignored: a.unread)
     }
@@ -228,7 +231,7 @@ public enum Tools {
                 "gamut_warning": prop("boolean", "With proof: paint out-of-gamut colours magenta in the image."),
              ], required: ["photo"], positionals: ["photo"], aliases: [:], run: Operations.render),
         Tool(name: "export", command: "export",
-             summary: "Exports photos with their edits at full quality, like the app's Export. Default folder: Exports inside the photos' folder.",
+             summary: "Exports photos and video clips with their edits at full quality, like the app's Export (clips: trimmed, with their sound; see video and video_quality). Default folder: Exports inside the photos' folder.",
              properties: [
                 "paths": prop(["array", "string"], "Photos and/or folders.", ["items": ["type": "string"]]),
                 "folder": prop("string", "A folder to export (same as listing it in paths)."),
@@ -245,6 +248,7 @@ public enum Tools {
         + DocPixelBrushTools.all   // Blur / Sharpen / Smudge / Mixer Brush
         + RatingTools.all      // ratings, flags, colour labels
         + PhotoMergeTools.all  // Photo Merge: HDR, Panorama, HDR Panorama
+        + VideoTools.all       // clips: info, trim, poster frame, Capture Frame
         + StackTools.all       // auto-stack, HDR on many stacks
         + ExportPresetTools.all    // export presets
         + KeywordTools.all         // Lightroom's Keyword List

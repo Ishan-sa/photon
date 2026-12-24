@@ -89,6 +89,7 @@ enum ImportTools {
                                  "bytes": .number(Double(c.size)), "date": .string(ISO8601DateFormatter().string(from: c.date)),
                                  "dateFrom": .string(c.captureDate != nil ? "exif" : "file")]
         if let p = c.companion { o["partner"] = .string(p.path) }
+        if PhotoScanner.isVideo(c.master) { o["video"] = true }
         if !c.sidecars.isEmpty { o["sidecars"] = .array(c.sidecars.map { .string($0.path) }) }
         return .object(o)
     }

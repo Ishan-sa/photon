@@ -50,7 +50,7 @@ public enum Operations {
             // a sidecar can hold only snapshots, so look inside it (without touching it)
             let edited = fm.fileExists(atPath: legacy.path) || (PhotoRef.peek(it.id).map { !$0.isDefault } ?? false)
             return ListedPhoto(path: it.id.path, name: it.id.lastPathComponent, raw: it.isRAW, companion: it.companion?.path,
-                               copy: it.copyIndex, edited: edited)
+                               copy: it.copyIndex, edited: edited, video: it.isVideo ? VideoTools.rounded(VideoInfo.read(it.master).duration) : nil)
         }
         return ToolOutput(["folder": .string(folder.path), "count": .number(Double(photos.count)), "photos": try JSON(encoding: photos)])
     }
