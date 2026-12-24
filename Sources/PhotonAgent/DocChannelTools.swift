@@ -181,6 +181,18 @@ enum DocChannelTools {
             if ref.lowercased().hasPrefix("mask:"), !["invert", "adjust", "auto-tone", "transform"].contains(action) {
                 throw AgentError.badArgument("\(action) is for alpha channels; a layer mask takes invert, adjust, auto-tone and transform.")
             }
+            // all of a mask is mapped or turned round, not redrawn: what leaves the canvas isn't lost
+            if ["transform", "invert"].contains(action), ref.lowercased().hasPrefix("mask:"), sel == nil, !a.has("background"), !(try a.bool("copy")) {
+                let l = try DocOperations.resolve(d.doc, String(ref.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+                if l.locks.all { throw AgentError.badArgument("“\(l.name)” is locked (doc set \(l.name) locks.all=false).") }
+                guard l.mask != nil else { throw AgentError.badArgument("“\(l.name)” has no layer mask.") }
+                let H = action == "invert" ? Matrix3.identity : try map(a, about: d.doc.canvasRect)
+                if action == "invert" { d.doc.update(l.id) { $0.mask?.mask.invert.toggle() } }
+                var s = NamedSelection(name: "\(l.name) Mask", mask: try rethrow { try DocumentMasks.transform(l.id, by: H, in: &d.doc, renderer: r) })
+                s.id = l.id
+                try DocOperations.save(d)
+                return answer(["done": .string(action), "channel": describe(s, in: d)], d)
+            }
             let s = try target(ref.lowercased().hasPrefix("mask:") ? ref : "", in: &d) ?? alpha(ref, in: d)
             changed = s.id
             switch action {

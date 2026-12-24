@@ -139,7 +139,7 @@ import Testing
         try DocumentPackage(directory: url).write(d)
         let m = try await cli(["doc", "apply-image", url.path, "High", "--channel", "red", "--blending", "normal", "--target", "mask"])
         #expect(m["target"] == "mask" && m["source"] == "Merged / Red")
-        guard case .raster? = try read(url).layer(high.id)?.mask?.mask.items.first?.shape else { Issue.record("no mask image"); return }
+        guard case .raster? = try read(url).layer(high.id)?.mask?.mask.items.last?.shape else { Issue.record("no mask image"); return }
         // a saved selection as a channel, and as the Mask…
         _ = try await cli(["doc", "apply-image", url.path, "High", "--channel", "left half", "--blending", "screen", "--mask-channel", "Left half", "--mask-invert", "--rasterize"])
 

@@ -105,11 +105,18 @@ import Testing
         _ = try await call("photon_doc_pixel_brush", ["doc": d, "tool": "blur", "layer": "mask:Px", "points": "15,30,35,30", "size": 20, "hardness": 100, "strength": 100])
         #expect(try mask(25, 29) > 135)
         _ = try await call("photon_doc_channels", ["doc": d, "action": "transform", "channel": "mask:Px", "by": [0, 30]])
-        #expect(try abs(mask(25, 45) - 128) <= 3 && mask(25, 10) == 0)
+        // it started as Reveal All: white comes in
+        #expect(try abs(mask(25, 50) - 128) <= 3 && mask(25, 10) == 255)
         _ = try await call("photon_doc_channels", ["doc": d, "action": "invert", "channel": "mask:Px"])
-        #expect(try mask(25, 10) == 255 && mask(60, 45) == 0)
+        #expect(try mask(25, 10) == 0 && mask(60, 45) == 0 && mask(25, 37) == 0)
         _ = try await call("photon_doc_filter", ["doc": d, "layer": "mask:Px", "action": "add", "kind": "gaussian-blur"])
-        #expect(try mask(60, 29) > 20)
+        #expect(try mask(25, 39) > 5)
+        // off the canvas and back: nothing is lost
+        let there = try mask(25, 50)
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "transform", "channel": "mask:Px", "by": [200, 0]])
+        #expect(try mask(25, 50) == 0)
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "transform", "channel": "mask:Px", "by": [-200, 0]])
+        #expect(try mask(25, 50) == there)
         let after = try read(u), now = try #require(after.layer(px.id))
         // nothing refers to a mask that was only in memory
         #expect(try !String(decoding: JSONEncoder().encode(after), as: UTF8.self).contains("live-"))

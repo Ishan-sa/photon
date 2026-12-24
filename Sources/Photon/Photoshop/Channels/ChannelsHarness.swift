@@ -635,6 +635,40 @@ import SwiftUI
         // ⌘Z takes back one tool at a time
         for _ in 0..<6 { await PSHarness.press("cmd+z"); await settle(d) }
         check("⌘Z six times: the mask as it was", d.document == before && near(canvas(d, 200, 100), [255, 0, 0]), "\(m(200, 100)) \(d.undoLabel ?? "-")")
+        // Move, the arrow keys and Free Transform: the fill layer has nothing but its mask to move
+        session.autoSelect = false
+        session.tool = .move
+        let moveStart = d.document
+        shown = []; same = false
+        whileDown = { shown = self.canvas(d, 520, 100); same = d.document == moveStart }
+        await stroke(d, [CGPoint(x: 200, y: 200), CGPoint(x: 260, y: 200), CGPoint(x: 300, y: 200)])
+        check("Move moves the mask of a fill layer", m(540, 100) == 255 && m(560, 100) == 0 && m(50, 100) == 0 && d.undoLabel == "Move" && rest(d.document) == plain, "\(m(540, 100)) \(m(560, 100)) \(m(50, 100)) \(d.undoLabel ?? "-")")
+        check("live, before the button comes up", same && near(shown, [255, 0, 0], 4), "\(same) \(shown)")
+        await stroke(d, [CGPoint(x: 200, y: 200), CGPoint(x: 150, y: 200), CGPoint(x: 100, y: 200)])
+        check("back again, with what had left the canvas", m(2, 100) == 255 && m(440, 100) == 255 && m(460, 100) == 0, "\(m(2, 100)) \(m(440, 100)) \(m(460, 100))")
+        await PSHarness.press("right"); await PSHarness.press("shift+right"); await pause(700); await settle(d)
+        check("the arrow keys move it by 1 and 10 px, in one step", m(5, 100) == 0 && m(12, 100) == 255 && m(460, 100) == 255 && m(462, 100) == 0 && d.undoLabel == "Nudge", "\(m(5, 100)) \(m(12, 100)) \(m(460, 100)) \(m(462, 100)) \(d.undoLabel ?? "-")")
+        for _ in 0..<3 { await PSHarness.press("cmd+z"); await settle(d) }
+        check("⌘Z takes them back", d.document == moveStart)
+        d.beginFreeTransform(); await pause(200)
+        check("Free Transform boxes what the mask holds", d.transformState.session.map { near(Int($0.box.width), 450, 2) && near(Int($0.box.height), 600, 2) } == true, "\(d.transformState.session?.box.width ?? -1)")
+        if var t = d.transformState.session {
+            t.box = TransformBox(rect: CGRect(x: 0, y: 0, width: 225, height: 300))
+            d.transformState.session = t; d.applyTransformBox()
+        }
+        await settle(d)
+        let half = canvas(d, 300, 100)
+        d.commitTransform(); await settle(d)
+        check("and scales it, live too", near(half, [255, 255, 255], 4) && m(200, 200) == 255 && m(240, 200) == 0 && m(200, 320) == 0 && d.undoLabel == "Free Transform" && MaskPreview.shared.applied(to: d) == d.document,
+              "\(half) \(m(200, 200)) \(m(240, 200)) \(m(200, 320)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        d.setSelection(box(400, 0, 50, 600), op: .replace, label: "Select")
+        await stroke(d, [CGPoint(x: 420, y: 300), CGPoint(x: 500, y: 300), CGPoint(x: 620, y: 300)])
+        check("with a selection only that part goes", m(630, 300) == 255 && m(300, 300) == 255 && m(550, 300) == 0, "\(m(630, 300)) \(m(300, 300)) \(m(550, 300))")
+        for _ in 0..<2 { await PSHarness.press("cmd+z"); await settle(d) }
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        for _ in 0..<4 where d.document != before { await PSHarness.press("cmd+z"); await settle(d) }
+        d.select([id]); d.targetsMask = true
         // Image ▸ Adjustments: on a fill layer another layer, on a pixel layer its mask
         check("Levels on a fill layer's mask still adds a layer", !d.adjustsMask(.levels) && d.canAdjust(.levels))
         var px = DocLayer(.paint(PaintContent(width: 900, height: 600, transform: .centred(in: d.document.canvas))), name: "Pixels")
@@ -655,7 +689,17 @@ import SwiftUI
         check("OK changes the mask", near(p(700), 64, 3) && near(p(200), 255, 1) && d.undoLabel == "Levels" && d.document.layers.count == n + 1, "\(p(700)) \(p(200)) \(d.undoLabel ?? "-")")
         d.addAutoLevels(.tone); await settle(d)
         check("Auto Tone stretches it again", p(700) < 5 && p(200) > 250, "\(p(700)) \(p(200))")
-        for _ in 0..<3 { await PSHarness.press("cmd+z"); await settle(d) }
+        // linked: Move takes the layer and its mask; unlinked, only the mask
+        check("a linked mask goes with its layer", d.movingMask == nil)
+        d.setMaskLinked(pid, false, vector: false); await settle(d)
+        let at = d.document.layer(pid)?.content.transform, was = p(500)
+        session.tool = .move
+        await stroke(d, [CGPoint(x: 200, y: 300), CGPoint(x: 260, y: 300), CGPoint(x: 300, y: 300)])
+        check("unlinked, the mask moves by itself", d.movingMask == pid && d.document.layer(pid)?.content.transform == at && was < 5 && p(500) > 250 && p(50) < 5, "\(was) \(p(500)) \(p(50))")
+        d.targetsMask = false
+        await stroke(d, [CGPoint(x: 200, y: 300), CGPoint(x: 210, y: 300), CGPoint(x: 220, y: 300)])
+        check("and with the layer targeted, the layer", d.document.layer(pid)?.content.transform != at && p(500) > 250)
+        for _ in 0..<6 where d.document != before { await PSHarness.press("cmd+z"); await settle(d) }
         d.select([id]); d.targetsMask = true
         check("undone", d.document == before)
         // locked, and with the layer itself targeted

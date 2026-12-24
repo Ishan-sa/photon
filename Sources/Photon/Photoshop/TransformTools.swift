@@ -39,13 +39,15 @@ final class MoveToolHandler: CanvasToolHandler {
     private var forwarding = false
     /// The drag moves selected pixels (Pixels/SelectedPixels.swift).
     private var movingPixels = false
-    /// The drag moves the selected alpha channels (Channels/ChannelMove.swift).
+    /// The drag moves the selected alpha channels, or a layer mask by itself (Channels/ChannelMove.swift).
     private var movingChannels = false
 
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         NudgeBurst.finish(doc)
         forwarding = false
-        movingChannels = doc.targetsAlpha
+        movingChannels = doc.movesGreys
+        // Auto-Select (⌘ flips it) still picks another layer under the pointer
+        if let id = doc.movingMask, session.autoSelect != e.modifiers.contains(.command), let hit = doc.layerHit(e.point), hit != id { movingChannels = false }
         if movingChannels { ChannelMove.shared.begin(e.point, duplicate: e.modifiers.contains(.option), doc: doc); return }
         // A handle of the transform controls: switch to Free Transform for this drag.
         if MoveToolSettings.showTransformControls, let q = controlsQuad(doc),
@@ -129,7 +131,7 @@ final class MoveToolHandler: CanvasToolHandler {
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
         guard let (dx, dy) = arrowDelta(event) else { return false }
-        if doc.targetsAlpha, !doc.transformState.isActive {
+        if doc.movesGreys, !doc.transformState.isActive {
             ChannelMove.shared.nudge(dx: dx, dy: dy, duplicate: event.modifierFlags.contains(.option), doc: doc)
             return true
         }
@@ -146,7 +148,7 @@ final class MoveToolHandler: CanvasToolHandler {
 
     /// ⌘ held over a layer: how far the selected layers are from it, or from the canvas's edges.
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
-        guard let e, e.modifiers.contains(.command), !doc.targetsAlpha else { PSSnap.hide(doc); return }
+        guard let e, e.modifiers.contains(.command), !doc.movesGreys else { PSSnap.hide(doc); return }
         PSSnap.showDistances(from: doc.movingBox, at: e.point, moving: doc.movingLayers, doc: doc)
     }
 
@@ -169,7 +171,7 @@ final class MoveToolHandler: CanvasToolHandler {
 
     /// The controls' outline: a distorted layer's own quad, else the box's corners.
     func controlsQuad(_ doc: DocumentModel) -> [CGPoint]? {
-        if doc.targetsAlpha { return nil }
+        if doc.movesGreys { return nil }
         let ids = doc.document.movableLayers(for: doc.selectedLayerIDs)
         if ids.count == 1, let l = doc.document.layer(ids[0]), l.content.transform?.isDistorted == true {
             return doc.document.corners(of: l)
@@ -399,7 +401,7 @@ extension DocumentModel {
             return
         }
         NudgeBurst.finish(self)
-        if targetsAlpha { ChannelMove.shared.beginTransform(self, mode: mode); return }
+        if movesGreys { ChannelMove.shared.beginTransform(self, mode: mode); return }
         if channelsBlock("Free Transform", moves: true) { return }
         // with a selection on a pixel layer: only the selected pixels (Pixels/SelectedPixels.swift)
         if SelectedPixels.shared.beginTransform(self, mode: mode) {
@@ -442,7 +444,7 @@ extension DocumentModel {
     /// about their centre.
     func transformAgain() {
         if transformState.isActive { commitTransform() }
-        if targetsAlpha { ChannelMove.shared.apply("Transform Again", self) { TransformAgain.map(centre: $0) }; return }
+        if movesGreys { ChannelMove.shared.apply("Transform Again", self) { TransformAgain.map(centre: $0) }; return }
         if channelsBlock("Transform Again", moves: true) { return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids), let H = TransformAgain.map(centre: box.center) else { NSSound.beep(); return }
@@ -504,7 +506,7 @@ extension DocumentModel {
             applyTransformBox()
             return
         }
-        if targetsAlpha { ChannelMove.shared.nudge(dx: dx, dy: dy, duplicate: false, doc: self); return }
+        if movesGreys { ChannelMove.shared.nudge(dx: dx, dy: dy, duplicate: false, doc: self); return }
         if channelsBlock("the move tool", moves: true) { return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         let boards = document.movableArtboards(for: selectedLayerIDs)
@@ -575,13 +577,13 @@ extension DocumentModel {
 
     /// `linear` about the centre of the selection (or of the Free Transform box).
     private func transformSelected(label: String, _ linear: CGAffineTransform) {
-        if targetsAlpha, !transformState.isActive {
+        if movesGreys, !transformState.isActive {
             ChannelMove.shared.apply(label, self) { c in
                 Matrix3.translate(Double(c.x), Double(c.y)) * Matrix3([linear.a, linear.c, 0, linear.b, linear.d, 0, 0, 0, 1].map(Double.init)) * Matrix3.translate(-Double(c.x), -Double(c.y))
             }
             return
         }
-        if !targetsAlpha, channelsBlock(label, moves: true) { return }
+        if !movesGreys, channelsBlock(label, moves: true) { return }
         if var s = transformState.session {
             let c = s.box.center
             let m = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(linear).concatenating(CGAffineTransform(translationX: c.x, y: c.y))

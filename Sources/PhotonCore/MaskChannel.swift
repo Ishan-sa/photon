@@ -36,6 +36,9 @@ extension DocumentMasks {
             // an earlier edit with the layer in the same place: its hole and greys go
             if old.items.count > 1, old.items[old.items.count - 2] == hole { old.items.removeLast(2) }
             new = Mask(base: old.base, items: old.items + [hole] + new.items)
+        } else if outside(lm.mask) {
+            // past the canvas's edges it holds what it held there (white after Reveal All)
+            new = Mask(base: 1, items: [MaskItem(.subtract, space.shape(canvasPath: .rectangle(doc.canvasRect)))] + new.items)
         }
         new.density = density
         lm.mask = new

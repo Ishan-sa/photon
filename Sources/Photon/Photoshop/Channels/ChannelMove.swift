@@ -1,6 +1,9 @@
 import AppKit
 import PhotonCore
 
+/// A layer mask by itself (`DocumentModel.movingMask`) goes the same way when there is a selection;
+/// without one all of it is mapped (`DocumentMasks.transform`), so nothing is lost past the canvas.
+///
 /// The Move tool, the arrow keys and Free Transform on the selected alpha channels: the selected
 /// part of each (all of it without a selection) is cut out, the hole takes the background colour's
 /// grey, and the selection travels along. ⌥ copies instead. A drag shows through ChannelPreview and
@@ -14,12 +17,16 @@ import PhotonCore
     private struct Float {
         let docID: UUID
         let ids: [UUID]
+        /// The layer whose mask this is, not an alpha channel.
+        var mask: UUID?
         var pieces: [UUID: ChannelPiece]
         /// From where it was lifted (canvas px).
         var offset: CGPoint = .zero
         let start: Mask?
         var after: PhotonDocument
         var afterSelection: Mask?
+        /// All of a mask: mapped as it is, no piece is kept.
+        var whole: Bool { mask != nil && start == nil }
     }
     private var float: Float?
 
@@ -36,9 +43,13 @@ import PhotonCore
     // MARK: The piece
 
     private func prepare(_ doc: DocumentModel, duplicate: Bool) -> Float? {
-        let ids = doc.channels.alphas
+        let mask = doc.movingMask, ids = mask.map { [$0] } ?? doc.channels.alphas
+        if let mask, let l = doc.document.layer(mask), !l.locks.canMove {
+            DocumentSession.shared.alert = "Could not move the mask because the layer “\(l.name)” is locked."
+            return nil
+        }
         do {
-            if var f = float, f.docID == doc.id, f.ids == ids, f.after == doc.document, f.afterSelection == doc.selection {
+            if var f = float, !f.whole, f.docID == doc.id, f.ids == ids, f.mask == mask, f.after == doc.document, f.afterSelection == doc.selection {
                 guard duplicate else { return f }
                 // the piece is stamped where it is
                 for id in ids {
@@ -49,8 +60,13 @@ import PhotonCore
             }
             let bg = DocumentSession.shared.background
             var pieces: [UUID: ChannelPiece] = [:]
-            for id in ids { pieces[id] = try DocumentChannels.lift(id, selection: doc.selection, background: bg, keep: duplicate, in: doc.document, package: doc.package) }
-            return Float(docID: doc.id, ids: ids, pieces: pieces, start: doc.selection, after: doc.document, afterSelection: doc.selection)
+            if let mask {
+                // all of it is only drawn to show it
+                let c = doc.document.canvas
+                let s = doc.selection == nil ? DocumentSelection.rasterSize(canvas: doc.document.size, maxEdge: CGFloat(Self.previewEdge)) : (width: c.width, height: c.height)
+                pieces[mask] = try DocumentChannels.liftMask(of: mask, selection: doc.selection, background: bg, keep: duplicate, in: doc.document, width: s.width, height: s.height, renderer: doc.renderer)
+            } else { for id in ids { pieces[id] = try DocumentChannels.lift(id, selection: doc.selection, background: bg, keep: duplicate, in: doc.document, package: doc.package) } }
+            return Float(docID: doc.id, ids: ids, mask: mask, pieces: pieces, start: doc.selection, after: doc.document, afterSelection: doc.selection)
         } catch {
             DocumentSession.shared.alert = error.localizedDescription
             return nil
@@ -66,7 +82,9 @@ import PhotonCore
         do {
             var d = doc.document
             let map = ChannelPiece.unit(H, canvas: d.size)
-            for (id, p) in f.pieces { try DocumentChannels.set(id, to: p.placed(map), in: &d, package: doc.package) }
+            if let mask = f.mask, f.whole { try DocumentMasks.transform(mask, by: H, in: &d, renderer: doc.renderer) }
+            else if let mask = f.mask, let p = f.pieces[mask] { try DocumentChannels.setMask(of: mask, to: p.placed(map), in: &d, renderer: doc.renderer) }
+            else { for (id, p) in f.pieces { try DocumentChannels.set(id, to: p.placed(map), in: &d, package: doc.package) } }
             let selection = try f.start.map { try DocumentPixelMove.transformedSelection($0, by: H, canvas: d.size, package: doc.package) }
             let result = d
             doc.live { $0 = result }
@@ -111,12 +129,21 @@ import PhotonCore
     private func land(_ f: Float, _ doc: DocumentModel) { put(f, .translate(Double(f.offset.x), Double(f.offset.y)), doc) }
 
     private func keep(_ doc: DocumentModel) {
+        if float?.whole == true { float = nil; return }
         float?.after = doc.document
         float?.afterSelection = doc.selection
     }
 
     /// The arrow keys (⇧ = 10 px, ⌥ copies).
     func nudge(dx: Double, dy: Double, duplicate: Bool, doc: DocumentModel) {
+        if let mask = doc.movingMask, doc.selection == nil, doc.document.layer(mask)?.locks.canMove == true {
+            NudgeBurst.nudge(doc)
+            var d = doc.document
+            do { try DocumentMasks.transform(mask, by: .translate(dx, dy), in: &d, renderer: doc.renderer) } catch { DocumentSession.shared.alert = error.localizedDescription; return }
+            let moved = d
+            doc.live { $0 = moved }
+            return
+        }
         guard var f = prepare(doc, duplicate: duplicate) else { return }
         NudgeBurst.nudge(doc)
         f.offset = CGPoint(x: f.offset.x + dx, y: f.offset.y + dy)
@@ -127,15 +154,15 @@ import PhotonCore
 
     // MARK: Free Transform
 
-    /// What a transform acts on: the selection's box, or the canvas.
+    /// What a transform acts on: the selection's box, what a mask holds, or the canvas.
     func box(_ doc: DocumentModel) -> CGRect? {
-        guard doc.selection != nil else { return doc.document.canvasRect }
+        guard doc.selection != nil else { return doc.movingMask.flatMap { DocumentChannels.maskBounds(of: $0, in: doc.document, renderer: doc.renderer) } ?? doc.document.canvasRect }
         return doc.selectionBounds.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
     }
 
     func beginTransform(_ doc: DocumentModel, mode: TransformMode) {
         guard mode != .warp else {
-            DocumentSession.shared.alert = "Could not use Warp because an alpha channel is selected. Photon moves, scales, rotates and distorts alpha channels."
+            DocumentSession.shared.alert = "Could not use Warp because \(doc.targetsAlpha ? "an alpha channel" : "a layer mask") is selected. Photon moves, scales, rotates and distorts alpha channels and masks."
             return
         }
         guard let b = box(doc) else { NSSound.beep(); return }

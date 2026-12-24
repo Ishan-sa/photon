@@ -1,0 +1,108 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import PhotonCore
+
+/// A whole layer mask moved, turned or distorted by itself.
+@Suite struct MaskTransformTests {
+    let renderer: DocumentRenderer
+    init() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("mask-transform-\(UUID().uuidString).photondoc")
+        let p = DocumentPackage(directory: u)
+        try FileManager.default.createDirectory(at: p.maskURL("x").deletingLastPathComponent(), withIntermediateDirectories: true)
+        renderer = DocumentRenderer(package: p)
+    }
+
+    private func document(_ mask: Mask, linked: Bool = false) -> (PhotonDocument, UUID) {
+        let canvas = DocCanvas(width: 100, height: 60)
+        var l = DocLayer(.paint(PaintContent(width: 100, height: 60, transform: .centred(in: canvas))), name: "L")
+        l.mask = LayerMask(mask, linked: linked)
+        return (PhotonDocument(canvas: canvas, layers: [l]), l.id)
+    }
+    private func grey(_ d: PhotonDocument, _ id: UUID) throws -> (Int, Int) -> Int {
+        let b = try #require(DocumentChannels.maskPicture(of: id, in: d, width: 100, height: 60, renderer: renderer))
+        return { Int(b.pixels[$1 * 100 + $0]) }
+    }
+    private func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> MaskShape { .path(.rectangle(CGRect(x: x / 100, y: y / 60, width: w / 100, height: h / 60))) }
+    /// White with a black box at 10…30 × 10…30, as greys in a file.
+    private func painted(outside: Bool) throws -> Mask {
+        let m = Mask(base: 1, items: [MaskItem(.subtract, box(10, 10, 20, 20))])
+        return try DocumentMasks.mask(DocumentSelection.bitmap(m, width: 100, height: 60, rasters: nil), outside: outside, package: renderer.package)
+    }
+
+    @Test func whatLeavesTheCanvasComesBack() throws {
+        for m in [Mask(base: 0, items: [MaskItem(.add, box(10, 10, 20, 20))]), try painted(outside: true)] {
+            var (d, id) = document(m)
+            let before = try grey(d, id), layer = d.layer(id)!.content
+            try DocumentMasks.transform(id, by: .translate(-60, 0), in: &d, renderer: renderer)
+            let gone = try grey(d, id)
+            #expect(gone(5, 20) == before(50, 50) && gone(20, 20) == before(50, 50))
+            try DocumentMasks.transform(id, by: .translate(60, 0), in: &d, renderer: renderer)
+            let back = try grey(d, id)
+            for (x, y) in [(20, 20), (12, 12), (5, 5), (40, 20), (95, 55)] { #expect(back(x, y) == before(x, y), "\(x) \(y)") }
+            #expect(d.layer(id)!.content == layer)
+        }
+    }
+
+    @Test func theEdgesTakeWhatTheMaskHoldsOutside() throws {
+        for (white, m) in [(true, try painted(outside: true)), (false, try painted(outside: false)), (true, Mask(base: 1)), (false, Mask(base: 0))] {
+            var (d, id) = document(m)
+            #expect(DocumentMasks.outside(m) == white)
+            try DocumentMasks.transform(id, by: .translate(30, 0), in: &d, renderer: renderer)
+            #expect(try grey(d, id)(3, 50) == (white ? 255 : 0))
+        }
+    }
+
+    /// Turned, scaled and in perspective: white stays white right across where the canvas's edge was.
+    @Test func noSeam() throws {
+        let turn = Matrix3.translate(50, 30) * Matrix3([cos(0.5), -sin(0.5), 0, sin(0.5), cos(0.5), 0, 0, 0, 1]) * Matrix3.translate(-50, -30)
+        let small = Matrix3.translate(20.5, 10.5) * Matrix3.scale(0.5, 0.5), bent = Matrix3([0.8, 0, 5, 0, 0.8, 5, 0.002, 0, 1])
+        var edited = try painted(outside: true)
+        do {     // an edit by a tool leaves the greys in a hole
+            var (d, id) = document(edited)
+            try DocumentChannels.onMask(of: id, in: &d, renderer: renderer) { try DocumentChannels.invert($0, selection: Mask(base: 0, items: [MaskItem(.add, box(80, 40, 10, 10))]), in: &$1, package: renderer.package) }
+            edited = d.layer(id)!.mask!.mask
+            #expect(DocumentMasks.outside(edited))
+        }
+        for m in [try painted(outside: true), edited] {
+            for (k, H) in [turn, small, bent].enumerated() {
+                var (d, id) = document(m)
+                try DocumentMasks.transform(id, by: H, in: &d, renderer: renderer)
+                let v = try grey(d, id)
+                // nothing in between except round the boxes
+                let boxes = [CGRect(x: 7, y: 7, width: 26, height: 26), CGRect(x: 77, y: 37, width: 16, height: 16)].map { r -> CGRect in
+                    let c = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].compactMap { H.map($0) }
+                    return CGRect(x: c.map(\.x).min()!, y: c.map(\.y).min()!, width: c.map(\.x).max()! - c.map(\.x).min()!, height: c.map(\.y).max()! - c.map(\.y).min()!).insetBy(dx: -1, dy: -1)
+                }
+                var worst = 255
+                for y in 0..<60 { for x in 0..<100 where !boxes.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { worst = min(worst, v(x, y)) } }
+                #expect(worst >= 253, "map \(k): \(worst)")
+                let c = try #require(H.map(CGPoint(x: 20, y: 20)))
+                #expect(v(Int(c.x), Int(c.y)) < 3, "map \(k)")
+            }
+        }
+    }
+
+    @Test func aLinkedMaskFeatherAndDensity() throws {
+        var (d, id) = document(Mask(base: 0, items: [MaskItem(.add, box(10, 10, 20, 20))]), linked: true)
+        d.update(id) { l in
+            var t = l.content.transform!; t.scaleX = 0.5; t.scaleY = 0.5; l.content.transform = t
+            l.mask?.feather = 3; l.mask?.mask.density = 0.6
+        }
+        let b = try #require(DocumentChannels.maskBounds(of: id, in: d, renderer: renderer))
+        try DocumentMasks.transform(id, by: .translate(20, 5), in: &d, renderer: renderer)
+        let c = try #require(DocumentChannels.maskBounds(of: id, in: d, renderer: renderer))
+        #expect(abs(c.minX - b.minX - 20) <= 1 && abs(c.minY - b.minY - 5) <= 1 && abs(c.width - b.width) <= 1)
+        let m = try #require(d.layer(id)?.mask)
+        #expect(m.linked && m.feather == 3 && m.mask.density == 0.6)
+        d.update(id) { $0.locks.all = true }
+        #expect(throws: (any Error).self) { try DocumentMasks.transform(id, by: .translate(1, 0), in: &d, renderer: renderer) }
+    }
+
+    @Test func bounds() throws {
+        let (d, id) = document(try painted(outside: true))
+        #expect(DocumentChannels.maskBounds(of: id, in: d, renderer: renderer) == CGRect(x: 10, y: 10, width: 20, height: 20))
+        let (e, other) = document(Mask(base: 1))
+        #expect(DocumentChannels.maskBounds(of: other, in: e, renderer: renderer) == nil)
+    }
+}

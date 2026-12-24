@@ -17,6 +17,19 @@ extension DocumentModel {
     /// What they work on: the selected alpha channels, or the targeted layer mask (as its layer).
     var greyTargets: [UUID] { targetsAlpha ? channels.alphas : greyMask.map { [$0] } ?? [] }
 
+    /// The layer whose mask Move and Free Transform act on by itself: its mask is targeted and
+    /// unlinked, or it has nothing but a mask to move (adjustment and fill layers).
+    var movingMask: UUID? {
+        guard let id = greyMask, let l = document.layer(id), let m = l.mask else { return nil }
+        switch l.content {
+        case .adjustment, .fill: return id
+        default: return m.linked ? nil : id
+        }
+    }
+
+    /// Move and Free Transform act on greys (alpha channels, a mask by itself), not on layers.
+    var movesGreys: Bool { targetsAlpha || movingMask != nil }
+
     /// Shows why the targeted mask can't be changed, if it can't. True = stop.
     func maskIsLocked(for tool: PSTool) -> Bool {
         guard let id = greyMask, let l = document.layer(id), l.locks.all else { return false }
