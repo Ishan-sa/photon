@@ -324,7 +324,10 @@ enum PhotoParityTools {
             let names = (confirm ? moved : files).map { JSON.string($0.lastPathComponent) }
             rows.append(["photo": .string(r.master.path), "files": .array(names), "trashed": .bool(confirm && moved.count == files.count)])
         }
-        if !gone.isEmpty { try CollectionTools.store.update { $0.removeEverywhere(gone) } }
+        if !gone.isEmpty {
+            try CollectionTools.store.update { $0.removeEverywhere(gone) }
+            try PublishTools.store.update { $0.removeEverywhere(gone) }
+        }
         var o: [String: JSON] = ["photos": .array(rows), "trashed": .number(Double(rows.filter { $0["trashed"] == true }.count))]
         if let failure { o["error"] = .string(failure) }
         if !confirm { o["note"] = "Nothing was moved. These files would go to the Trash: pass confirm to do it." }

@@ -74,6 +74,37 @@ final class LibraryPublish {
         change(model) { $0.removeEverywhere(photos) }
     }
 
+    /// A photo found again: in every published folder that has it, too.
+    @discardableResult
+    func located(_ key: String, at place: URL, model: LibraryModel) -> Int {
+        guard !lib.services.isEmpty else { return 0 }
+        return change(model) { $0.locate(key, at: place) } ?? 0
+    }
+
+    /// Locate Missing Photos…, as for a collection.
+    func locateMissing(in id: UUID, model: LibraryModel) {
+        guard !LRSystem.harness else { return }
+        var asked = Set<String>()
+        while let key = (folder(id)?.photos ?? []).first(where: { !asked.contains($0) && CollectionLibrary.isMissing($0) }) {
+            asked.insert(key)
+            let old = VirtualCopy.master(of: URL(fileURLWithPath: key)), p = NSOpenPanel()
+            p.canChooseDirectories = true
+            p.prompt = "Locate"
+            p.message = "Where is “\(old.lastPathComponent)” now? It was in \((old.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath). Choose the photo, or a folder to look in."
+            guard p.runModal() == .OK, let place = p.url else { return }
+            let n = located(key, at: place, model: model)
+            if n > 0 { model.collections.change(model) { $0.locate(key, at: place) } }
+            model.catalog.showToast(n == 0 ? "“\(old.lastPathComponent)” isn't there" : "Found \(n) photo\(n == 1 ? "" : "s")", seconds: 2.5)
+        }
+        showAgain(id, model: model)
+    }
+
+    func removeMissing(from id: UUID, model: LibraryModel) {
+        guard let s = lib.service(of: id) else { return }
+        let n = change(model) { $0[s.id]?.folders.removeMissing(from: id) ?? 0 } ?? 0
+        if n > 0 { model.catalog.showToast("Took \(n) missing photo\(n == 1 ? "" : "s") out of “\(s.folders[id]?.name ?? "")”") }
+    }
+
     // MARK: Showing
 
     func click(_ id: UUID, model: LibraryModel) {

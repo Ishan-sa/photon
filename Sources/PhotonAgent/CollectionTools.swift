@@ -176,7 +176,7 @@ enum CollectionTools {
                 guard let to = try a.optString("to") else { throw AgentError.badArgument("Say where the photos are now with --to: a missing photo's file, or a folder to look in.") }
                 let place = Operations.path(to)
                 guard FileManager.default.fileExists(atPath: place.path) else { throw AgentError.notFound("There's nothing at \(place.path).") }
-                let wanted = try a.strings("photos")
+                let wanted = try a.strings("photos"), before = try find(s.load(), a).photos
                 let (n, c, lib) = try s.update { lib -> (Int, PhotoCollection, CollectionLibrary) in
                     let c = try find(lib, a)
                     var n = 0
@@ -191,6 +191,7 @@ enum CollectionTools {
                     }
                     return (n, lib[c.id]!, lib)
                 }
+                if n > 0 { try PublishTools.locate(before.filter { !c.photos.contains($0) }, at: place) }     // published folders have them too
                 var o = json(c, lib).object ?? [:]
                 o["found"] = .number(Double(n))
                 return ToolOutput(.object(o))

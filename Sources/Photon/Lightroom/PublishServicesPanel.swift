@@ -132,6 +132,11 @@ private struct PublishedFolderRow: View {
             Divider()
             Button("Publish Now") { p.publish(folder.id, model: model) }.disabled(!p.running.isEmpty)
             Button("Republish All Photos") { p.publish(folder.id, again: true, model: model) }.disabled(!p.running.isEmpty)
+            if folder.kind == .collection, let n = t?.missing.count, n > 0 {
+                Divider()
+                Button("Locate \(n) Missing Photo\(n == 1 ? "" : "s")…") { p.locateMissing(in: folder.id, model: model) }
+                Button("Remove Missing Photos from Published Folder") { p.removeMissing(from: folder.id, model: model) }
+            }
             Divider()
             PublishCreateItems(model: model, service: service, parent: set ? folder.id : folder.parent)
             Divider()

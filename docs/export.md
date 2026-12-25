@@ -87,7 +87,7 @@ The Library module's Publish Services panel, under Collections, keeps a folder o
 - Delete takes the selected photos out of the published folder; their files go to the Trash with the next Publish. The photos themselves stay.
 - Files Photon didn't publish are never replaced, moved or removed: a new photo with the same name gets a number.
 - A published folder with a new name, or moved into a set, is renamed on disk with the next Publish.
-- Photos or a service's folder on a drive that isn't connected: nothing is taken for deleted, and Publish says what it can't find.
+- Photos or a service's folder on a drive that isn't connected: nothing is taken for deleted, and Publish says what it can't find. Photos you moved in the Finder: right-click the published folder ▸ Locate Missing Photos…; they stay published.
 - Deleting a published folder moves its published files to the Trash. Deleting a service leaves them.
 - Stopping Publish keeps what's done; the next one goes on from there.
 

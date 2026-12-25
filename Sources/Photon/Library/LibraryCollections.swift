@@ -515,6 +515,7 @@ final class LibraryCollections {
         let name = VirtualCopy.master(of: URL(fileURLWithPath: key)).lastPathComponent
         model.catalog.showToast(n == 0 ? "“\(name)” isn't there" : "Found \(n) photo\(n == 1 ? "" : "s")", seconds: 2.5)
         guard n > 0 else { return 0 }
+        model.publish.located(key, at: place, model: model)
         lookForMissing(model)
         if active == id { show(id, model: model) }
         return n

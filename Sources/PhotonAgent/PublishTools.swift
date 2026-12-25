@@ -15,7 +15,7 @@ enum PublishTools {
         return .object(o)
     }
 
-    static let actions = ["list", "status", "run", "add-service", "edit-service", "remove-service", "create", "edit", "add", "remove", "rename", "move", "delete", "mark"]
+    static let actions = ["list", "status", "run", "add-service", "edit-service", "remove-service", "create", "edit", "add", "remove", "rename", "move", "delete", "mark", "locate", "remove-missing"]
 
     /// Export's settings, without the ones about where and what (existing files are never replaced here).
     private static let settings: [String: JSON] = {
@@ -26,7 +26,7 @@ enum PublishTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_publish", command: "publish",
-             summary: "Lightroom's Publish Services (Hard Drive): a folder on disk kept the same as published folders put together in Photon. run exports only the photos that are new or were changed since they were published, keeps their file names, and moves the files of photos taken out to the Trash. Actions: list, status (new, modified, published, to remove), run (every published folder, or `name`; `again` republishes everything), add-service (`name`, `out`, and export's settings or a `preset`), edit-service, remove-service (its files stay on disk), create (a published folder, with photos; `kind` smart with `rules`, or set), edit (a smart folder's rules), add, remove, rename, move, delete (its files go to the Trash), mark (photos as `current`, or to republish). Files Photon didn't publish are never replaced or removed.",
+             summary: "Lightroom's Publish Services (Hard Drive): a folder on disk kept the same as published folders put together in Photon. run exports only the photos that are new or were changed since they were published, keeps their file names, and moves the files of photos taken out to the Trash. Actions: list, status (new, modified, published, to remove), run (every published folder, or `name`; `again` republishes everything), add-service (`name`, `out`, and export's settings or a `preset`), edit-service, remove-service (its files stay on disk), create (a published folder, with photos; `kind` smart with `rules`, or set), edit (a smart folder's rules), add, remove, rename, move, delete (its files go to the Trash), mark (photos as `current`, or to republish), locate (photos moved in the Finder: `to` is one's file, or a folder to look in), remove-missing. Files Photon didn't publish are never replaced or removed.",
              properties: [
                 "action": prop("string", actions.joined(separator: ", ") + ".", ["enum": .array(actions.map { .string($0) })]),
                 "name": prop("string", "The published folder: its name, Set/Name path, or id. For the service actions: the service."),
@@ -36,7 +36,7 @@ enum PublishTools {
                 "rules": prop("string", "Smart folders: the rules in one line, as smart-collection has them: rating >= 4; keywords contains beach."),
                 "match": prop("string", "Smart folders: match all (default), any or none.", ["enum": ["all", "any", "none"]]),
                 "set": prop("string", "create, move: the published folder set it goes in."),
-                "to": prop("string", "rename, edit-service: the new name."),
+                "to": prop("string", "rename, edit-service: the new name. locate: where the missing photos are now."),
                 "again": prop("boolean", "run: Republish, every photo."),
                 "current": prop("boolean", "mark: true (default) marks photos as up to date, false to be published again."),
                 "out": prop("string", "add-service, edit-service: the folder the published folders go in."),
@@ -49,6 +49,20 @@ enum PublishTools {
     ]
 
     static var store: PublishStore { PublishStore() }
+
+    /// The photos (their keys) are at `place` now, or in it; returns how many published folders' photos were found.
+    @discardableResult static func locate(_ keys: [String], at place: URL) throws -> Int {
+        var dir: ObjCBool = false
+        let folder = FileManager.default.fileExists(atPath: place.path, isDirectory: &dir) && dir.boolValue
+        return try store.update { lib in
+            var n = 0
+            for k in keys where lib.services.contains(where: { $0.folders.collections.contains { $0.photos.contains(k) } }) {
+                // a file stands for the photo of its name
+                if folder || VirtualCopy.master(of: URL(fileURLWithPath: k)).lastPathComponent == place.lastPathComponent { n += lib.locate(k, at: place) }
+            }
+            return n
+        }
+    }
 
     // MARK: Finding
 
@@ -237,6 +251,16 @@ enum PublishTools {
             guard !pics.isEmpty else { throw AgentError.badArgument("Name the photos to mark.") }
             let n = try Publisher.mark(pics, current: a.has("current") ? try a.bool("current") : true, in: c.id, store: store)
             return try told(c.id, ["marked": .number(Double(n))])
+        case "locate":
+            let (_, c) = try folder(store.load(), a)
+            guard let place = try a.optString("to").map(Operations.path) else { throw AgentError.badArgument("Say where the photos are now with to: a missing photo's file, or a folder to look in.") }
+            guard FileManager.default.fileExists(atPath: place.path) else { throw AgentError.notFound("There's nothing at \(place.path).") }
+            let n = try locate(c.photos.filter(CollectionLibrary.isMissing), at: place)
+            return try told(c.id, ["found": .number(Double(n))])
+        case "remove-missing":
+            let (s, c) = try folder(store.load(), a)
+            let n = try store.update { $0[s.id]?.folders.removeMissing(from: c.id) } ?? 0
+            return try told(c.id, ["taken_out": .number(Double(n))])
         default: throw AgentError.badArgument("action is \(actions.joined(separator: ", ")), not “\(action)”.")
         }
     }

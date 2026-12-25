@@ -33,23 +33,26 @@ extension CollectionLibrary {
     /// moved along. (Never by name alone anywhere else: cameras number every shoot alike.)
     /// Returns how many photos were found.
     @discardableResult
-    public mutating func locate(_ key: String, at place: URL) -> Int {
+    public mutating func locate(_ key: String, at place: URL) -> Int { found(key, at: place).count }
+
+    /// `locate`, returning each photo's old key and its new one.
+    mutating func found(_ key: String, at place: URL) -> [String: String] {
         let fm = FileManager.default
         func master(_ k: String) -> String { VirtualCopy.master(of: URL(fileURLWithPath: k, isDirectory: false)).path }
         let old = master(key)
         var dir: ObjCBool = false
-        guard fm.fileExists(atPath: place.path, isDirectory: &dir) else { return 0 }
+        guard fm.fileExists(atPath: place.path, isDirectory: &dir) else { return [:] }
         var file = place
         if dir.boolValue {
             // the file of its name whose folders are most like the ones it was in
             let name = (old as NSString).lastPathComponent, was = Array((old as NSString).pathComponents.reversed())
             var best: (url: URL, alike: Int)?
-            guard let walk = fm.enumerator(at: place, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return 0 }
+            guard let walk = fm.enumerator(at: place, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [:] }
             for case let u as URL in walk where u.lastPathComponent == name {
                 let alike = zip(u.pathComponents.reversed(), was).prefix { $0 == $1 }.count
                 if best == nil || alike > best!.alike { best = (u, alike) }
             }
-            guard let b = best else { return 0 }
+            guard let b = best else { return [:] }
             file = b.url
         }
         let new = Self.key(file)
@@ -74,13 +77,13 @@ extension CollectionLibrary {
             let m = master(k)
             if let n = found[m] { out[k] = n + k.dropFirst(m.count) }              // (a virtual copy keeps its number)
         }
-        guard !moved.isEmpty else { return 0 }
+        guard !moved.isEmpty else { return [:] }
         for i in collections.indices where collections[i].kind == .collection {
             var seen = Set<String>()
             collections[i].photos = collections[i].photos.map { moved[$0] ?? $0 }.filter { seen.insert($0).inserted }
         }
         noteFolders(Set(found.values.map { ($0 as NSString).deletingLastPathComponent }).sorted().map { URL(fileURLWithPath: $0, isDirectory: true) })
-        return moved.count
+        return moved
     }
 
     /// Takes the missing photos out of a collection; returns how many.

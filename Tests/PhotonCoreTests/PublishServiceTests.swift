@@ -163,6 +163,23 @@ import Testing
     }
     func refused(_ b: () throws -> Int) -> Bool { do { _ = try b(); return false } catch { return error is PublishError } }
 
+    /// Moved in the Finder: found again, still published. Trashed in Photon: its file goes too.
+    @Test func movedPhotos() async throws {
+        let (s, f) = try service(), a = try photo("a.png"), b = try photo("b.png")
+        try change(s) { try $0.folders.add([a, b], to: f) }
+        _ = try await Publisher.publish(f, store: store)
+        let now = dir.appendingPathComponent("moved")
+        try FileManager.default.moveItem(at: shoot, to: now)
+        #expect(counts(f) == [0, 0, 0, 0] && status(f).missing.count == 2)
+        #expect(try store.update { $0.locate(CollectionLibrary.key(a), at: now) } == 2)
+        #expect(counts(f) == [0, 0, 2, 0] && status(f).missing.isEmpty)
+        try store.update { $0.removeEverywhere([now.appendingPathComponent("a.png")]) }
+        #expect(counts(f) == [0, 0, 1, 1])
+        try FileManager.default.removeItem(at: now.appendingPathComponent("b.png"))
+        #expect(try store.update { $0[s]!.folders.removeMissing(from: f) } == 1)
+        #expect(counts(f) == [0, 0, 0, 2])
+    }
+
     /// Stopped halfway, it goes on where it was: nothing is published twice.
     @Test func stoppedAndGoneOn() async throws {
         let (s, f) = try service(), all = try (0..<12).map { try photo("p\($0).png") }

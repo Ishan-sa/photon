@@ -128,6 +128,19 @@ public struct PublishLibrary: Codable, Equatable, Sendable {
     }
 
     /// Photos moved to the Trash leave every published folder; their files go with the next Publish.
+    /// Locate: a photo that was moved, and the ones that moved with it, in every published folder that
+    /// has them. What's published of them stays published. Returns how many were found.
+    @discardableResult public mutating func locate(_ key: String, at place: URL) -> Int {
+        var all = Set<String>()
+        for i in services.indices {
+            let moved = services[i].folders.found(key, at: place)
+            all.formUnion(moved.keys)
+            guard !moved.isEmpty else { continue }
+            services[i].published = services[i].published.mapValues { $0.map { var f = $0; f.photo = moved[f.photo] ?? f.photo; return f } }
+        }
+        return all.count
+    }
+
     public mutating func removeEverywhere(_ photos: [URL]) { for i in services.indices { services[i].folders.removeEverywhere(photos) } }
 }
 
