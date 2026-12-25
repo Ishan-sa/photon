@@ -46,8 +46,8 @@ enum PSDChannels {
     }
 
     /// An alpha channel's rows, packed (16-bit files take each value twice: v × 257).
-    static func plane(_ v: SelectionBitmap, bits: Int) -> PSDChannelBuilder {
-        var b = PSDChannelBuilder(rows: v.height)
+    static func plane(_ v: SelectionBitmap, bits: Int, plain: Bool = false) -> PSDChannelBuilder {
+        var b = PSDChannelBuilder(rows: v.height, plain: plain)
         v.pixels.withUnsafeBufferPointer { p in
             for y in 0..<v.height {
                 let row = UnsafeBufferPointer(rebasing: p[(y * v.width)..<((y + 1) * v.width)])

@@ -242,7 +242,11 @@ struct PSDChannelBuilder {
     var allEqual = true
     let probe: UInt8
 
-    init(rows: Int = 0, probe: UInt8 = 255) {
+    /// The rows as they are, not packed.
+    private let plain: Bool
+
+    init(rows: Int = 0, probe: UInt8 = 255, plain: Bool = false) {
+        self.plain = plain
         counts.reserveCapacity(rows)
         self.rows = rows
         self.probe = probe
@@ -263,12 +267,17 @@ struct PSDChannelBuilder {
 
     /// Appends one row of `n` bytes.
     mutating func append(_ p: UnsafePointer<UInt8>, _ n: Int) {
-        let need = PackBits.maxEncoded(n)
+        let need = plain ? n : PackBits.maxEncoded(n)
         if packed.capacity == 0, rows > 1 { packed.reserve(need * rows) }
-        if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
-        let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
-        scratch.withUnsafeBufferPointer { packed.append($0.baseAddress!, k) }
-        counts.append(UInt32(k))
+        if plain {
+            packed.append(p, n)
+            counts.append(UInt32(n))
+        } else {
+            if scratch.count < need { scratch = [UInt8](repeating: 0, count: need) }
+            let k = scratch.withUnsafeMutableBufferPointer { PackBits.encode(p, n, into: $0.baseAddress!) }
+            scratch.withUnsafeBufferPointer { packed.append($0.baseAddress!, k) }
+            counts.append(UInt32(k))
+        }
         if allEqual {
             var i = 0
             while i < n { if p[i] != probe { allEqual = false; break }; i &+= 1 }
@@ -287,6 +296,19 @@ struct PSDChannelBuilder {
         out.u16(1)
         out.counts(counts, wide: wide)
         out.append(packed)
+        return out.data()
+    }
+
+    /// The merged picture of these channels: packed (RLE) at 8 bits a channel, as it is at 16. macOS 26 reads a
+    /// packed 16-bit one as black, so Quick Look, Finder and Preview showed nothing of the file; packing hardly
+    /// makes 16-bit pixels smaller anyway.
+    static func merged(_ channels: [PSDChannelBuilder], wide: Bool) -> Data {
+        let plain = channels.first?.plain ?? false, out = MappedBytes()      // in its own mapping: see MappedBytes
+        assert(channels.allSatisfy { $0.plain == plain })
+        out.reserve(2 + channels.reduce(0) { $0 + $1.counts.count * (wide ? 4 : 2) + $1.packed.count })
+        out.u16(plain ? 0 : 1)
+        if !plain { for c in channels { out.counts(c.counts, wide: wide) } }
+        for c in channels { out.append(c.packed) }
         return out.data()
     }
 }

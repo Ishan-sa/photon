@@ -108,7 +108,7 @@ enum FlatPSD {
         guard w <= PSDFile.maxSide, h <= PSDFile.maxSide, [8, 16].contains(cg.bitsPerComponent), cg.bitsPerPixel == cg.bitsPerComponent * 4,
               let px = cg.dataProvider?.data as Data?, px.count >= cg.bytesPerRow * (h - 1) + w * cg.bitsPerPixel / 8 else { return nil }
         let little = cg.bitmapInfo.intersection(.byteOrderMask) == .byteOrder16Little
-        var planes = (0..<3).map { _ in PSDChannelBuilder(rows: h) }
+        var planes = (0..<3).map { _ in PSDChannelBuilder(rows: h, plain: wide) }
         let sample = wide ? 2 : 1
         var row = [UInt8](repeating: 0, count: w * sample)
         px.withUnsafeBytes { raw in
@@ -136,12 +136,7 @@ enum FlatPSD {
         if let icc = cg.colorSpace?.copyICCData() as Data? { f.resources.append((0x040F, icc)) }
         f.resources.append((0x0422, ImageWriter.exifBlock(metadata) ?? PSDExport.exifResolution(resolution)))
         if let xmp = ImageWriter.xmpPacket(metadata, size: CGSize(width: w, height: h)) { f.resources.append((0x0424, xmp)) }
-        let out = MappedBytes()
-        out.reserve(2 + planes.reduce(0) { $0 + $1.counts.count * 2 + $1.packed.count })
-        out.u16(1)
-        for p in planes { out.counts(p.counts, wide: false) }
-        for p in planes { out.append(p.packed) }
-        f.composite = out.data()
+        f.composite = PSDChannelBuilder.merged(planes, wide: false)
         guard f.composite.count < PSDFile.maxBytes else { return nil }
         return f.write()
     }

@@ -860,12 +860,12 @@ public enum PSDExport {
 
         // MARK: Composite
 
-        /// The merged image (RLE): R, G, B (Gray) and, when anything is transparent, its alpha. Colour is
+        /// The merged image: R, G, B (Gray) and, when anything is transparent, its alpha. Colour is
         /// matted on white where transparent, as Photoshop stores it.
         func composite(_ alphas: ArraySlice<NamedSelection> = []) -> (data: Data, channels: Int, transparency: Bool) {
             let img = renderer.render(doc, scale: 1)
             let pics = pictures(img)
-            var parts = pics.map { _ in (0..<4).map { _ in PSDChannelBuilder(rows: H) } }
+            var parts = pics.map { _ in (0..<4).map { _ in PSDChannelBuilder(rows: H, plain: bits == 16) } }
             var y = 0
             while y < H {
                 let n = min(Self.bandRows, H - y)
@@ -886,13 +886,8 @@ public enum PSDExport {
             let extra = b.count
             let clear = !b[0].allEqual
             let order = colors.map { $0 + 1 } + (clear ? [0] : []) + alphas.indices.map { extra + $0 - alphas.startIndex }
-            for a in alphas { b.append(PSDChannels.plane(DocumentChannels.values(a, in: doc, package: renderer.package), bits: bits)) }
-            let out = MappedBytes()             // in its own mapping: see MappedBytes
-            out.reserve(2 + order.reduce(0) { $0 + b[$1].counts.count * (large ? 4 : 2) + b[$1].packed.count })
-            out.u16(1)
-            for c in order { out.counts(b[c].counts, wide: large) }
-            for c in order { out.append(b[c].packed) }
-            return (out.data(), order.count, clear)
+            for a in alphas { b.append(PSDChannels.plane(DocumentChannels.values(a, in: doc, package: renderer.package), bits: bits, plain: bits == 16)) }
+            return (PSDChannelBuilder.merged(order.map { b[$0] }, wide: large), order.count, clear)
         }
     }
 }
