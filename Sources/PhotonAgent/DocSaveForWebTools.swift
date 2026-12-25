@@ -16,7 +16,7 @@ enum DocSaveForWebTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_save_for_web", command: "doc save-for-web",
-             summary: "Save for Web (Legacy): the document optimized for the web as GIF, JPEG, PNG-8 or PNG-24 with Photoshop's options (preset, or format and its settings), converted to sRGB. With user slices, each slice is its own file in an images folder inside out (each user slice uses its stored settings, else these); otherwise one file at out. Reports each file's size and download time. dry_run optimizes without writing. store with slice keeps these settings on that user slice. Presets: \(WebSettings.presets.map(\.name).joined(separator: ", ")).",
+             summary: "Save for Web (Legacy): the document optimized for the web as GIF, JPEG, PNG-8 or PNG-24 with Photoshop's options (preset, or format and its settings), converted to sRGB. With user slices, each slice is its own file in an images folder inside out (each user slice uses its stored settings, else these); otherwise one file at out. Reports each file's size and download time. dry_run optimizes without writing. A document with a frame animation (doc timeline) is saved with all its frames as a GIF, or as a PNG-24 with animated; other formats have the current frame. store with slice keeps these settings on that user slice. Presets: \(WebSettings.presets.map(\.name).joined(separator: ", ")).",
              properties: [
                 "doc": DocTools.doc,
                 "out": prop("string", "A file (no slices), or the folder the images folder goes in (slices). Not needed with dry_run or store."),
@@ -37,6 +37,7 @@ enum DocSaveForWebTools {
                 "transparency_dither_amount": prop("number", "Transparency dither %, 0–100."),
                 "matte": prop("string", "none, white, black or #rrggbb: what partly transparent pixels blend into."),
                 "interlaced": prop("boolean", "GIF / PNG: interlaced."),
+                "animated": prop("boolean", "PNG-24 of a document with frames: all of them, as an animated PNG."),
                 "web_snap": prop("number", "GIF / PNG-8: Web Snap %, 0–100."),
                 "lossy": prop("number", "GIF: Lossy 0–100."),
                 "percent": prop("number", "Image Size: scale %, (default 100)."),
@@ -99,6 +100,10 @@ enum DocSaveForWebTools {
         if let v = try int("transparency_dither_amount", 0...100) { s.transparencyDitherAmount = v }
         if let m = try a.optString("matte") { s.matte = m.lowercased() == "none" ? nil : try DocOperations.color(m) }
         if a.has("interlaced") { s.interlaced = try a.bool("interlaced") }
+        if a.has("animated") {
+            s.animated = try a.bool("animated")
+            guard !s.animated || s.format == .png24 else { throw AgentError.badArgument("animated goes with png24 (a GIF of a document with frames always has them all).") }
+        }
         if let v = try int("web_snap", 0...100) { s.webSnap = v }
         if let v = try int("lossy", 0...100) { s.lossy = v }
         return s.normalized
@@ -108,7 +113,7 @@ enum DocSaveForWebTools {
         var o: [String: JSON] = ["format": .string(s.format.label), "preset": .string(s.presetName)]
         switch s.format {
         case .jpeg: o["quality"] = .number(Double(s.quality)); o["progressive"] = .bool(s.progressive); o["embedProfile"] = .bool(s.embedProfile)
-        case .png24: o["transparency"] = .bool(s.transparency)
+        case .png24: o["transparency"] = .bool(s.transparency); if s.animated { o["animated"] = true }
         case .gif, .png8:
             o["reduction"] = .string(s.reduction.label); o["colors"] = .number(Double(s.colors)); o["dither"] = .string(s.dither.label)
             o["ditherAmount"] = .number(Double(s.ditherAmount)); o["transparency"] = .bool(s.transparency)
@@ -161,13 +166,17 @@ enum DocSaveForWebTools {
             var e: [String: JSON] = ["name": .string(name), "bytes": .number(Double(o.bytes)), "size": .string(WebSize.label(o.bytes)),
                                      "download": .string(speed.annotation(o.bytes)), "width": .number(Double(o.width)),
                                      "height": .number(Double(o.height)), "settings": describe(o.settings)]
+            if o.frames > 1 { e["frames"] = .number(Double(o.frames)) }
             if let c = o.colorsUsed { e["colors"] = .number(Double(c)) }
             if let path { e["path"] = .string(path) }
             return .object(e)
         }
         do {
+            func frames() throws -> WebAnimation? { try WebAnimation.of(d.doc, renderer: r, colorSpace: convert ? .sRGB : d.doc.canvas.colorSpace, percent: percent, resample: resample) }
             if which == "none" {
-                let out = try WebOptimize.encode(WebOptimize.scaled(cg, percent: percent, resample: resample), base, space: space, gray: d.doc.canvas.isGray)
+                let moving = WebOptimize.animates(base) ? try frames() : nil
+                let out = try moving.map { try WebOptimize.encode($0, base, space: space, gray: d.doc.canvas.isGray) }
+                    ?? WebOptimize.encode(WebOptimize.scaled(cg, percent: percent, resample: resample), base, space: space, gray: d.doc.canvas.isGray)
                 var path: String?
                 if !dry {
                     var url = Operations.path(try a.string("out"))
@@ -186,8 +195,9 @@ enum DocSaveForWebTools {
             let all = SliceOps.numbered(d.doc)
             let picked = which == "all" ? all : all.filter { !$0.isAuto }
             guard !picked.isEmpty else { throw AgentError.badArgument("The document has no user slices (slices: all or none).") }
+            let moves = picked.contains { WebOptimize.animates(WebExport.settings(for: $0, in: d.doc, base: base)) }
             let files = try WebExport.optimize(picked, of: cg, doc: d.doc, documentName: docName, base: base, percent: percent,
-                                               resample: resample, space: space)
+                                               resample: resample, space: space, animation: moves ? try frames() : nil)
             var urls: [URL?] = files.map { _ in nil }
             var folder: URL?
             if !dry {

@@ -26,8 +26,25 @@ enum PSDLayerComps {
         return PSDDescriptor("CompList", items).blockData
     }
 
-    /// The layer's 'shmd' block, when the document has comps.
+    /// One item of a layer's metadata block.
+    struct Item { var key: String, data: Data }
+
+    /// The layer's 'shmd' block: its part in the comps, and in the animation's frames (PSDFrames.swift).
     static func block(_ l: DocLayer, layerID: Int, in doc: PhotonDocument) -> PSDFile.Block? {
+        let items = [item(l, layerID: layerID, in: doc), PSDFrames.item(l, layerID: layerID, in: doc)].compactMap { $0 }
+        guard !items.isEmpty else { return nil }
+        var b = PSDBytes()
+        b.u32(UInt32(items.count))
+        for i in items {
+            b.bytes(Array("8BIM".utf8)); b.bytes(Array(i.key.utf8)); b.u8(0); b.zeros(3)
+            let pad = (4 - i.data.count % 4) % 4
+            b.u32(UInt32(i.data.count + pad))
+            b.bytes(Array(i.data)); b.zeros(pad)
+        }
+        return PSDFile.Block(key: "shmd", data: b.data)
+    }
+
+    private static func item(_ l: DocLayer, layerID: Int, in doc: PhotonDocument) -> Item? {
         guard !doc.comps.isEmpty else { return nil }
         let settings = doc.comps.enumerated().map { i, c -> PSDValue in
             let s = c.layers.first { $0.id == l.id }
@@ -42,27 +59,23 @@ enum PSDLayerComps {
                 ("compList", .list([.long(number(i))])),
             ]))
         }
-        let data = PSDDescriptor("null", [("LyrI", .long(layerID)), ("layerSettings", .list(settings))]).blockData
-        var b = PSDBytes()
-        b.u32(1)
-        b.bytes(Array("8BIMcmls".utf8)); b.u8(0); b.zeros(3)
-        let pad = (4 - data.count % 4) % 4
-        b.u32(UInt32(data.count + pad))
-        b.bytes(Array(data)); b.zeros(pad)
-        return PSDFile.Block(key: "shmd", data: b.data)
+        return Item(key: "cmls", data: PSDDescriptor("null", [("LyrI", .long(layerID)), ("layerSettings", .list(settings))]).blockData)
     }
 
     /// A layer record's 'cmls' settings.
     static func settings(_ rec: PSDLayerRecord) -> [PSDDescriptor]? {
+        guard case .list(let l)? = item("cmls", of: rec)?["layerSettings"] else { return nil }
+        return l.compactMap { if case .object(let o) = $0 { o } else { nil } }
+    }
+
+    /// What a layer record has under `key` in its metadata block.
+    static func item(_ wanted: String, of rec: PSDLayerRecord) -> PSDDescriptor? {
         guard let d = rec.block("shmd") else { return nil }
         var c = PSDCursor(d)
         guard let n = try? c.u32() else { return nil }
         for _ in 0..<min(n, 64) {
-            guard (try? c.u32()) != nil, let key = try? c.u32(), (try? c.u32()) != nil, let len = try? c.u32(), (try? c.need(Int(len))) != nil else { return nil }
-            defer { c.pos += Int(len) }
-            guard key == 0x636D_6C73 else { continue }                       // 'cmls'
-            guard let o = try? PSDDescriptor.read(block: d.subdata(in: c.pos..<(c.pos + Int(len)))), case .list(let l)? = o["layerSettings"] else { return nil }
-            return l.compactMap { if case .object(let o) = $0 { o } else { nil } }
+            guard (try? c.u32()) != nil, let key = try? c.key(), (try? c.u32()) != nil, let len = try? c.u32(), let body = try? c.bytes(Int(len)) else { return nil }
+            if key == wanted { return try? PSDDescriptor.read(block: body) }
         }
         return nil
     }

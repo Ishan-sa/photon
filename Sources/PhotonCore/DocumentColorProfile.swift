@@ -232,6 +232,11 @@ public enum DocumentColorProfile {
         if cross != nil {
             for k in doc.comps.indices { try cross?.comp(&doc.comps[k]) }
             if var s = doc.lastState { try cross?.comp(&s); doc.lastState = s }
+            for k in (doc.animation?.frames ?? []).indices {
+                var c = LayerComp(states: doc.animation!.frames[k].layers)
+                try cross?.comp(&c)
+                doc.animation!.frames[k].layers = c.layers
+            }
             if var s = doc.compLook { try cross?.comp(&s); doc.compLook = s }
         }
         doc.canvas.colorSpace = profile

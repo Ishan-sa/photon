@@ -303,6 +303,20 @@ Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, o
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile.
 
+## Frame animation
+
+**Window ▸ Timeline** opens across the bottom of a Compose document. **Create Frame Animation** makes the first frame from the layers as they are. A frame keeps which layers show, where they are, and their opacity, blending and styles; pixels, text and masks are the same in every frame. The document shows the selected frame, and changing a layer changes that frame, so a simple animation is: New Frame (the plus), move something, New Frame, move it again.
+
+- The menu under a frame sets how long it shows. Right-click a frame for its disposal. Drag frames to put them in another order; ⌘-click and ⇧-click select several.
+- **Tween…** adds frames between two, with position, opacity and effects going evenly from one to the other. A layer that only one of them shows fades in or out.
+- With **Propagate Frame 1** on (the panel menu), a change made in the first frame is made in the others too: move a layer 10 px there and it moves 10 px in all of them.
+- **Make Frames From Layers** gives each layer a frame of its own. **Match Layer Across Frames…** puts the selected layers in every frame as they are in this one.
+- Playing doesn't change the document. The frame it stops on becomes the selected one, and choosing a frame isn't a History step.
+
+**File ▸ Export ▸ Save for Web (Legacy)…** writes it as an animated GIF, or as an animated PNG with PNG-24 and **Animated** ticked, which keeps soft edges and every colour. All frames of a GIF share one table of up to 256 colours. `photon-cli doc timeline export` also writes HEICS.
+
+A PSD keeps the frames with their delays, disposal, looping, which layers show and where they are. Opacity, blending and styles that change from frame to frame aren't written, and Photon says so when it saves one.
+
 ## Grayscale documents
 
 **Image ▸ Mode ▸ Grayscale** turns a Compose document grey, in one undo step; **File ▸ New…** makes one from the start under **Color Mode**. Photon asks before it discards the colour, and first, when the document has adjustment layers, whether to flatten: the ones that need colour (Hue/Saturation, Color Balance, Vibrance, Black & White, Photo Filter, Channel Mixer, Color Lookup and Selective Color) go, and flattening keeps what they did. To choose how light each colour turns out, use Black & White first, then flatten.

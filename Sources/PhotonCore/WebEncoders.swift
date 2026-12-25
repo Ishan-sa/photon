@@ -25,7 +25,16 @@ enum WebEncoders {
         if let t = transparent {
             d.append(contentsOf: [0x21, 0xF9, 0x04, 0x01, 0, 0, UInt8(t), 0])   // graphic control: transparent index
         }
-        d.append(0x2C); u16(0); u16(0); u16(w); u16(h); d.append(interlaced ? 0x40 : 0)
+        image(&d, x: 0, y: 0, width: w, height: h, indices: indices, bits: bits, interlaced: interlaced)
+        d.append(0x3B)
+        return d
+    }
+
+    /// One image block: where it goes, then its pixels.
+    static func image(_ d: inout Data, x: Int, y: Int, width w: Int, height h: Int, indices: [UInt8], bits: Int, interlaced: Bool) {
+        d.append(0x2C)
+        for v in [x, y, w, h] { d.append(UInt8(v & 0xFF)); d.append(UInt8((v >> 8) & 0xFF)) }
+        d.append(interlaced ? 0x40 : 0)
         var order = Array(0..<h)
         if interlaced { order = Array(stride(from: 0, to: h, by: 8)) + Array(stride(from: 4, to: h, by: 8)) + Array(stride(from: 2, to: h, by: 4)) + Array(stride(from: 1, to: h, by: 2)) }
         var pixels = [UInt8](); pixels.reserveCapacity(w * h)
@@ -39,8 +48,7 @@ enum WebEncoders {
             d.append(UInt8(n)); d.append(contentsOf: lzw[i..<(i + n)])
             i += n
         }
-        d.append(0); d.append(0x3B)
-        return d
+        d.append(0)
     }
 
     /// GIF's variable-width LZW (codes up to 12 bits, a clear code when the table fills).

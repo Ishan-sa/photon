@@ -45,6 +45,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var typeStyles: TypeStyles?
     /// The text engine data of the PSD it came from (an asset), for the type that is still as it came (PSDType.swift).
     public var psdText: String?
+    /// The Timeline panel's frame animation (FrameAnimation.swift). nil = none.
+    public var animation: FrameAnimation?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -73,6 +75,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
         typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
         psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
+        animation = (try? c.decodeIfPresent(FrameAnimation.self, forKey: .animation)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }

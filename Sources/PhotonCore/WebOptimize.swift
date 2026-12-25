@@ -17,6 +17,8 @@ public struct WebOutput: Sendable {
     public var palette: [PaletteColor] = []
     /// GIF / PNG-8: the table holds a transparent entry.
     public var hasTransparentIndex = false
+    /// How many frames are in it (WebAnimation.swift).
+    public var frames = 1
     public var bytes: Int { data.count }
     /// The colour count the annotation shows (transparency counts as one, as in Photoshop).
     public var colorsUsed: Int? { settings.format.isIndexed ? palette.count + (hasTransparentIndex ? 1 : 0) : nil }
@@ -122,8 +124,8 @@ public enum WebOptimize {
         return false
     }
 
-    /// GIF and PNG-8: transparency, the colour table, the dither, Lossy, then the file.
-    static func indexed(_ px: [UInt8], _ w: Int, _ h: Int, _ s: WebSettings, matte: (Int, Int, Int)?) -> WebOutput {
+    /// The picture a colour table is made for: transparency decided, partly transparent pixels blended.
+    static func indexedPixels(_ px: [UInt8], _ w: Int, _ h: Int, _ s: WebSettings, matte: (Int, Int, Int)?) -> WebPixels {
         let n = w * h
         var alpha = [UInt8](repeating: 255, count: n)
         for i in 0..<n { alpha[i] = px[i * 4 + 3] }
@@ -146,25 +148,34 @@ public enum WebOptimize {
                 }
             }
         }
-        let pixels = WebPixels(width: w, height: h, rgb: rgb, opaque: opaque)
+        return WebPixels(width: w, height: h, rgb: rgb, opaque: opaque)
+    }
+
+    /// Lossy (GIF): a pixel close to the one before takes its index, so LZW finds longer runs.
+    static func lossy(_ indices: [UInt8], _ p: WebPixels, _ table: [PaletteColor], _ s: WebSettings) -> [UInt8] {
+        guard s.format == .gif, s.lossy > 0 else { return indices }
+        var idx = indices
+        let tol = Double(s.lossy) / 100 * 48, w = p.width
+        for y in 0..<p.height {
+            for x in 1..<max(1, w) {
+                let i = y * w + x
+                guard p.opaque[i], p.opaque[i - 1] else { continue }
+                let a = table[Int(idx[i])], b = table[Int(idx[i - 1])]
+                if max(abs(Double(a.r) - Double(b.r)), abs(Double(a.g) - Double(b.g)), abs(Double(a.b) - Double(b.b))) <= tol { idx[i] = idx[i - 1] }
+            }
+        }
+        return idx
+    }
+
+    /// GIF and PNG-8: transparency, the colour table, the dither, Lossy, then the file.
+    static func indexed(_ px: [UInt8], _ w: Int, _ h: Int, _ s: WebSettings, matte: (Int, Int, Int)?) -> WebOutput {
+        let pixels = indexedPixels(px, w, h, s, matte: matte), n = w * h, opaque = pixels.opaque
         let anyTransparent = opaque.contains(false)
         let room = max(1, min(256, s.colors) - (anyTransparent ? 1 : 0))
         var table = WebPalette.build(pixels, reduction: s.reduction, count: s.reduction == .grayscale ? s.colors : room)
         table = WebPalette.webSnap(table, percent: s.webSnap)
         if anyTransparent && table.count > 255 { table = Array(table.prefix(255)) }
-        var idx = WebPalette.map(pixels, table: table, dither: s.dither, amount: s.ditherAmount)
-        // Lossy (GIF): a pixel close to the one before takes its index, so LZW finds longer runs
-        if s.format == .gif, s.lossy > 0 {
-            let tol = Double(s.lossy) / 100 * 48
-            for y in 0..<h {
-                for x in 1..<max(1, w) {
-                    let i = y * w + x
-                    guard opaque[i], opaque[i - 1] else { continue }
-                    let a = table[Int(idx[i])], b = table[Int(idx[i - 1])]
-                    if max(abs(Double(a.r) - Double(b.r)), abs(Double(a.g) - Double(b.g)), abs(Double(a.b) - Double(b.b))) <= tol { idx[i] = idx[i - 1] }
-                }
-            }
-        }
+        var idx = lossy(WebPalette.map(pixels, table: table, dither: s.dither, amount: s.ditherAmount), pixels, table, s)
         // keep only the entries used (fixed palettes especially), most used first
         var used = [Int](repeating: 0, count: table.count)
         for i in 0..<n where opaque[i] { used[Int(idx[i])] += 1 }
@@ -211,8 +222,13 @@ public enum WebOptimize {
 
 public enum WebError: Error, LocalizedError, Equatable {
     case encode(String)
+    /// An animation of so many frames that they don't fit in memory together.
+    case tooLarge(Int)
     public var errorDescription: String? {
-        switch self { case .encode(let f): "The \(f) file couldn't be written." }
+        switch self {
+        case .encode(let f): "The \(f) file couldn't be written."
+        case .tooLarge(let n): "The animation is too large to save this way: \(n) frames at this size. Make it smaller with Image Size, or render it as a video."
+        }
     }
 }
 
@@ -238,7 +254,7 @@ public enum WebExport {
     /// settings, after Image Size's `percent`. No Image slices are left out.
     public static func optimize(_ slices: [NumberedSlice], of composite: CGImage, doc: PhotonDocument, documentName: String,
                                 base: WebSettings, percent: Double = 100, resample: WebResample = .bicubic,
-                                space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!) throws -> [SliceFile] {
+                                space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!, animation: WebAnimation? = nil) throws -> [SliceFile] {
         let scaled = WebOptimize.scaled(composite, percent: percent, resample: resample)
         let k = Double(scaled.width) / Double(max(1, composite.width))
         var out: [SliceFile] = []
@@ -251,19 +267,22 @@ public enum WebExport {
             guard !r.isEmpty, let piece = scaled.cropping(to: r) else { continue }
             let set = settings(for: s, in: doc, base: base)
             let name = SafeFiles.uniqueName(ArtboardOps.fileName(SliceOps.name(of: s, in: doc, documentName: documentName)), ext: set.format.fileExtension, taken: &names)
-            out.append(SliceFile(slice: s, name: name, output: try WebOptimize.encode(piece, set, space: space, gray: doc.canvas.isGray), rect: r))
+            // (the animation's frames are already at `percent`)
+            let made = try WebOptimize.animates(set) ? animation?.cropped(to: r).map { try WebOptimize.encode($0, set, space: space, gray: doc.canvas.isGray) } : nil
+            out.append(SliceFile(slice: s, name: name, output: try made ?? WebOptimize.encode(piece, set, space: space, gray: doc.canvas.isGray), rect: r))
         }
         return out
     }
 
     /// The optimized slices put back together (decoded), `size` px: what the dialog's panes show.
-    public static func assemble(_ files: [SliceFile], size: CGSize, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!) -> CGImage? {
+    /// `frame`: which frame of the animated ones (the last for a file with fewer).
+    public static func assemble(_ files: [SliceFile], size: CGSize, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!, frame: Int = 0) -> CGImage? {
         let w = Int(size.width), h = Int(size.height)
         guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.interpolationQuality = .none
         for f in files {
-            guard let img = WebOptimize.preview(f.output) else { continue }
+            guard let img = frame > 0 && f.output.frames > 1 ? WebOptimize.frame(f.output.data, frame) : WebOptimize.preview(f.output) else { continue }
             ctx.draw(img, in: CGRect(x: f.rect.minX, y: CGFloat(h) - f.rect.maxY, width: f.rect.width, height: f.rect.height))
         }
         return ctx.makeImage()

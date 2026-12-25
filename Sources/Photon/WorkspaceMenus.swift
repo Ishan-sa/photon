@@ -56,6 +56,7 @@ struct WorkspaceCommands: Commands {
                 .psKey(ws.mode == .photoshop ? "window.toolBar" : "")
             Toggle("Options Bar", isOn: Binding(get: { ws.layout.optionsBarVisible }, set: { v in ws.update(animated: false) { $0.optionsBarVisible = v } }))
                 .psKey(ws.mode == .photoshop ? "window.optionsBar" : "")
+            if ws.mode == .photoshop { Toggle("Timeline", isOn: Binding(get: { ws.layout.timelineVisible }, set: { _ in TimelineUI.toggle() })).psKey("window.timeline") }
             if ws.mode == .lightroom {
                 Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))
                     .keyboardShortcut(functionKey(NSF6FunctionKey), modifiers: [])

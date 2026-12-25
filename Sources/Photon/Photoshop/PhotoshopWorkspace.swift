@@ -72,6 +72,10 @@ struct PhotoshopWorkspace: View {
                             }
                         Rectangle().fill(PSLook.line).frame(height: 1)
                         PSStatusBar(doc: doc)
+                        if ws.showsTimeline {
+                            Rectangle().fill(PSLook.line).frame(height: 1)
+                            TimelinePanel(doc: doc).id(ObjectIdentifier(doc))
+                        }
                     }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)

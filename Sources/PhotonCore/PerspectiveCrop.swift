@@ -158,6 +158,11 @@ public struct PerspectiveCrop: Sendable {
             // where the comps had the layers was on the picture before it was tilted
             d.comps = old.comps.map { var c = $0; c.capture(d, .position); c.position = false; return c }
             d.lastState = nil; d.compLook = nil
+            if var a = old.animation {
+                let now = LayerComp(name: "", of: d)
+                for i in a.frames.indices { var c = LayerComp(states: a.frames[i].layers); c.capture(d, .position); a.frames[i].layers = i == a.currentIndex ? now.layers : c.layers }
+                d.animation = a
+            }
             return d
         }
 

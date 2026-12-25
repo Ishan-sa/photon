@@ -293,6 +293,7 @@ import SwiftUI
         switch name {
         case "toolBar": return Action { _ in ws.update(animated: false) { $0.toolBarVisible.toggle() } }
         case "optionsBar": return Action { _ in ws.update(animated: false) { $0.optionsBarVisible.toggle() } }
+        case "timeline": return Action { _ in TimelineUI.toggle() }
         default: return PanelID.photoshop.contains(name) ? Action { _ in ws.toggle(name) } : nil
         }
     }

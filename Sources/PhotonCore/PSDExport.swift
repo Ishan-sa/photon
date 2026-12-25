@@ -61,6 +61,7 @@ public enum PSDExport {
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
+        if let a = PSDFrames.resource(doc) { f.resources.append((PSDFrames.resourceID, a)) }
         if let r = PSDType.resource(b.typeRecord(f)) {                               // PSDType.swift
             f.resources.append((PSDType.recordResource, r))
             f.resourceNames[PSDType.recordResource] = PSDType.recordName
@@ -86,6 +87,7 @@ public enum PSDExport {
         if !left.isEmpty { r.notes.append("A PSD has at most \(PSDChannels.most) channels: \(left.map(\.name).joined(separator: ", ")) left out.") }
         let looks = doc.comps.filter(\.appearance).map(\.name)
         if !looks.isEmpty { r.notes.append("The layer comps keep which layers show and where they are; their appearance (\(looks.joined(separator: ", "))) isn't saved in the PSD.") }
+        r.notes += PSDFrames.notes(doc)
         r.width = c.width; r.height = c.height
         return (f, r)
     }

@@ -235,7 +235,7 @@ extension CanvasRemap {
     }
 
     public func apply(to doc: PhotonDocument) -> PhotonDocument {
-        if !doc.comps.isEmpty || doc.lastState != nil { return doc.carryingComps { apply(to: $0) } }     // LayerComps.swift
+        if doc.hasLooks { return doc.carryingComps { apply(to: $0) } }     // LayerComps.swift
         var d = doc
         d.canvas.width = max(1, Int(newSize.width.rounded()))
         d.canvas.height = max(1, Int(newSize.height.rounded()))

@@ -60,6 +60,8 @@ public struct DocActionRecorder: Sendable {
         case "Stamp Visible": return [.stampVisible]
         default: break
         }
+        // the Timeline panel's own steps (another frame shown, frames made) aren't edits of the layers
+        if before.animation?.current != after.animation?.current || before.animation?.frames.count != after.animation?.frames.count { return nil }
         if before.canvas != after.canvas { return canvasCommand(before: before, after: after) }
         guard let cmds = layerCommands(before: before, after: after, active: activeBefore), !cmds.isEmpty else { return nil }
         return reproduces(cmds, before: before, after: after, active: activeBefore) ? cmds : nil
@@ -109,6 +111,7 @@ public struct DocActionRecorder: Sendable {
         // anything outside the layers (guides, paths, saved selections) isn't a command here
         var bl = b, al = a
         bl.layers = []; al.layers = []
+        bl.animation = nil; al.animation = nil                  // (its frames follow the layers)
         guard bl == al else { return nil }
 
         let bIDs = Set(b.allLayers.map(\.id)), aIDs = Set(a.allLayers.map(\.id))
@@ -206,6 +209,7 @@ public struct DocActionRecorder: Sendable {
             }
         }
         var out = d
+        out.animation = nil                                    // it follows the layers (followFrames)
         out.layers = walk(d.layers)
         return out
     }

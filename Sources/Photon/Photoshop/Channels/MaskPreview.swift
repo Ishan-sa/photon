@@ -63,7 +63,11 @@ extension DocumentModel {
     }
 
     /// The document for the canvas: with the mask as the stroke under way leaves it.
-    var shownDocument: PhotonDocument { MaskPreview.shared.applied(to: self) }
+    /// Or, while the Timeline plays, the frame it's on.
+    var shownDocument: PhotonDocument {
+        if let f = FramePlayer.shared.shown(self) { return document.showing(frame: f) }
+        return MaskPreview.shared.applied(to: self)
+    }
 }
 
 /// A layer mask while an edit of it is under way. The canvas draws the document with this mask; the
