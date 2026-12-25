@@ -5,7 +5,7 @@ import Testing
 @testable import PhotonCore
 
 /// `compose-presets`, `menus` and `toolbar`: Edit ▸ Presets, Menus… and Toolbar… from the command line.
-@Suite(.serialized) struct PresetExchangeToolsTests {
+@Suite(.serialized, .sharedLibraries) struct PresetExchangeToolsTests {
     private let dir = Sandbox.dir()
 
     private func presets(_ args: JSON) async throws -> JSON { try await Sandbox.call("photon_compose_presets", args) }

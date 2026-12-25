@@ -3,7 +3,7 @@ import Testing
 @testable import PhotonAgent
 @testable import PhotonCore
 
-@Suite(.serialized) struct SwatchToolTests {
+@Suite(.serialized, .sharedLibraries) struct SwatchToolTests {
     private func groups(_ j: JSON) -> [String] { j["groups"]?.array?.compactMap { $0["name"]?.string } ?? [] }
 
     @Test func swatches() async throws {

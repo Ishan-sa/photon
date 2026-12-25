@@ -37,6 +37,11 @@ struct VisionTurnTests {
         runs = 0; #expect(throws: Refused(n: 1)) { try VisionTurn.again(work(failing: 1), prepare: { false }) }
         #expect(runs == 1)
         #expect(VisionTurn.onProcessor(VNRecognizeTextRequest()))
+        // reading text starts over, twice at most
+        func answer(failing n: Int) -> (Int) throws -> Int { { a in runs += 1; if runs <= n { throw Refused(n: runs) }; return a } }
+        for (failing, attempt) in [(0, 0), (1, 1), (2, 2)] { runs = 0; #expect(try VisionTurn.patiently(pauses: [0.01, 0.01], answer(failing: failing)) == attempt) }
+        runs = 0; #expect(throws: Refused(n: 1)) { try VisionTurn.patiently(pauses: [0.01, 0.01], answer(failing: 3)) }
+        #expect(runs == 3)
     }
 
     /// Texts read while every worker waits for other Vision requests: this hung for ever when they shared a thread,

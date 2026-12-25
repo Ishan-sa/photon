@@ -6,7 +6,7 @@ import Vision
 /// costs little, since they share one GPU and Neural Engine.
 ///
 /// On a busy Mac the Neural Engine may refuse a request ("e5rt … call failed"). It is then run again on the
-/// processor, so a feature doesn't find nothing where there is something.
+/// processor (text: after a moment), so a feature doesn't find nothing where there is something.
 ///
 /// Every Vision call in Photon goes through here (`everyVisionCallUsesItsThread` checks the source).
 public enum VisionTurn {
@@ -23,12 +23,14 @@ public enum VisionTurn {
     /// thread apart from the other requests': workers that wait for those would never be let go behind a text.
     public static func readText(_ cg: CGImage, correcting: Bool = true) async throws -> [VNRecognizedTextObservation] {
         try await OwnThread.text.run {
-            let r = VNRecognizeTextRequest()
-            r.recognitionLevel = .accurate
-            r.usesLanguageCorrection = correcting
-            let h = VNImageRequestHandler(cgImage: cg)
-            try again({ try h.perform([r]) }, prepare: { onProcessor(r) })
-            return r.results ?? []
+            // The processor is no way out here: the reader keeps to what it has loaded. A busy Mac gets a moment instead.
+            try patiently { _ in
+                let r = VNRecognizeTextRequest()
+                r.recognitionLevel = .accurate
+                r.usesLanguageCorrection = correcting
+                try VNImageRequestHandler(cgImage: cg).perform([r])
+                return r.results ?? []
+            }
         }
     }
 
@@ -38,6 +40,16 @@ public enum VisionTurn {
             guard prepare() else { throw error }
             do { try work() } catch _ { throw error }
         }
+    }
+
+    /// `work` from the start, up to once more after each pause (in seconds). The first error is the one told.
+    static func patiently<T>(pauses: [TimeInterval] = [0.3, 2], _ work: (_ attempt: Int) throws -> T) throws -> T {
+        var first: Error?
+        for n in 0...pauses.count {
+            if n > 0 { Thread.sleep(forTimeInterval: pauses[n - 1]) }
+            do { return try work(n) } catch { first = first ?? error }
+        }
+        throw first!
     }
 
     /// Moves what can run on the processor there. false: nothing could be moved.

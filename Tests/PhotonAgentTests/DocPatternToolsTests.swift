@@ -6,11 +6,7 @@ import Testing
 /// `doc add-layer --pattern`, `doc patterns`, `doc place-linked`, `doc relink`, `doc embed`,
 /// `doc smart-object` and `doc linked`.
 @Suite(.serialized) struct DocPatternToolsTests {
-    init() {
-        _ = Sandbox.ready
-        // never the user's library
-        PatternLibrary.shared = PatternLibrary(folder: Sandbox.dir().appendingPathComponent("Patterns"))
-    }
+    init() { _ = Sandbox.ready }        // never the user's library
 
     func cli(_ argv: [String]) async throws -> JSON {
         let (tool, args) = try CLI.parse(argv)
@@ -42,7 +38,7 @@ import Testing
 
         // an image file tiles without going into the library
         _ = try await cli(["doc", "add-layer", url.path, "--pattern", photo.path, "--scale", "200"])
-        #expect(PatternLibrary.shared.entries.count == 1)
+        #expect(!PatternLibrary.shared.entries.contains { $0.name == "tile" })          // (other suites add theirs meanwhile)
         let png = dir.appendingPathComponent("out.png")
         _ = try await cli(["doc", "render", url.path, "--out", png.path, "--format", "png"])
         #expect(FileManager.default.fileExists(atPath: png.path))

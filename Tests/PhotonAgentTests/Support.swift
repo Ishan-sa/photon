@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Testing
 import UniformTypeIdentifiers
 @testable import PhotonAgent
 @testable import PhotonCore
@@ -24,6 +25,7 @@ enum Sandbox {
             .appendingPathComponent("photon-agent-presets-\(UUID().uuidString)", isDirectory: true))   // never the user's presets
         ExportPresetTools.store = ExportPresetStore(folder: tmp.appendingPathComponent("export-presets"))      // nor their export presets
         CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes
+        PatternLibrary.shared = PatternLibrary(folder: tmp.appendingPathComponent("patterns"))         // nor their patterns
         StylePresetLibrary.shared = StylePresetLibrary(file: tmp.appendingPathComponent("Styles.json"))        // nor their styles
         GradientPresetLibrary.shared = GradientPresetLibrary(file: tmp.appendingPathComponent("Gradients.json"))   // nor their gradients
         MeasurementLog.shared = MeasurementLog(file: tmp.appendingPathComponent("MeasurementLog.json"))       // nor their measurements
@@ -63,3 +65,20 @@ enum Sandbox {
         try await Tools.call(tool, args).json
     }
 }
+
+/// Suites that say what a shared library (swatches, patterns, presets) holds take turns, so none sees another's halfway.
+struct SharedLibraries: SuiteTrait, TestScoping {
+    private actor Turns {
+        static let shared = Turns()
+        private var busy = false, waiting: [CheckedContinuation<Void, Never>] = []
+        func enter() async { if busy { await withCheckedContinuation { waiting.append($0) } } else { busy = true } }
+        func leave() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+    }
+    func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? { test.isSuite ? self : nil }
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        await Turns.shared.enter()
+        do { try await function() } catch { await Turns.shared.leave(); throw error }
+        await Turns.shared.leave()
+    }
+}
+extension Trait where Self == SharedLibraries { static var sharedLibraries: Self { Self() } }
