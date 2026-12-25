@@ -52,6 +52,8 @@ final class PeopleModel {
         let engine = FacePrints.current, index = index
         var seen = Set<URL>()
         let items = m.items.filter { !$0.isVideo && seen.insert($0.master).inserted }          // (faces are looked for on photos)
+        // faces drawn before another engine came: theirs are made again too
+        let drawn = Dictionary(uniqueKeysWithValues: items.filter { i in index[i.master].map { $0.engine != engine.id && $0.drawn?.isEmpty == false } ?? false }.map { ($0.master, m.metadata($0.id)) })
         progress = (0, items.count)
         task = Task.detached(priority: .utility) { [weak self] in
             var new: [String: FaceIndex.Photo] = [:], last = Date()
@@ -75,7 +77,9 @@ final class PeopleModel {
                     var at = FaceIndex()
                     at.photos = index[i.master].map { [FaceIndex.key(i.master): $0] } ?? [:]
                     if let f = autoreleasepool(invoking: { FaceFinder.faces(on: i.master, engine: engine) }) {
+                        let before = at[i.master]
                         at.set(i.master, f, stamp: FaceIndex.stamp(i.master), engine: engine.id)
+                        if let d = drawn[i.master] { at.printDrawn(i.master, d, before: before, engine: engine) }
                         new.merge(at.photos) { $1 }
                     }
                 }
@@ -90,7 +94,8 @@ final class PeopleModel {
         sorting += 1
         let n = sorting, index = index, photos = m.items.map { ($0.id, m.metadata($0.id)) }
         Task.detached(priority: .userInitiated) { [weak self] in
-            let g = FaceGroups.people(photos.flatMap { PersonFace.on($0.0, $0.1, index[$0.0]) })
+            let engine = FacePrints.current
+            let g = FaceGroups.people(photos.flatMap { PersonFace.on($0.0, $0.1, index[$0.0], engine: engine.id) }, engine: engine)
             await MainActor.run {
                 guard let self, self.sorting == n else { return }
                 self.named = g.named; self.unnamed = g.unnamed

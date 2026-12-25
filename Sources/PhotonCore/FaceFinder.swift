@@ -11,7 +11,7 @@ import Vision
 // MARK: Telling faces apart
 
 /// Describes a face so that two of the same person come out alike. macOS has nothing public made for this; the one
-/// that comes with Photon compares pictures in general. An engine with a trained model goes here (`FacePrints.use`).
+/// that comes with Photon compares pictures in general; the one trained for faces is installed (FaceModel.swift).
 public protocol FacePrintEngine: Sendable {
     var id: String { get }
     var name: String { get }
@@ -19,9 +19,17 @@ public protocol FacePrintEngine: Sendable {
     var together: Float { get }
     /// And this alike, a name is suggested.
     var suggest: Float { get }
-    /// `face`: 224 × 224 px, the face upright in the middle, 80 % of the width.
+    /// How it wants to see a face.
+    var view: FaceView { get }
     func print(_ face: CGImage) -> [Float]?
 }
+public enum FaceView: Sendable {
+    /// 224 × 224 px, the face upright in the middle, 80 % of the width.
+    case framed
+    /// 112 × 112 px, with the eyes, the nose and the corners of the mouth where face models are trained to have them.
+    case aligned
+}
+extension FacePrintEngine { public var view: FaceView { .framed } }
 
 /// Vision's image feature print of the face. It goes by hair, light and clothes as much as by the face: good for
 /// the same person on the same day, poor across years.
@@ -40,10 +48,15 @@ public struct VisionFacePrints: FacePrintEngine {
 
 public enum FacePrints {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var engine: FacePrintEngine = VisionFacePrints()
-    public static var current: FacePrintEngine { lock.lock(); defer { lock.unlock() }; return engine }
-    /// A better engine: photos are looked at again with it.
-    public static func use(_ e: FacePrintEngine) { lock.lock(); engine = e; lock.unlock() }
+    nonisolated(unsafe) private static var chosen: FacePrintEngine?
+    /// The installed face model, else Vision. With another one than before, photos are looked at again.
+    public static var current: FacePrintEngine {
+        if let e = lock.withLock({ chosen }) { return e }
+        if let e = FaceModel.engine() { return e }
+        return VisionFacePrints()
+    }
+    /// This one whatever is installed (nil: as before).
+    public static func use(_ e: FacePrintEngine?) { lock.withLock { chosen = e } }
 }
 
 /// A print kept small: a byte for each number.
@@ -104,12 +117,56 @@ public enum FaceFinder {
             var turn = CGFloat(f.roll?.doubleValue ?? 0)
             func eye(_ p: VNFaceLandmarkRegion2D?) -> CGPoint? { p?.normalizedPoints.first.map { CGPoint(x: (b.minX + $0.x * b.width) * W, y: (b.minY + $0.y * b.height) * H) } }
             if let o = marks.results, o.indices.contains(i), let l = eye(o[i].landmarks?.leftPupil), let r = eye(o[i].landmarks?.rightPupil), hypot(r.x - l.x, r.y - l.y) > side * 0.12 { turn = atan2(r.y - l.y, r.x - l.x) }
+            let quality = good.results.flatMap { $0.indices.contains(i) ? $0[i].faceCaptureQuality.map(Double.init) : nil } ?? 0
+            let rect = CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height)
+            if engine.view == .aligned {
+                let face = aligned(whole, marks.results.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? f, W, H, turn: turn)
+                return FoundFace(id: UUID(), rect: rect, quality: quality, print: face.flatMap(engine.print).map(FacePrint.init))
+            }
             let k = 224 / (side * 1.25)
             let t = CGAffineTransform(translationX: 112, y: 112).scaledBy(x: k, y: k).rotated(by: -turn).translatedBy(x: -b.midX * W, y: -b.midY * H)
             let face = context.createCGImage(whole.transformed(by: t), from: CGRect(x: 0, y: 0, width: 224, height: 224))
-            let quality = good.results.flatMap { $0.indices.contains(i) ? $0[i].faceCaptureQuality.map(Double.init) : nil } ?? 0
-            return FoundFace(id: UUID(), rect: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height), quality: quality, print: face.flatMap(engine.print).map(FacePrint.init))
+            return FoundFace(id: UUID(), rect: rect, quality: quality, print: face.flatMap(engine.print).map(FacePrint.init))
         }
+    }
+
+    /// The points face models are trained with, for a 112 px picture, counted from its bottom left: the eyes, the tip of the nose, the corners of the mouth.
+    static let trained = [CGPoint(x: 38.2946, y: 60.3037), CGPoint(x: 73.5318, y: 60.4986), CGPoint(x: 56.0252, y: 40.2634), CGPoint(x: 41.5493, y: 19.6345), CGPoint(x: 70.7299, y: 19.7959)]
+
+    /// The same five points of a face on a W × H photo; nil when its landmarks aren't all there.
+    static func points(_ f: VNFaceObservation, _ W: CGFloat, _ H: CGFloat) -> [CGPoint]? {
+        let b = f.boundingBox
+        func all(_ r: VNFaceLandmarkRegion2D?) -> [CGPoint] { (r?.normalizedPoints ?? []).map { CGPoint(x: (b.minX + $0.x * b.width) * W, y: (b.minY + $0.y * b.height) * H) } }
+        guard let m = f.landmarks, let l = all(m.leftPupil).first, let r = all(m.rightPupil).first else { return nil }
+        let lips = all(m.outerLips), crest = all(m.noseCrest), eyes = CGPoint(x: r.x - l.x, y: r.y - l.y), apart = hypot(eyes.x, eyes.y)
+        guard lips.count > 3, !crest.isEmpty, apart > b.width * W * 0.12 else { return nil }
+        func along(_ p: CGPoint) -> CGFloat { ((p.x - l.x) * eyes.x + (p.y - l.y) * eyes.y) / apart }
+        func down(_ p: CGPoint) -> CGFloat { ((p.x - l.x) * eyes.y - (p.y - l.y) * eyes.x) / apart }
+        return [l, r, crest.max { down($0) < down($1) }!, lips.min { along($0) < along($1) }!, lips.max { along($0) < along($1) }!]
+    }
+
+    /// The turn, size and shift that bring points closest to others.
+    static func similarity(_ from: [CGPoint], _ to: [CGPoint]) -> CGAffineTransform? {
+        let n = CGFloat(from.count)
+        guard from.count == to.count, n > 1 else { return nil }
+        func middle(_ p: [CGPoint]) -> CGPoint { CGPoint(x: p.reduce(0) { $0 + $1.x } / n, y: p.reduce(0) { $0 + $1.y } / n) }
+        let p = middle(from), q = middle(to)
+        var a: CGFloat = 0, b: CGFloat = 0, s: CGFloat = 0
+        for (u, v) in zip(from, to) {
+            let x = u.x - p.x, y = u.y - p.y, X = v.x - q.x, Y = v.y - q.y
+            a += x * X + y * Y; b += x * Y - y * X; s += x * x + y * y
+        }
+        guard s > 0, a * a + b * b > 0 else { return nil }
+        a /= s; b /= s
+        return CGAffineTransform(a: a, b: b, c: -b, d: a, tx: q.x - a * p.x + b * p.y, ty: q.y - b * p.x - a * p.y)
+    }
+
+    /// A face as `FaceView.aligned`: by its landmarks, or by its box where they can't be seen.
+    static func aligned(_ whole: CIImage, _ f: VNFaceObservation, _ W: CGFloat, _ H: CGFloat, turn: CGFloat) -> CGImage? {
+        let b = f.boundingBox, side = max(b.width * W, b.height * H)
+        let byBox = CGAffineTransform(translationX: 56, y: 44).scaledBy(x: 88 / side, y: 88 / side).rotated(by: -turn).translatedBy(x: -b.midX * W, y: -b.midY * H)
+        let t = points(f, W, H).flatMap { similarity($0, trained) } ?? byBox
+        return context.createCGImage(whole.transformed(by: t, highQualityDownsample: true), from: CGRect(x: 0, y: 0, width: 112, height: 112))
     }
 
     /// A drawn face's print, so it can be suggested a name and suggest its own.
@@ -117,6 +174,12 @@ public enum FaceFinder {
         guard let cg = picture(url) else { return nil }
         let W = CGFloat(cg.width), H = CGFloat(cg.height), side = max(rect.width * W, rect.height * H)
         guard side > 8 else { return nil }
+        if engine.view == .aligned {
+            let seen = VNFaceObservation(boundingBox: CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)), marks = VNDetectFaceLandmarksRequest()
+            marks.inputFaceObservations = [seen]
+            try? VisionTurn.perform([marks], on: VNImageRequestHandler(cgImage: cg, options: [:]))
+            return aligned(CIImage(cgImage: cg).clampedToExtent(), marks.results?.first ?? seen, W, H, turn: 0).flatMap(engine.print).map(FacePrint.init)
+        }
         let k = 224 / (side * 1.25), t = CGAffineTransform(translationX: 112, y: 112).scaledBy(x: k, y: k).translatedBy(x: -rect.midX * W, y: -(1 - rect.midY) * H)
         return context.createCGImage(CIImage(cgImage: cg).clampedToExtent().transformed(by: t), from: CGRect(x: 0, y: 0, width: 224, height: 224)).flatMap(engine.print).map(FacePrint.init)
     }
@@ -168,6 +231,15 @@ public struct FaceIndex: Codable, Equatable, Sendable {
         for i in faces.indices { if let o = old?.faces.first(where: { FaceRects.overlap($0.rect, faces[i].rect) > 0.6 }) { faces[i].id = o.id } }
         photos[Self.key(url)] = Photo(stamp: stamp, engine: engine, faces: faces, drawn: old?.engine == engine ? old?.drawn : nil)
     }
+
+    /// Prints of the faces drawn on a photo that has been looked at again with another engine than `before`.
+    public mutating func printDrawn(_ url: URL, _ m: LibraryMetadata, before: Photo?, engine: FacePrintEngine) {
+        guard let old = before?.drawn, before?.engine != engine.id, var p = self[url] else { return }
+        p.drawn = Dictionary(uniqueKeysWithValues: m.faces.filter { !$0.removed && old[$0.id.uuidString] != nil }.compactMap { f in
+            FaceFinder.print(of: f.rect, on: VirtualCopy.master(of: url), engine: engine).map { (f.id.uuidString, $0) }
+        })
+        photos[Self.key(url)] = p
+    }
 }
 
 /// `faces.plist` in Photon's library folder, shared by the app, photon-cli and photon-mcp.
@@ -204,15 +276,17 @@ public struct PersonFace: Equatable, Sendable, Identifiable {
     public var id: UUID, photo: URL, rect: CGRect, name: String?, quality: Double, print: FacePrint?, drawn: Bool
 
     /// The faces on a photo: what was found, and what its metadata says about them.
-    public static func on(_ photo: URL, _ m: LibraryMetadata, _ found: FaceIndex.Photo?) -> [PersonFace] {
+    /// Prints another engine than `engine` made are left out: they can't be compared with its own, nor by its limits.
+    public static func on(_ photo: URL, _ m: LibraryMetadata, _ found: FaceIndex.Photo?, engine: String = FacePrints.current.id) -> [PersonFace] {
+        let mine = found?.engine == engine
         var left = found?.faces ?? [], out: [PersonFace] = []
         for f in m.faces {
             let i = left.firstIndex { $0.id == f.id } ?? left.indices.max { FaceRects.overlap(left[$0].rect, f.rect) < FaceRects.overlap(left[$1].rect, f.rect) }.flatMap { FaceRects.overlap(left[$0].rect, f.rect) > 0.35 ? $0 : nil }
             let same = i.map { left.remove(at: $0) }
             if f.removed { continue }
-            out.append(PersonFace(id: f.id, photo: photo, rect: f.rect, name: m.name(of: f), quality: same?.quality ?? 0.5, print: same?.print ?? found?.drawn?[f.id.uuidString], drawn: f.drawn))
+            out.append(PersonFace(id: f.id, photo: photo, rect: f.rect, name: m.name(of: f), quality: same?.quality ?? 0.5, print: mine ? same?.print ?? found?.drawn?[f.id.uuidString] : nil, drawn: f.drawn))
         }
-        out += left.map { PersonFace(id: $0.id, photo: photo, rect: $0.rect, name: nil, quality: $0.quality, print: $0.print, drawn: false) }
+        out += left.map { PersonFace(id: $0.id, photo: photo, rect: $0.rect, name: nil, quality: $0.quality, print: mine ? $0.print : nil, drawn: false) }
         return out.sorted { $0.rect.midX < $1.rect.midX }
     }
 }

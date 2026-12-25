@@ -34,11 +34,11 @@ public final class CoreMLDepthEngine: DepthEngine, @unchecked Sendable {
     private let takesImage: Bool
     private static let thread = OwnThread("photon.depth")
 
-    public init(compiled url: URL, name: String, givesDistance: Bool = false, units: MLComputeUnits = .all) throws {
+    public init(compiled url: URL, name: String, givesDistance: Bool = false, units: MLComputeUnits = .cpuAndGPU) throws {
         self.name = name; self.givesDistance = givesDistance
         model = try Self.thread.sync {
             let c = MLModelConfiguration()
-            c.computeUnits = units
+            c.computeUnits = units            // not the Neural Engine: getting ready for it takes 9 s the first time, the GPU 2, and both answer in 0.03
             return try MLModel(contentsOf: url, configuration: c)
         }
         let d = model.modelDescription

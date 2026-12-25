@@ -17,7 +17,23 @@ enum PeopleTools {
     }
     static let actions = ["find", "list", "name", "confirm", "unname", "remove", "draw", "forget"]
 
+    static func install(_ a: Arguments) async throws -> ToolOutput {
+        if try a.bool("uninstall") { try FaceModel.uninstall() }
+        if let p = try a.optString("path") {
+            let url = Operations.path(p)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw AgentError.notFound("No file at \(url.path).") }
+            try await FaceModel.install(package: url)
+        }
+        var o: [String: JSON] = ["installed": .bool(FaceModel.isInstalled), "engine": .string(FacePrints.current.name)]
+        if FaceModel.isInstalled { o["path"] = .string(FaceModel.path) } else { o["howToInstall"] = .string(FaceModel.installHint) }
+        return ToolOutput(.object(o))
+    }
+
     static let all: [Tool] = [
+        Tool(name: "photon_install_face_model", command: "install-face-model",
+             summary: "Installs the face model People tells people apart with: SFace as a Core ML .mlpackage (scripts/face-model/install.sh downloads and converts it, 39 MB, Apache-2.0). Without one, Apple Vision's general picture comparison is used, which goes by hair, light and clothes as much as by the face. Photos are looked at again with it the next time faces are looked for. Without a path, says whether one is installed.",
+             properties: ["path": prop("string", "The .mlpackage or .mlmodel."), "uninstall": prop("boolean", "Removes the installed one.")],
+             required: [], positionals: ["path"], aliases: [:], run: install),
         Tool(name: "photon_faces", command: "faces",
              summary: "Library ▸ People. find looks for faces on photos or in folders (on this Mac, only when asked) and keeps them for the app's People view; list gives the named people and stacks of unnamed faces that look alike, with a suggested name where one fits; name says who some faces are (a name is a person keyword on the photo); confirm accepts the suggested names; unname and remove take a name or a face away; draw adds a face by hand; forget throws away every face found (names stay with the photos). Grouping goes by overall look: check it before naming a stack.",
              properties: [
@@ -109,7 +125,9 @@ enum PeopleTools {
                 var o: [String: JSON] = ["photo": .string(i.id.path)]
                 if again || !index.has(i.id, engine: engine.id) {
                     guard let f = autoreleasepool(invoking: { FaceFinder.faces(on: i.master, engine: engine) }) else { o["error"] = "Can't read it."; rows.append(.object(o)); continue }
+                    let before = index[i.id]
                     index.set(i.id, f, stamp: FaceIndex.stamp(i.id), engine: engine.id)
+                    index.printDrawn(i.id, KeywordPhotos.marks(i), before: before, engine: engine)
                     new[FaceIndex.key(i.id)] = index[i.id]
                     looked += 1
                     if new.count >= 50 { index = try store.add(new); new = [:] }
@@ -121,7 +139,7 @@ enum PeopleTools {
             return ToolOutput(["photos": .array(rows), "looked": .number(Double(looked)), "engine": .string(engine.name)])
         case "list":
             let list = try items(a), index = store.load(), g = FaceGroups.people(faces(list, index))
-            let waiting = list.filter { index[$0.id] == nil }.count
+            let engine = FacePrints.current.id, waiting = list.filter { index[$0.id]?.engine != engine }.count
             var o: [String: JSON] = [
                 "named": .array(g.named.map { ["name": .string($0.name), "count": .number(Double($0.faces.count)), "faces": .array($0.faces.map(json))] }),
                 "unnamed": .array(g.unnamed.map { s in

@@ -189,7 +189,9 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 - The cross takes a face away that isn't one. *Remove Name* in the right-click menu keeps the face and drops the name.
 - Double-click a named person for all their faces, and below them the ones that look similar. Double-click a face for its photo in the Loupe with the **face regions** on (also **View ▸ Face Regions**): click a name to change it, or press *Draw Face Region* and drag a box round a face that was missed.
 
-Stacks go by how a face looks overall, hair and light included, because macOS has no public way to tell people apart. The same person on another day often gets another stack.
+How well the stacks work depends on the **face model**. macOS has no public way to tell people apart, so without one Photon goes by how a face looks overall, hair and light included, and the same person on another day often gets another stack. With SFace, a small model made for this, one person's faces come together across days, hats and haircuts. Run `scripts/face-model/install.sh` once to get it (39 MB, Apache-2.0). It runs on this Mac like the rest, and photos you've already looked through are looked at again the next time People opens. Names stay.
+
+Children who are brothers and sisters look alike to it too, so check their suggestions. A face seen from the side may get a stack of its own.
 
 Regions are read from a photo's own XMP and from a RAW's `.xmp`, where Lightroom and others write them, and written into a RAW's `.xmp` when it has one. Exports carry them along, moved to where the crop leaves each face. **Remove person info** in the export settings leaves out both the regions and the names.
 

@@ -40,6 +40,13 @@ struct PeopleToolsTests {
         #expect(try await Sandbox.call("photon_faces", ["action": "list", "photos": .string(dir.path)])["notLookedAt"] == nil)
     }
 
+    @Test("the face model: says how to get it, and what isn't there isn't installed")
+    func model() async throws {
+        let r = try await Sandbox.call("photon_install_face_model", [:])
+        #expect(r["installed"]?.bool == false && r["howToInstall"]?.string?.contains("scripts/face-model/install.sh") == true && r["engine"]?.string?.contains("Vision") == true)
+        await #expect(throws: AgentError.self) { try await Sandbox.call("photon_install_face_model", ["path": .string(Sandbox.dir().appendingPathComponent("none.mlpackage").path)]) }
+    }
+
     @Test("says what's wrong")
     func errors() async throws {
         let dir = Sandbox.dir(), p = Sandbox.photo(dir), q = Sandbox.photo(dir, "b.jpg")

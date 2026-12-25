@@ -169,6 +169,51 @@ struct FacesTests {
         #expect(FaceGroups.people([bare, Self.face("6", a)], engine: Sure()).unnamed.count == 2)
     }
 
+    @Test("a face is turned, sized and moved to where a face model wants it")
+    func aligned() throws {
+        // the wanted places, turned by 30 degrees, three times as big and elsewhere
+        let there = CGAffineTransform(translationX: 400, y: 250).rotated(by: .pi / 6).scaledBy(x: 3, y: 3)
+        let t = try #require(FaceFinder.similarity(FaceFinder.trained.map { $0.applying(there) }, FaceFinder.trained))
+        for p in FaceFinder.trained { let q = p.applying(there).applying(t); #expect(hypot(q.x - p.x, q.y - p.y) < 1e-6) }
+        #expect(FaceFinder.similarity([.zero, .zero], [.zero, CGPoint(x: 1, y: 0)]) == nil && FaceFinder.similarity([.zero], [.zero]) == nil)
+    }
+
+    @Test("a face model installs, answers and is used; one that isn't one is refused")
+    func model() async throws {
+        let dir = TestImages.dir()
+        try await EngineScope.$current.withValue(EngineScope(models: dir.appendingPathComponent("models"))) {
+            #expect(FacePrints.current.id == "vision-2" && !FaceModel.isInstalled)
+            let file = dir.appendingPathComponent("tiny.mlmodel")
+            try TinyModel.write(to: file)
+            await #expect(throws: FaceModel.Failure.self) { try await FaceModel.install(package: file) }
+            try TinyFaceModel.write(to: file, numbers: 64)
+            await #expect(throws: FaceModel.Failure.self) { try await FaceModel.install(package: file) }
+            #expect(!FaceModel.isInstalled)
+            try TinyFaceModel.write(to: file)
+            try await FaceModel.install(package: file)
+            let e = FacePrints.current
+            #expect(e.id == "sface-1" && e.view == .aligned)
+            // it answers with how red, green and blue the picture is, over and over
+            let v = try #require(e.print(TestImages.cgImage(112, 112) { _, _ in (200, 100, 50) }))
+            #expect(v.count == 128 && abs(v[0] - 200) < 2 && abs(v[1] - 100) < 2 && abs(v[2] - 50) < 2 && v[3] == v[0])
+
+            // a photo looked at before is due again, and the faces drawn on it get new prints
+            let u = Self.photo(dir, "a.jpg"), f = PhotoFace(rect: Self.ben, drawn: true), m = LibraryMetadata(faces: [f, PhotoFace(rect: Self.ben.offsetBy(dx: 0.4, dy: 0), drawn: true)])
+            var i = FaceIndex()
+            i.set(u, [], stamp: FaceIndex.stamp(u), engine: "vision-2")
+            i.photos[FaceIndex.key(u)]?.drawn = [f.id.uuidString: FacePrint([1, 0])]
+            #expect(!i.has(u))
+            let before = i[u]
+            i.set(u, [], stamp: FaceIndex.stamp(u), engine: e.id)
+            i.printDrawn(u, m, before: before, engine: e)
+            #expect(i.has(u) && i[u]?.drawn?.count == 1 && i[u]?.drawn?[f.id.uuidString]?.unit.count == 128)
+            #expect(PersonFace.on(u, m, i[u]).compactMap(\.print).count == 1)
+
+            try FaceModel.uninstall()
+            #expect(!FaceModel.isInstalled && FacePrints.current.id == "vision-2")
+        }
+    }
+
     @Test("two thousand faces are sorted in good time")
     func many() {
         var g = SystemRandomNumberGenerator()
@@ -193,8 +238,10 @@ struct FacesTests {
         #expect(i[u]!.faces[0].id == id)
         // named through XMP, a little elsewhere: one face, with the found one's print
         let m = LibraryMetadata(keywords: ["Ben"], faces: [PhotoFace(rect: Self.ben.insetBy(dx: -0.02, dy: -0.01), name: "Ben", drawn: true)])
-        let on = PersonFace.on(u, m, i[u])
+        let on = PersonFace.on(u, m, i[u], engine: "y")
         #expect(on.count == 1 && on[0].name == "Ben" && on[0].print != nil)
+        // another engine's print says nothing to this one
+        #expect(PersonFace.on(u, m, i[u], engine: "x").map(\.print) == [nil] && PersonFace.on(u, LibraryMetadata(), i[u], engine: "x").map(\.print) == [nil])
         #expect(PersonFace.on(u, LibraryMetadata(faces: [PhotoFace(rect: Self.ben, removed: true)]), i[u]).isEmpty)
         // a changed photo is looked at again
         Self.photo(dir, "a.jpg", orientation: 3, 320, 200)
@@ -221,5 +268,36 @@ struct FacesTests {
         #expect(FaceRects.overlap(back, r) > 0.75 && abs(back.midX - r.midX) < 0.005 && abs(back.midY - r.midY) < 0.005)       // (a box round a turned box is bigger)
         var turned = EditSettings(); turned.quarterTurns = 1
         #expect(Self.close(try #require(FaceRects.edited(r, size: size, turned)), CGRect(x: 0.55, y: 0.4, width: 0.15, height: 0.1)))
+    }
+}
+
+/// A Core ML model with a 112 × 112 picture in and its mean red, green and blue out, repeated.
+enum TinyFaceModel {
+    static func write(to url: URL, numbers: Int64 = 128) throws {
+        var m = TinyModel.PB()
+        m.int(1, 4)
+        m.msg(2) { d in
+            d.msg(1) { f in f.str(1, "face"); f.msg(3) { t in t.msg(4) { i in i.int(1, 112); i.int(2, 112); i.int(3, 20) } } }        // an RGB picture
+            d.msg(10) { f in f.str(1, "print"); f.msg(3) { t in t.msg(5) { a in for s in [1, numbers, 1, 1] { a.int(1, s) }; a.int(2, 65568) } } }
+        }
+        m.msg(500) { nn in
+            nn.msg(1) { l in
+                l.str(1, "mean"); l.str(2, "face"); l.str(3, "mean")
+                l.msg(120) { p in p.int(1, 1); p.msg(30) { _ in }; p.int(60, 1) }                                                       // average, over all of it
+            }
+            nn.msg(1) { l in
+                l.str(1, "print"); l.str(2, "mean"); l.str(3, "print")
+                l.msg(140) { p in
+                    p.int(1, 3); p.int(2, numbers)
+                    p.msg(20) { w in
+                        var d = Data()
+                        for n in 0..<numbers { for c in 0..<3 { withUnsafeBytes(of: (n % 3 == c ? Float(1) : 0).bitPattern.littleEndian) { d.append(contentsOf: $0) } } }
+                        w.bytes(1, d)
+                    }
+                }
+            }
+            nn.int(5, 1); nn.int(6, 1)                                                                                                  // arrays and pictures as they are
+        }
+        try m.d.write(to: url)
     }
 }
