@@ -57,6 +57,10 @@ import SwiftUI
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
         case "file.mergeToHDRPro": return Action { _ in HDRProDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
+        case "file.pdfPresentation": return Action { _ in PDFPresentationDialog.present() }
+        case "file.conditionalMode": return on { ConditionalModeDialog.present($0) }
+        case "file.fitImage": return on { FitImageDialog.present($0) }
+        case "file.lensCorrectionBatch": return Action { _ in LensCorrectionBatchDialog.present() }
         case "file.imageProcessor": return Action { _ in ImageProcessorDialog.present() }
         case "file.deleteEmptyLayers", "file.flattenEffects", "file.flattenMasks":
             guard let s = LayerScript(rawValue: String(id.dropFirst(5))) else { return nil }

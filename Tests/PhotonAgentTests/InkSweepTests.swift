@@ -54,6 +54,8 @@ enum InkSweep {
         "hdr_presets": "lists HDR Toning's presets, or keeps one for later",
         "color_table": "Indexed Color documents only, which are RGB",
         "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
+        "pdf_presentation": "reads documents and writes a PDF of them: DocScriptToolsTests.printDocumentsKeepTheirInks",
+        "lens_correction": "reads files and writes others: DocScriptToolsTests.printDocumentsKeepTheirInks",
         "color_settings": "Photon's own setting; only RGB documents mix by it: ColorBlendingTests.printNumbersMixAsTheyDid",
         "variations": "only Generative Layers have them: DocGenerativeToolsTests.variationsAreSeparatedWithTheDocument",
     ]
@@ -293,6 +295,7 @@ enum InkSweep {
     static var changing: [Case] {
         [
             c("canvas", ["action": "canvas_size", "width": 300, "height": 200], lab: .adds("the new canvas is white paper")), c("canvas", ["action": "canvas_size", "width": 300, "height": 200, "color": "$grey"]),
+            c("fit_image", ["width": 150, "height": 150]), c("fit_image", ["width": 480, "height": 900]),
             c("canvas", ["action": "image_size", "width": 150]), c("canvas", ["action": "image_size", "width": 400]),
             c("canvas", ["action": "rotate", "direction": "cw"]), c("canvas", ["action": "rotate", "direction": 17], lab: .adds("the new canvas is white paper")), c("canvas", ["action": "rotate", "direction": 17, "color": "$grey"]), c("canvas", ["action": "rotate", "direction": "flip-h"]),
             c("crop", ["rect": "20,20,150,100"]), c("crop", ["rect": "20,20,150,100", "delete_pixels": true]), c("crop", ["rect": "40,30,120,80", "angle": 12, "delete_pixels": true]),
@@ -306,6 +309,7 @@ enum InkSweep {
             c("video_timeline", ["action": "to-frames"], after: [("video_timeline", ["action": "create", "end": 0.2])]),
             c("transform", ["layer": "Art", "action": "rotate-ccw"]), c("transform", ["layer": "Art", "action": "skew", "values": "12"]),
             c("transform", ["layer": "Art", "action": "distort", "values": "20,20,200,10,220,150,10,140"]), c("warp", ["layer": "Art", "style": "flag"]), c("warp", ["layer": "Word", "style": "arc"]),
+            c("conditional_mode", ["source": "rgb", "target": "grayscale"]), c("conditional_mode", ["source": "all", "target": "rgb"], .adds("an RGB document")),
             c("mode", ["bits": 16]), c("mode", ["mode": "rgb"], .adds("an RGB document"), lab: .adds("an RGB document")),
             c("convert_profile", ["profile": "$profile"], .adds("the same document in the same profile, or its look in another")),
             c("assign_profile", ["profile": "$profile"]),

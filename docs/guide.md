@@ -362,6 +362,13 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 **File ▸ Scripts** also has **Delete All Empty Layers**, **Flatten All Layer Effects** and **Flatten All Masks**, for the whole document at once. Layers that are fully locked are left alone.
 
+**File ▸ Automate** has four more:
+
+- **PDF Presentation…** makes a PDF with a page for each picture. **Include** puts the file name, title, author or camera settings under it. Saved as a **Presentation**, it opens full screen and turns its own pages, with a transition if you like, in a reader that plays them, like Acrobat.
+- **Fit Image…** resizes the document to fit in a width and a height.
+- **Conditional Mode Change…** changes the mode only if the document is in one of the modes you tick.
+- **Lens Correction…** corrects a set of files, each with the profile of the camera and lens it was taken with, and saves them in a folder.
+
 ## Frame animation
 
 **Window ▸ Timeline** opens across the bottom of a Compose document. **Create Frame Animation** makes the first frame from the layers as they are. A frame keeps which layers show, where they are, and their opacity, blending and styles; pixels, text and masks are the same in every frame. The document shows the selected frame, and changing a layer changes that frame, so a simple animation is: New Frame (the plus), move something, New Frame, move it again.

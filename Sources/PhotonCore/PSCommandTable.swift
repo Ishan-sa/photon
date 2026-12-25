@@ -77,7 +77,8 @@ public enum PSCommandTable {
             p("file.renderVideo", "Render Video…"),
         ]),
         .menu("Automate", [
-            p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
+            p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
+            p("file.conditionalMode", "Conditional Mode Change…"), p("file.fitImage", "Fit Image…"), p("file.lensCorrectionBatch", "Lens Correction…"),
             p("file.mergeToHDRPro", "Merge to HDR Pro…"),
         ]),
         .menu("Scripts", [

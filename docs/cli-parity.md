@@ -27,6 +27,10 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Image Processor… | `photon_doc_image_processor` | Every setting of the dialog; photos, folders or saved documents |
 | Statistics… | `photon_doc_statistics` | |
 | Delete All Empty Layers · Flatten All Layer Effects · Flatten All Masks | `photon_doc_script` | `delete-empty-layers`, `flatten-effects`, `flatten-masks` |
+| PDF Presentation… | `photon_doc_pdf_presentation` | Multi-Page Document, or Presentation with `--presentation` |
+| Conditional Mode Change… | `photon_doc_conditional_mode` | |
+| Fit Image… | `photon_doc_fit_image` | |
+| Lens Correction… | `photon_doc_lens_correction` | File ▸ Automate's, on files; the filter of that name is `photon_doc_filter` |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
