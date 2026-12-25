@@ -665,7 +665,7 @@ struct BlurGalleryMenu: View {
     let doc: DocumentModel?
 
     var body: some View {
-        Menu("Blur Gallery") {
+        CommandSubmenu("Blur Gallery") {
             PSMenuItems(["blurGallery.field", "blurGallery.iris", "blurGallery.tilt", "blurGallery.path", "blurGallery.spin"])
         }
         .disabled(!BlurGalleryWorkspace.canOpen(doc))

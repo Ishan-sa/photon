@@ -70,29 +70,117 @@ struct PSToolBar: View {
     @State private var shown: PSTool?
     @State private var hoverTask: Task<Void, Never>?
     private var chrome: PSChromeState { .shared }
+    private var bar: ToolBarSettings { .shared }
+    /// The Extra Tools' place in `chrome.flyout` and `groupChoice`.
+    private static let extras = -1
+    private static let screenModes = -2
 
     var body: some View {
         let _ = PaintOptions.install()          // painting tools' options bars
         let _ = NewToolOptions.install()        // Magnetic Lasso, Single Row/Column, Blur/Sharpen/Smudge, Mixer Brush
-        VStack(spacing: 2) {
-            ForEach(Array(PSTool.groups.enumerated()), id: \.offset) { i, group in
-                if [1, 4, 6, 11, 15].contains(i) { Rectangle().fill(Color.white.opacity(0.08)).frame(width: 22, height: 1).padding(.vertical, 3) }
-                slot(i, group)
-            }
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 22, height: 1).padding(.vertical, 5)
-            PSColorSwatches(session: session)
-            Spacer(minLength: 0)
+        ViewThatFits(in: .vertical) {
+            column
+            // a low window, or a long bar: it scrolls, and a tool's card still shows beside it
+            ScrollView(showsIndicators: false) { column }.scrollClipDisabled().mask(Rectangle().padding(.trailing, -300))
         }
-        .padding(.top, 8)
         .frame(width: PSLook.toolBarWidth)
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(PSLook.bar)
     }
+
+    private var column: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(bar.groups.enumerated()), id: \.offset) { i, group in
+                if i > 0, section(group) != section(bar.groups[i - 1]) { line(3) }
+                slot(i, group)
+            }
+            if bar.shows(.editToolbar) { more }
+            if !bar.groups.isEmpty, bar.shows(.colors) || bar.shows(.quickMask) || bar.shows(.screenMode) { line(4) }
+            if bar.shows(.colors) { PSColorSwatches(session: session).padding(.bottom, 4) }
+            if bar.shows(.quickMask) { quickMask }
+            if bar.shows(.screenMode) { screenMode }
+        }
+        .padding(.vertical, 8)
+        .frame(width: PSLook.toolBarWidth)
+    }
+
+    private func section(_ g: [PSTool]) -> Int { ToolBarLayout.section(g.map(\.rawValue)) }
+    private func line(_ gap: CGFloat) -> some View { Rectangle().fill(Color.white.opacity(0.08)).frame(width: 22, height: 1).padding(.vertical, gap) }
+
+    // MARK: The widgets
+
+    /// "…": the Extra Tools and Edit Toolbar…; it shows an extra tool while that's in use.
+    private var more: some View {
+        let t = bar.isExtra(session.tool) ? session.tool : nil
+        return icon(t?.symbol ?? "ellipsis", on: t != nil)
+            .onTapGesture { open(Self.extras) }
+            .overlay { RightClickCatcher { open(Self.extras) } }
+            .popover(isPresented: flyout(Self.extras), arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !bar.extras.isEmpty {
+                        let tools = PSToolFlyout(group: bar.extras.flatMap { $0 }, session: session) { chrome.flyout = nil }
+                        if bar.extras.flatMap({ $0 }).count > 24 { ScrollView { tools }.frame(height: 600) } else { tools }
+                        Divider()
+                    }
+                    Button { chrome.flyout = nil; PSShortcutActions.perform("edit.toolbar") } label: {
+                        Text("Edit Toolbar…").font(.system(size: 12)).padding(.horizontal, 10).frame(height: 26).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(minWidth: 150)
+            }
+            .help(t?.label ?? (bar.extras.isEmpty ? "Edit Toolbar" : "Extra Tools and Edit Toolbar"))
+            .accessibilityLabel("Extra Tools").accessibilityAddTraits(.isButton)
+    }
+
+    private var quickMask: some View {
+        let on = session.active?.quickMask == true
+        return icon("rectangle.inset.filled", on: on)
+            .onTapGesture { PSShortcutActions.perform("select.quickMask") }
+            .opacity(session.active == nil ? 0.4 : 1)
+            .help((on ? "Edit in Standard Mode" : "Edit in Quick Mask Mode") + psKeyHint("tool.quickMask"))
+            .accessibilityLabel("Quick Mask Mode").accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var screenMode: some View {
+        icon("macwindow", on: false)
+            .onTapGesture { PSScreenMode.cycle(forward: true) }
+            .onLongPressGesture(minimumDuration: 0.35) { open(Self.screenModes) }
+            .overlay { RightClickCatcher { open(Self.screenModes) } }
+            .popover(isPresented: flyout(Self.screenModes), arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(PSScreenMode.allCases, id: \.self) { m in
+                        Button { chrome.flyout = nil; PSScreenMode.set(m) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "checkmark").opacity(PSScreenMode.current == m ? 1 : 0).frame(width: 14)
+                                Text(m.label).font(.system(size: 12))
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(5).frame(minWidth: 240)
+            }
+            .help("Change the screen mode" + psKeyHint("tool.screenMode"))
+            .accessibilityLabel("Screen Mode").accessibilityAddTraits(.isButton)
+    }
+
+    private func icon(_ symbol: String, on: Bool) -> some View {
+        Image(systemName: symbol).font(.system(size: 14)).frame(width: 30, height: 26)
+            .background(on ? PSLook.accent : .clear, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundStyle(on ? Color.white : Color.primary.opacity(0.85)).contentShape(Rectangle())
+    }
+
+    private func flyout(_ i: Int) -> Binding<Bool> { Binding(get: { chrome.flyout == i }, set: { if !$0, chrome.flyout == i { chrome.flyout = nil } }) }
+
+    // MARK: The tools
 
     /// The tool a group shows: the active tool if it's in the group, else the group's last choice.
     private func shownTool(_ i: Int, _ group: [PSTool]) -> PSTool {
         if group.contains(session.tool) { return session.tool }
-        return session.groupChoice[i] ?? group[0]
+        return session.groupChoice[i].flatMap { group.contains($0) ? $0 : nil } ?? group[0]
     }
 
     private func slot(_ i: Int, _ group: [PSTool]) -> some View {
@@ -116,7 +204,7 @@ struct PSToolBar: View {
         .onLongPressGesture(minimumDuration: 0.35) { if group.count > 1 { open(i) } }
         .overlay { RightClickCatcher { if group.count > 1 { open(i) } } }
         .onHover { inside in hover(t, inside) }
-        .popover(isPresented: Binding(get: { chrome.flyout == i }, set: { if !$0 { chrome.flyout = nil } }), arrowEdge: .trailing) {
+        .popover(isPresented: flyout(i), arrowEdge: .trailing) {
             PSToolFlyout(group: group, session: session) { chrome.flyout = nil }
         }
         .overlay(alignment: .leading) {
@@ -140,7 +228,7 @@ struct PSToolBar: View {
         }
         session.spring.cancel()
         session.tool = t
-        if let gi = PSTool.groups.firstIndex(of: t.group) { session.groupChoice[gi] = t }
+        session.remember(t)
     }
 
     /// Photoshop-style: the card appears after a short rest, then follows the pointer from tool to tool.
@@ -175,7 +263,7 @@ struct PSToolFlyout: View {
                 Button {
                     guard t.isAvailable else { return }
                     session.tool = t
-                    if let gi = PSTool.groups.firstIndex(of: group) { session.groupChoice[gi] = t }
+                    session.remember(t)
                     done()
                 } label: {
                     HStack(spacing: 8) {

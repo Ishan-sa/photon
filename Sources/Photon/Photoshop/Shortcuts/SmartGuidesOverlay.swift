@@ -215,13 +215,13 @@ struct SnapToMenuItems: View {
 /// Layer ▸ Align and Layer ▸ Distribute.
 struct AlignMenus: View {
     var body: some View {
-        Menu("Align") {
+        CommandSubmenu("Align") {
             PSMenuItems(["align.top", "align.verticalCenter", "align.bottom"])
             Divider()
             PSMenuItems(["align.left", "align.horizontalCenter", "align.right"])
         }
         .disabled(!PSShortcutActions.isEnabled("align.top"))
-        Menu("Distribute") {
+        CommandSubmenu("Distribute") {
             PSMenuItems(["distribute.top", "distribute.verticalCenter", "distribute.bottom"])
             Divider()
             PSMenuItems(["distribute.left", "distribute.horizontalCenter", "distribute.right"])

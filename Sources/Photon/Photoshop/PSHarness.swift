@@ -71,6 +71,7 @@ import PhotonCore
         await AdjustmentsSuite.run(a)                  // Hue/Saturation's sliders, Use Legacy (Adjust/AdjustmentsSuite.swift)
         await LayerMenuSuite.run(a)                    // the Select and Layer menus' smaller commands (Layers/LayerMenuSuite.swift)
         await ViewMenuSuite.run(a)                     // the View menu (View/ViewMenuSuite.swift)
+        await PresetsSuite.run(a)                      // Edit ▸ Presets, Menus… and Toolbar… (Presets/PresetsSuite.swift)
         await EditMenuSuite.run(a)                     // the Edit and Type menus' text commands, Purge, Search (Edit/EditMenuSuite.swift)
         await PanelsSuite.run(a)                       // Navigator, Clone Source (Panels/PanelsSuite.swift)
         await FileMenuSuite.run(a)                     // File Info, Revert, Close Others, layers as files (Files/FileMenuSuite.swift)

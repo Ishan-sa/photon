@@ -330,6 +330,10 @@ public enum DocActionStore {
                 DocActionStep(.flatten),
                 DocActionStep(.export(format: "jpeg", quality: 90, longEdge: 2048)),
             ]),
-        ]
+        ].enumerated().map { i, a in
+            var b = a
+            b.id = UUID(uuidString: "00000000-0000-4000-8000-00000000000\(i + 1)")!       // the same each time, so they can be named by it
+            return b
+        }
     }
 }

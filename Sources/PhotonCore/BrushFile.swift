@@ -28,6 +28,8 @@ public enum BrushFile {
         /// Groups as the file has them; brushes in none are loose.
         public var sheet = BrushSheet()
         public var patterns: [FilePattern] = []
+        /// The pictures of its sampled tips, by id.
+        var tips: [String: BrushTipImage] = [:]
         /// How many brushes couldn't be read.
         public var skipped = 0
         /// What came in differently: bristle and erodible tips are round here…
@@ -81,6 +83,7 @@ public enum BrushFile {
                     try b.skip(1 + 8)
                     let t = try sample(&b)
                     BrushTips.add(t)
+                    out.tips[t.id] = t
                     let tip = BrushTip(diameter: Double(max(t.width, t.height)), spacing: spacing > 0 ? min(max(spacing, 0.01), 10) : nil, sample: t.id)
                     out.sheet.loose.append(BrushPreset(name.isEmpty ? "Sampled Brush \(i + 1)" : name, BrushSettings(tip: tip)))
                 } else { out.skipped += 1 }
@@ -145,7 +148,7 @@ public enum BrushFile {
             c.pos += size
             try? c.skip(min((4 - size % 4) % 4, c.remaining))
         }
-        for t in tips.values { BrushTips.add(t) }
+        for t in tips.values { BrushTips.add(t); out.tips[t.id] = t }
         var r = Reader(tips: tips, patterns: out.patterns)
         var list: [BrushPreset?] = []
         if case .list(let l)? = brushes?["Brsh"] {

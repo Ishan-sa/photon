@@ -62,10 +62,7 @@ struct ShowMenuItems: View {
         item("view.smartGuides", v.smartGuides, "Smart Guides")
         ArtboardSliceShowMenuItems()                                             // artboards & slices (Artboards/)
         item("view.pixelGrid", v.pixelGrid, "Pixel Grid")
-        Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
-            PSShortcutActions.perform("view.maskOverlay")
-        }
-        .psCommand("view.maskOverlay")
+        PSMenuItem(id: "view.maskOverlay", title: doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)")
         Divider()
         PSMenuItem(id: "show.all")
         PSMenuItem(id: "show.none")

@@ -162,7 +162,7 @@ final class TypeEditor: NSObject {
         let s = DocumentSession.shared
         if !s.tool.isType {
             s.tool = .type
-            if let gi = PSTool.groups.firstIndex(of: PSTool.type.group) { s.groupChoice[gi] = .type }
+            s.remember(.type)
         }
         startEditing(id, in: doc, selectAll: selectAll)
     }

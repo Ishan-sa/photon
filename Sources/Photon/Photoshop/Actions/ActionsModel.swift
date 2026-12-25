@@ -45,6 +45,14 @@ import PhotonCore
         selectedActionID = actions.first?.id
     }
 
+    /// The file changed (Edit ▸ Presets): the list as it is now, with the selection where it was.
+    func reload() {
+        guard let storeURL, recordingID == nil, let disk = DocActionStore.read(from: storeURL) else { return }
+        actions = disk
+        synced = disk
+        if selected == nil { selectedActionID = actions.first?.id; selectedStepID = nil }
+    }
+
     private func save() {
         guard let storeURL else { return }
         do {

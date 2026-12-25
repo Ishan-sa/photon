@@ -26,7 +26,7 @@ extension DocumentModel {
 struct StackModeMenu: View {
     var body: some View {
         let d = DocumentSession.shared.active, on = d?.canSetStackMode == true
-        Menu("Stack Mode") {
+        CommandSubmenu("Stack Mode") {
             item("none", on && d?.stackMode == nil)
             Divider()
             ForEach(StackMode.allCases, id: \.self) { m in item(m.rawValue, on && d?.stackMode == m) }
@@ -35,6 +35,6 @@ struct StackModeMenu: View {
 
     private func item(_ name: String, _ on: Bool) -> some View {
         let id = "smartObject.stack.\(name)"
-        return Toggle(PSCommandTable.command(id)?.title ?? name, isOn: Binding(get: { on }, set: { _ in PSShortcutActions.perform(id) })).psCommand(id)
+        return Toggle(isOn: Binding(get: { on }, set: { _ in PSShortcutActions.perform(id) })) { MenuLabel(id, PSCommandTable.command(id)?.title ?? name) }.psCommand(id)
     }
 }

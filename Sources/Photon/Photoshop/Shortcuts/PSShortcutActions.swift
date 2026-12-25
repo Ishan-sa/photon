@@ -148,6 +148,10 @@ import SwiftUI
         case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
         case "edit.colorSettings": return Action { _ in ColorSettingsDialog.present() }
         case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
+        case "edit.menus": return Action(enabled: { !PSDialog.isOpen }) { _ in PSShortcutsWindow.show(.menus) }              // Presets/
+        case "edit.toolbar": return Action(enabled: { !PSDialog.isOpen }) { _ in ToolbarDialog.present() }
+        case "edit.presetManager": return Action(enabled: { !PSDialog.isOpen }) { _ in PresetManagerDialog.present() }
+        case "edit.exchangePresets": return Action(enabled: { !PSDialog.isOpen }) { _ in PresetExchangeDialog.present() }
         // Image
         case "image.levels": return adjustment(.levels)
         case "image.curves": return adjustment(.curves)
@@ -268,10 +272,11 @@ import SwiftUI
 // MARK: - Menus
 
 extension View {
-    /// The first key of `id` as this menu item's shortcut (display; PSKeys runs the keys).
-    func psKey(_ id: String) -> some View {
-        keyboardShortcut(PSKeySettings.shared.map.keys(id).first?.keyboardShortcut)
-    }
+    /// The first key of `id` as this menu item's shortcut (display; PSKeys runs the keys). Not there
+    /// when Edit ▸ Menus… hides the command.
+    func psKey(_ id: String) -> some View { psShortcut(id).hiddenByMenus(id) }
+
+    fileprivate func psShortcut(_ id: String) -> some View { keyboardShortcut(PSKeySettings.shared.map.keys(id).first?.keyboardShortcut) }
 
     /// For a menu item with a title of its own that changes: the command's key and enabled state.
     func psCommand(_ id: String) -> some View {
@@ -320,11 +325,14 @@ struct PSMenuItem: View {
     let id: String
     var title: String?
     var help: String?
+    @Environment(\.isMenuBar) private var isMenuBar
 
     var body: some View {
-        let x = PSShortcutTable.entry(id)
-        Button(title ?? PSCommandTable.command(id)?.title ?? x?.title ?? id) { PSShortcutActions.perform(id) }
-            .psCommand(id)
-            .help(help ?? (x?.status == .notApplicable ? x?.note ?? "" : ""))
+        let x = PSShortcutTable.entry(id), name = title ?? PSCommandTable.command(id)?.title ?? x?.title ?? id
+        if !isMenuBar || !MenuSettings.shared.hides(id) {
+            Button { PSShortcutActions.perform(id) } label: { if isMenuBar { MenuLabel(id, name) } else { Text(name) } }
+                .psShortcut(id).disabled(!PSShortcutActions.isEnabled(id))
+                .help(help ?? (x?.status == .notApplicable ? x?.note ?? "" : ""))
+        }
     }
 }

@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
+Rows: 223 — works 100, fixed 13, new feature 110, not applicable 0
 
 ## Tools
 
@@ -73,16 +73,12 @@ Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
 | ⌥⇧⌘O | Open As… | fixed | The Open panel; Photon reads the format from the file. |
 | ⌘W | Close | works |  |
 | ⌥⌘W | Close All | works |  |
-| ⌥⌘P | Close Others | new feature |  |
-| F12 | Revert | new feature | The document as it was last saved, as one step undo takes back. |
-| ⌥⇧⌘I | File Info… | new feature |  |
 | ⌘S | Save | works |  |
 | ⇧⌘S | Save As… | works |  |
 | ⌥⌘S | Save a Copy as PSD… | works |  |
 | ⌥⇧⌘S | Save for Web (Legacy)… | new feature | Exports the slices as separate JPEG or PNG images (All User Slices, All Slices or the selected ones), into an “images” folder. |
 | ⌥⇧⌘W | Export As… | works |  |
 | ⌘P | Print… | new feature | Prints the flattened composite through the macOS print panel. |
-| ⌥⇧⌘P | Print One Copy | new feature | On the printer used last, without the panel. |
 | ⌘Q | Quit | works | The app menu's Quit. |
 
 ## Edit
@@ -109,6 +105,7 @@ Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
 | ⌘K | Preferences… | new feature | Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
 | ⇧⌘K | Color Settings… | new feature | Blend RGB Colors Using Gamma and Blend Text Colors Using Gamma, for every document. While type is edited ⇧⌘K is All Caps, as in Photoshop. |
 | ⌥⇧⌘K | Keyboard Shortcuts… | new feature | Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder. |
+| ⌥⇧⌘M | Menus… | new feature | The same dialog's other side: which menu commands show, and their colours. |
 
 ## Image
 
@@ -136,8 +133,6 @@ Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
 | ⌥⇧⌘N | New Layer | fixed |  |
 | ⌘J | Layer via Copy | works |  |
 | ⇧⌘J | Layer via Cut | works |  |
-| ⇧⌘' | Quick Export as PNG | new feature | The selected layers, each as a file of its own. |
-| ⌥⇧⌘' | Export As… | new feature | The selected layers, each as a file of its own. |
 | ⌘G / ⇧⌘G | Group Layers / Ungroup Layers | works |  |
 | ⌥⌘G | Create/Release Clipping Mask | works |  |
 | ⌘] / ⌘[ | Bring Forward / Send Backward | works |  |
@@ -256,10 +251,6 @@ Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
 | ⇧-click | Straight Line from the Last Point | works |  |
 | ⌥ (brush) | Temporary Eyedropper | works |  |
 | ⌥-click (clone/heal) | Set the Source | works |  |
-| ⌥⇧ (clone/heal) | Show the Clone Source Overlay | new feature | Over the picture while the keys are down, whatever Show Overlay says. |
-| ⌥⇧-arrows (clone/heal) | Nudge the Clone Source | new feature |  |
-| ⌥⇧[ / ⌥⇧] (clone/heal) | Scale the Clone Source | new feature |  |
-| ⌥⇧< / ⌥⇧> (clone/heal) | Rotate the Clone Source | new feature |  |
 | ⌥-drag (eraser) | Erase to History | works |  |
 | , / . | Previous Brush Preset / Next Brush Preset | new feature | Steps through the Brush Settings panel's presets (Photoshop's General Brushes). |
 

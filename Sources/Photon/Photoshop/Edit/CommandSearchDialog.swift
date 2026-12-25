@@ -33,7 +33,7 @@ import SwiftUI
             if let t = c.tool.flatMap(PSTool.init(rawValue:)) {
                 let s = DocumentSession.shared
                 s.tool = t
-                if let i = PSTool.groups.firstIndex(where: { $0.contains(t) }) { s.groupChoice[i] = t }
+                s.remember(t)
             } else { PSShortcutActions.perform(c.id) }
         }
     }

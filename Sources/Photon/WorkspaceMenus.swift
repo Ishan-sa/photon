@@ -48,17 +48,18 @@ struct WorkspaceCommands: Commands {
             Divider()
             // each mode lists only its own panels: Photoshop mode never offers the Camera Raw sliders
             ForEach(PanelID.panels(for: ws.mode), id: \.self) { id in
-                Toggle(PanelRegistry.title(id), isOn: Binding(get: { ws.layout.isShowing(id) }, set: { _ in ws.toggle(id) }))
-                    .psKey(ws.mode == .photoshop ? "window.\(id)" : "")
+                let command = ws.mode == .photoshop ? PSCommandTable.command(panel: id) : ""
+                Toggle(isOn: Binding(get: { ws.layout.isShowing(id) }, set: { _ in ws.toggle(id) })) { MenuLabel(command, PanelRegistry.title(id)) }
+                    .psKey(ws.mode == .photoshop ? "window.\(id)" : "").hiddenByMenus(command)
             }
             Divider()
-            Toggle("Tool Bar", isOn: Binding(get: { ws.layout.toolBarVisible }, set: { v in ws.update(animated: false) { $0.toolBarVisible = v } }))
+            Toggle(isOn: Binding(get: { ws.layout.toolBarVisible }, set: { v in ws.update(animated: false) { $0.toolBarVisible = v } })) { MenuLabel("window.toolBar", "Tool Bar") }
                 .psKey(ws.mode == .photoshop ? "window.toolBar" : "")
-            Toggle("Options Bar", isOn: Binding(get: { ws.layout.optionsBarVisible }, set: { v in ws.update(animated: false) { $0.optionsBarVisible = v } }))
+            Toggle(isOn: Binding(get: { ws.layout.optionsBarVisible }, set: { v in ws.update(animated: false) { $0.optionsBarVisible = v } })) { MenuLabel("window.optionsBar", "Options Bar") }
                 .psKey(ws.mode == .photoshop ? "window.optionsBar" : "")
             if ws.mode == .photoshop {
-                Toggle("Timeline", isOn: Binding(get: { ws.layout.timelineVisible }, set: { _ in TimelineUI.toggle() })).psKey("window.timeline")
-                Toggle("Measurement Log", isOn: Binding(get: { ws.layout.measurementLogVisible }, set: { _ in MeasurementLogUI.toggle() })).psKey("window.measurementLog")
+                Toggle(isOn: Binding(get: { ws.layout.timelineVisible }, set: { _ in TimelineUI.toggle() })) { MenuLabel("window.timeline", "Timeline") }.psKey("window.timeline")
+                Toggle(isOn: Binding(get: { ws.layout.measurementLogVisible }, set: { _ in MeasurementLogUI.toggle() })) { MenuLabel("window.measurementLog", "Measurement Log") }.psKey("window.measurementLog")
             }
             if ws.mode == .lightroom {
                 Toggle("Filmstrip", isOn: Binding(get: { ws.layout.filmstripVisible }, set: { v in ws.update(animated: false) { $0.filmstripVisible = v } }))

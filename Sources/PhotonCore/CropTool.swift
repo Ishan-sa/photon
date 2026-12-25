@@ -155,6 +155,16 @@ public final class CropPresetLibrary: @unchecked Sendable {
         guard let d = try? Data(contentsOf: file) else { return [] }
         return (try? JSONDecoder().decode(LossyArray<CropPreset>.self, from: d))?.values ?? []
     }
+    /// Reads, changes and saves the list, one program at a time.
+    @discardableResult
+    func change<T>(_ body: (inout [CropPreset]) throws -> T) throws -> T {
+        try FileLock.hold(file) {
+            var list = saved
+            let r = try body(&list)
+            try write(list)
+            return r
+        }
+    }
     public func add(_ p: CropPreset) throws { try FileLock.hold(file) { try write(saved.filter { $0.name != p.name } + [p]) } }
     public func remove(_ name: String) throws { try FileLock.hold(file) { try write(saved.filter { $0.name != name }) } }
 

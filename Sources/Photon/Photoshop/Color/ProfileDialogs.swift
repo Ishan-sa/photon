@@ -360,19 +360,20 @@ struct ImageModeMenu: View {
     let doc: DocumentModel?
 
     var body: some View {
-        Menu("Mode") {
+        CommandSubmenu("Mode") {
             special(.bitmap, "image.bitmap")
-            mode(.workingGray).psKey("image.grayscale")
+            mode(.workingGray, "image.grayscale")
             special(.duotone, "image.duotone")
             special(.indexed, "image.indexed")
-            mode(.workingRGB).psKey("image.rgbColor")
-            mode(.workingCMYK).psKey("image.cmykColor")
-            mode(.lab).psKey("image.labColor")
+            mode(.workingRGB, "image.rgbColor")
+            mode(.workingCMYK, "image.cmykColor")
+            mode(.lab, "image.labColor")
             special(.multichannel, "image.multichannel")
             Divider()
             ForEach([8, 16, 32], id: \.self) { b in
-                Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.canvas.bitDepth == b },
-                                                          set: { on in if on, let doc { BitDepthCommand.run(doc, to: b) } }))
+                Toggle(isOn: Binding(get: { doc?.canvas.bitDepth == b }, set: { on in if on, let doc { BitDepthCommand.run(doc, to: b) } })) {
+                    MenuLabel("image.bits\(b)", "\(b) Bits/Channel")
+                }
                     .psKey("image.bits\(b)")
                     .disabled(doc.map { !BitDepthCommand.available(b, $0.canvas) } ?? true)
             }
@@ -382,15 +383,16 @@ struct ImageModeMenu: View {
         .disabled(doc == nil)
     }
 
-    private func mode(_ space: DocColorSpace) -> some View {
-        Toggle(space.modeCommand, isOn: Binding(get: { doc?.canvas.modeName == space.modeName },
-                                                set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } }))
-            .disabled(doc?.canvas.isBitmap == true && !space.isGray || doc?.canvas.isFloat == true && space.hasPlanes)
+    private func mode(_ space: DocColorSpace, _ id: String) -> some View {
+        Toggle(isOn: Binding(get: { doc?.canvas.modeName == space.modeName }, set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } })) {
+            MenuLabel(id, space.modeCommand)
+        }
+            .disabled(doc?.canvas.isBitmap == true && !space.isGray || doc?.canvas.isFloat == true && space.hasPlanes).psKey(id)
     }
 
     /// Checked in its own mode, where Duotone… opens its options again.
     private func special(_ k: SpecialMode.Kind, _ id: String) -> some View {
-        Toggle(PSCommandTable.command(id)?.title ?? k.command, isOn: Binding(get: { doc?.canvas.special?.kind == k }, set: { _ in PSShortcutActions.perform(id) }))
+        Toggle(isOn: Binding(get: { doc?.canvas.special?.kind == k }, set: { _ in PSShortcutActions.perform(id) })) { MenuLabel(id, PSCommandTable.command(id)?.title ?? k.command) }
             .disabled(doc.map { !SpecialModes.available(k, for: $0.canvas) } ?? true).psKey(id)
     }
 }

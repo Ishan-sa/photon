@@ -62,7 +62,7 @@ struct TypeMenuItems: View {
 
     var body: some View {
         let _ = TypeTools.install()
-        Menu("Panels") {
+        CommandSubmenu("Panels") {
             PSMenuItem(id: "type.characterPanel")
             PSMenuItem(id: "type.paragraphPanel")
             PSMenuItem(id: "type.glyphsPanel")
@@ -70,38 +70,37 @@ struct TypeMenuItems: View {
             PSMenuItem(id: "type.paragraphStylesPanel")
         }
         Divider()
-        Menu("Anti-Alias") {
+        CommandSubmenu("Anti-Alias") {
             ForEach(TextAntiAlias.allCases, id: \.self) { aa in
-                Toggle(TypeMenuActions.label(aa), isOn: Binding(get: { text?.antiAlias == aa }, set: { _ in
+                Toggle(isOn: Binding(get: { text?.antiAlias == aa }, set: { _ in
                     editor.applyParagraph("Anti-Alias") { $0.antiAlias = aa }
-                }))
+                })) { MenuLabel("type.aa.\(aa.rawValue)", TypeMenuActions.label(aa)) }
                 .psKey("type.aa.\(aa.rawValue)")
             }
         }
         .disabled(text == nil)
-        Menu("Orientation") {
-            Toggle("Horizontal", isOn: Binding(get: { text?.orientation == .horizontal }, set: { _ in
+        CommandSubmenu("Orientation") {
+            Toggle(isOn: Binding(get: { text?.orientation == .horizontal }, set: { _ in
                 editor.applyParagraph("Orientation") { $0.orientation = .horizontal }
-            }))
+            })) { MenuLabel("type.horizontal", "Horizontal") }
             .psKey("type.horizontal")
-            Toggle("Vertical", isOn: Binding(get: { text?.orientation == .vertical }, set: { _ in
+            Toggle(isOn: Binding(get: { text?.orientation == .vertical }, set: { _ in
                 editor.applyParagraph("Orientation") { $0.orientation = .vertical }
-            }))
+            })) { MenuLabel("type.vertical", "Vertical") }
             .psKey("type.vertical")
         }
         .disabled(text == nil)
-        Menu("OpenType") {
+        CommandSubmenu("OpenType") {
             let st = editor.currentStyles(doc: doc)
             ForEach(TypeFeature.menu, id: \.self) { f in
-                Toggle(f.label, isOn: Binding(get: { uniform(st) { $0.has(f) } == true }, set: { _ in editor.toggleFeature(f, styles: st) }))
+                Toggle(isOn: Binding(get: { uniform(st) { $0.has(f) } == true }, set: { _ in editor.toggleFeature(f, styles: st) })) { MenuLabel("type.openType.\(f.rawValue)", f.label) }
                     .disabled(!st.contains { TypeFontInfo.of($0.font).has(f) })
                     .psKey("type.openType.\(f.rawValue)")
             }
         }
         .disabled(text == nil)
         Divider()
-        Button(text?.isParagraph == true ? "Convert to Point Text" : "Convert to Paragraph Text") { PSShortcutActions.perform("type.toggleParagraph") }
-            .psCommand("type.toggleParagraph")
+        PSMenuItem(id: "type.toggleParagraph", title: text?.isParagraph == true ? "Convert to Point Text" : "Convert to Paragraph Text")
         Divider()
         PSMenuItems(["type.workPath", "type.convertToShape"])
         Divider()

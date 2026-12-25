@@ -166,8 +166,12 @@ public enum BrushTips {
         return nil
     }
 
-    private static func read(_ u: URL) -> BrushTipImage? {
-        guard let s = CGImageSourceCreateWithURL(u as CFURL, nil), let cg = CGImageSourceCreateImageAtIndex(s, 0, nil),
+    private static func read(_ u: URL) -> BrushTipImage? { CGImageSourceCreateWithURL(u as CFURL, nil).flatMap(read) }
+    /// One in a presets file.
+    static func read(_ png: Data) -> BrushTipImage? { CGImageSourceCreateWithData(png as CFData, nil).flatMap(read) }
+
+    private static func read(_ s: CGImageSource) -> BrushTipImage? {
+        guard let cg = CGImageSourceCreateImageAtIndex(s, 0, nil),
               cg.width <= BrushTipImage.maxSide * 2, cg.height <= BrushTipImage.maxSide * 2 else { return nil }
         // the stored numbers, not a conversion of them
         let w = cg.width, h = cg.height, deep = cg.bitsPerComponent == 16

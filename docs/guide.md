@@ -841,9 +841,19 @@ Save them as presets, and tick several to export all of them at once, each into 
 
 **RAW:** camera RAW files open directly. A RAW and JPEG with the same name show as one photo, and you edit the RAW. The starting look matches the camera's own JPEG.
 
+## Presets and the tool bar
+
+**Edit ▸ Presets ▸ Preset Manager…** shows one library at a time: brushes, swatches, gradients, styles, patterns, custom shapes, crop presets, HDR Toning presets and actions. Select several with ⌘ or ⇧ to delete them, move them up or down, or save them with **Save Set…**; drag to reorder. **Load…** adds a file's presets after yours. Photon's own are listed apart: they can be saved to a file, not changed.
+
+**Edit ▸ Presets ▸ Export/Import Presets…** takes any of them to another Mac. Tick what you want and export one `.photonpresets` file, or a folder with a file for each kind (`.abr`, `.grd` and `.ase`, which Photoshop reads, and Photon's format for the rest). Brushes take their tips along, and styles, brushes and actions the patterns they use. Importing only adds: a preset you have already is skipped, and one that has the name of another of yours goes beside it as “Name 2”. [The file format](presets-format.md) is documented.
+
+**Edit ▸ Toolbar…** (also behind the tool bar's **…**) arranges the tools. Drag them between groups, to a gap for a group of their own, or to **Extra Tools** to put them away: those are behind the **…** and keep their letters unless you tick **Disable Shortcuts for Hidden Toolbar Extras**. The boxes under the lists show or hide the **…**, the colours, Quick Mask and the screen modes at the bottom of the bar. Keep arrangements as sets, or in files with **Save Preset…** and **Load Preset…**; **Restore Defaults** brings Photon's bar back.
+
 ## Keyboard shortcuts
 
 **Changing Compose's keys:** Edit ▸ Keyboard Shortcuts… (⌥⇧⌘K) lists every menu command and tool by menu. Click a shortcut, type the new one and press Accept. When the key is in use, the dialog says which command loses it. Menu shortcuts have ⌘ in them or are function keys; a tool has one letter, which its group can share (⇧ goes through them), and holding the letter still borrows the tool. Keys that macOS keeps, such as ⌘Tab, are refused. Save your keys as a set to switch between several; Photon Defaults is always there, and Summarize… writes a list to read or print. Sets are files in `Shortcuts` in Photon's support folder. The menus, tooltips and right-click menus show the new keys as soon as you press OK. Windows with keys of their own (Crop, Select and Mask, Liquify, Camera Raw, text editing) keep them, and so does Photos.
+
+**Hiding menu commands:** Edit ▸ Menus… (⌥⇧⌘M) is the other side of the same dialog. Click the eye beside a command, or a whole submenu, to hide it, and give the ones you use most a colour, which shows as a square in front of the name. Save it as a set to switch between several. A menu that hides something ends with **Show All Menu Items**: pick it and open the menu again to see everything, once. Hidden commands keep their shortcuts, and Edit ▸ Search still finds them.
 
 Photos uses Lightroom Classic's Mac keys and Compose uses Photoshop's. [docs/shortcuts.md](shortcuts.md) lists every one, by mode and area. Two audits say, row by row, what each key does in Photon and where a feature is missing: [docs/shortcuts-audit-lightroom.md](shortcuts-audit-lightroom.md) for Photos and [docs/shortcuts-audit.md](shortcuts-audit.md) for Compose (generated from the shortcut table; `PHOTON_WRITE_AUDIT=1 swift test --filter PSShortcutTable` refreshes it). The mouse and cursor behaviour has its own audits: [docs/photos-mode-interaction-audit.md](photos-mode-interaction-audit.md) and [docs/compose-cursor-audit.md](compose-cursor-audit.md).
 

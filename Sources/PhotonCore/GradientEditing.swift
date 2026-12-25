@@ -197,6 +197,17 @@ public final class GradientPresetLibrary: @unchecked Sendable {
         }
     }
 
+    /// Reads, changes and saves the list, one program at a time.
+    @discardableResult
+    func change<T>(_ body: (inout [GradientPreset]) throws -> T) throws -> T {
+        try FileLock.hold(file) {
+            var list = saved
+            let r = try body(&list)
+            try write(list)
+            return r
+        }
+    }
+
     /// Adds many at once, after the others.
     func add(all list: [GradientPreset]) throws { try FileLock.hold(file) { try write(saved + list) } }
 

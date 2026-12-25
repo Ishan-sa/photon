@@ -278,6 +278,7 @@ public final class BrushLibrary: @unchecked Sendable {
     public func importFile(_ url: URL, replacing: Bool = false) throws -> BrushFile.Contents {
         let c = try BrushFile.read(url)
         try keep(patterns: c.patterns)
+        for t in c.tips.values { try BrushTips.save(t, in: tips) }        // a big file has more than stay in memory
         try change {
             if replacing { $0 = BrushSheet() }
             $0.append(c.sheet, name: url.deletingPathExtension().lastPathComponent)

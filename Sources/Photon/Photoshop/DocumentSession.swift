@@ -126,20 +126,20 @@ final class DocumentSession {
         }
     }
 
-    /// Selects a tool by its key; pressing the same key again (or with ⇧) cycles its group.
+    /// Selects a tool by its key; pressing the same key again (or with ⇧) goes through the tools that have it,
+    /// in the tool bar's order.
     func selectTool(key: Character, cycle: Bool) {
-        let candidates = PSTool.allCases.filter { $0.key == key && $0.isAvailable }
-        guard let first = candidates.first else { return }
-        // the group's tools that answer to this key (Photoshop: ⇧M cycles the two marquees, not Single Row / Column)
-        let group = first.group.filter { $0.isAvailable && $0.key == key }
+        let bar = ToolBarSettings.shared
+        // Photoshop: ⇧M cycles the two marquees, not Single Row / Column, which have no key
+        let group = bar.order.filter { $0.key == key && $0.isAvailable && bar.answersToKey($0) }
+        guard let first = group.first else { return }
         if group.contains(tool), cycle || tool.key == key, group.count > 1, let i = group.firstIndex(of: tool) {
             if cycle { tool = group[(i + 1) % group.count] }
         } else {
             // the group's last-used tool, if it answers to this key (Hand and Rotate View share a group but not a key)
-            let remembered = groupChoice[PSTool.groups.firstIndex(of: first.group) ?? -1]
-            tool = remembered.flatMap { $0.key == key && $0.isAvailable ? $0 : nil } ?? first
+            tool = group.lazy.compactMap { self.groupChoice[bar.group(of: $0)] }.first(where: group.contains) ?? first
         }
-        if let gi = PSTool.groups.firstIndex(of: tool.group) { groupChoice[gi] = tool }
+        remember(tool)
     }
 }
 
