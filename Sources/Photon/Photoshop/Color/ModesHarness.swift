@@ -14,6 +14,7 @@ import SwiftUI
     static func run(_ a: [String]) async {
         guard a.contains("--ps-modes-suite") else { return }
         let s = ModesSuite(folder: PSHarness.value(a, "--ps-modes-png").map { URL(fileURLWithPath: $0) })
+        await s.menusStayQuiet()
         await s.cmyk()
         await s.lab()
         await s.spots()

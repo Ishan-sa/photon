@@ -49,7 +49,7 @@ final class ColorPanelModel {
     var isForeground = true
 
     @ObservationIgnored private let session = DocumentSession.shared
-    var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
+    var space: DocColorSpace { session.active?.canvas.colorSpace ?? .sRGB }
     /// A Grayscale document has only greys: K.
     var kind: Kind { space.isGray ? .gray : chosen }
 

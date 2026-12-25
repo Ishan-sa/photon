@@ -27,7 +27,7 @@ struct PSColorPickerSheet: View {
     /// The numbers the picker shows and edits: the active document's (its profile, as Photoshop's
     /// Color Picker shows them; a Grayscale document takes their grey, which K tells); colours are kept as the compositor's numbers (DocumentPixels).
     private var current: RGB { PSColorMath.rgb(h: h, s: s, b: b) }
-    private var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
+    private var space: DocColorSpace { session.active?.canvas.colorSpace ?? .sRGB }
     /// `current` as a colour layers keep.
     private var currentColour: RGB {
         if let inks { return DocumentPixels.compositorColor(numbers(inks), from: space) }

@@ -181,7 +181,7 @@ enum DocTools {
              summary: "Exports the flattened document like File ▸ Export As: at full size unless a size is given, in sRGB (or displayP3); JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document. A file already there is kept and the new one numbered, unless existing is replace. Returns the path written.",
              properties: [
                 "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
-                "format": prop("string", "jpeg (default), png, tiff or heic."), "quality": prop("integer", "1–100 (default 90)."),
+                "format": prop("string", "jpeg (default), png, tiff, heic, avif or pdf."), "quality": prop("integer", "1–100 (default 90)."),
                 "size": prop("integer", "Long edge, px (default: full size)."),
              ].merging(ExportArguments.common) { x, _ in x }, required: ["doc"], positionals: ["doc"], aliases: ["long-edge": "size"], run: DocOperations.export),
     ]

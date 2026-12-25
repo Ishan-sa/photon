@@ -95,4 +95,23 @@ extension ModesSuite {
         await settle(d)
         save(window?.contentView, "\(what.lowercased())-keeps-window.png")
     }
+
+    /// The menu bar, the blend menus and whole panels ask for the document's mode. They must not be made
+    /// again for every stroke, only when the mode changes: that is time on every mouse-up.
+    func menusStayQuiet() async {
+        final class Seen: @unchecked Sendable { var n = 0 }
+        guard let d = session.active, let l = d.document.layers.last else { return check("a document for the menus", false) }
+        func asked(_ body: () -> Void, _ change: () -> Void) -> Int {
+            let s = Seen()
+            withObservationTracking(body) { s.n += 1 }
+            change()
+            return s.n
+        }
+        func stroke() { d.change(label: "Opacity") { $0.update(l.id) { $0.opacity = $0.opacity == 1 ? 0.5 : 1 } } }
+        let loud = PSCommandTable.all.map(\.id).filter { id in asked({ _ = PSShortcutActions.action(id) }, stroke) > 0 }
+        check("looking a command up doesn't watch the whole document", loud.isEmpty, "\(loud.count): \(loud.prefix(8))")
+        check("nor do the blend menus", asked({ _ = BlendMenu.has(.darken) }, stroke) == 0)
+        check("both follow the mode", asked({ _ = BlendMenu.has(.darken) }) { d.setColorMode(to: .lab) } > 0
+              && asked({ _ = PSShortcutActions.action("image.crop") }) { d.setColorMode(to: .sRGB) } > 0)
+    }
 }

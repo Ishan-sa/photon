@@ -88,7 +88,7 @@ import SwiftUI
     /// ones that need layers or a full picture are off (SpecialModes.swift).
     static func action(_ id: String) -> Action? {
         guard let a = plainAction(id) else { return nil }
-        guard let c = doc?.document.canvas, c.special != nil else { return a }
+        guard let c = doc?.canvas, c.special != nil else { return a }
         return Action(enabled: { SpecialModes.allows(id, in: c, onChannels: doc?.targetsAlpha == true) && a.enabled() }, run: a.run)
     }
 
@@ -155,7 +155,7 @@ import SwiftUI
             return Action(enabled: { doc?.canAdjust(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
         case "image.autoTone": return Action(enabled: { doc?.canAdjust(.levels) == true }, run: d { $0.addAutoLevels(.tone) })
         case "image.autoContrast": return Action(enabled: { hasLayer() && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.contrast) })
-        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.document.canvas.isRGB == true && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
+        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.canvas.isRGB == true && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
         // Layer

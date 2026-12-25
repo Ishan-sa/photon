@@ -133,7 +133,7 @@ enum PaintTarget: Equatable {
     /// One line for the options bar.
     @MainActor static func hint(_ tool: PSTool, doc: DocumentModel?) -> String {
         guard let doc else { return "" }
-        let n = (doc.activeLayer.map { "“\($0.name)”" } ?? "") + (doc.partialColors.map { " (\($0.label(in: doc.document.canvas.colorSpace)) only)" } ?? "")
+        let n = (doc.activeLayer.map { "“\($0.name)”" } ?? "") + (doc.partialColors.map { " (\($0.label(in: doc.canvas.colorSpace)) only)" } ?? "")
         switch resolve(tool, doc: doc) {
         case .alpha(let ids):
             let c = ids.map { doc.channelName(.alpha($0)) }.joined(separator: ", ")

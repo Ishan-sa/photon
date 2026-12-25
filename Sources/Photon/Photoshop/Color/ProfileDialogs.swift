@@ -371,10 +371,10 @@ struct ImageModeMenu: View {
             special(.multichannel, "image.multichannel")
             Divider()
             ForEach([8, 16], id: \.self) { b in
-                Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.document.canvas.bitDepth == b },
+                Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.canvas.bitDepth == b },
                                                           set: { on in if on { doc?.setBitDepth(b) } }))
                     .psKey("image.bits\(b)")
-                    .disabled(b == 16 && doc?.document.canvas.special != nil)
+                    .disabled(b == 16 && doc?.canvas.special != nil)
             }
             Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
             Divider()
@@ -384,14 +384,14 @@ struct ImageModeMenu: View {
     }
 
     private func mode(_ space: DocColorSpace) -> some View {
-        Toggle(space.modeCommand, isOn: Binding(get: { doc?.document.canvas.modeName == space.modeName },
+        Toggle(space.modeCommand, isOn: Binding(get: { doc?.canvas.modeName == space.modeName },
                                                 set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } }))
-            .disabled(doc?.document.canvas.isBitmap == true && !space.isGray)
+            .disabled(doc?.canvas.isBitmap == true && !space.isGray)
     }
 
     /// Checked in its own mode, where Duotone… opens its options again.
     private func special(_ k: SpecialMode.Kind, _ id: String) -> some View {
-        Toggle(PSCommandTable.command(id)?.title ?? k.command, isOn: Binding(get: { doc?.document.canvas.special?.kind == k }, set: { _ in PSShortcutActions.perform(id) }))
-            .disabled(doc.map { !SpecialModes.available(k, for: $0.document.canvas) } ?? true).psKey(id)
+        Toggle(PSCommandTable.command(id)?.title ?? k.command, isOn: Binding(get: { doc?.canvas.special?.kind == k }, set: { _ in PSShortcutActions.perform(id) }))
+            .disabled(doc.map { !SpecialModes.available(k, for: $0.canvas) } ?? true).psKey(id)
     }
 }

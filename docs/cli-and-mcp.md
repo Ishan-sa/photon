@@ -246,7 +246,7 @@ Put `-` in front of a spec to subtract it, `&` to intersect (keep only what's in
 | `photon_skies` | `skies [--import <files or folder>] [--folder name] [--remove <sky>]` | Lists the skies, adds your own (the originals are only read), or moves one of them to the Trash |
 | `photon_doc_sky_replace` | `doc sky-replace <doc> <sky \| image file> [--shift-edge --fade-edge] [--brightness --temperature --scale --flip --move dx,dy] [--lighting-mode multiply\|screen --foreground-lighting --edge-lighting --color] [--output new-layers\|duplicate-layer] [--brush add:x,y,…@size] [--mask-out f.png]` | Sky Replacement |
 | `photon_doc_render` | `doc render <doc> [--size 1024] [--out file]` | An image of the composite, to look at |
-| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--bit-depth 16] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
+| `photon_doc_export` | `doc export <doc> [--out file] [--format jpeg\|png\|tiff\|heic\|avif\|pdf] [--quality q] [--size n] [--max-kb n] [--color-profile displayP3] [--bit-depth 16] [--existing replace]` | The flattened document, as Export As does. A file already there is kept and the new one numbered |
 
 ```bash
 photon-cli doc new poster.photon --width 1080 --height 1350 --background "#101418"

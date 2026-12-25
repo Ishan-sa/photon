@@ -26,7 +26,11 @@ final class DocumentModel: Identifiable {
         get { access(keyPath: \.document); return storedDocument }
         set {
             let changed = newValue != storedDocument
-            withMutation(keyPath: \.document) { storedDocument = newValue }
+            if changed, newValue.canvas != storedDocument.canvas {
+                withMutation(keyPath: \.canvas) { withMutation(keyPath: \.document) { storedDocument = newValue } }
+            } else {
+                withMutation(keyPath: \.document) { storedDocument = newValue }
+            }
             guard changed else { return }
             if !channels.fits(newValue) { var c = channels; c.follow(newValue); if c != channels { channels = c } }
             if !isDirty { isDirty = true }
@@ -34,6 +38,9 @@ final class DocumentModel: Identifiable {
         }
     }
     @ObservationIgnored private var storedDocument: PhotonDocument
+    /// The document's size, mode and depth. Views that need only these (menus, whole panels) read them here:
+    /// `document` changes with every stroke, and they would all be made again.
+    var canvas: DocCanvas { access(keyPath: \.canvas); return storedDocument.canvas }
     /// Bumped on every change, so views/caches can key on it cheaply.
     var revision: Int { access(keyPath: \.revision); return storedRevision }
     @ObservationIgnored private var storedRevision = 0
