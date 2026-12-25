@@ -200,7 +200,7 @@ enum InkSweep {
             c("hue_range", ["layer": "Hue", "action": "add", "at": "60,60,200,120", "range": "reds"], lab: .adds("an adjustment changes colours"), after: [("add_layer", ["adjustment": "hueSaturation", "name": "Hue"])]),
             c("color_lookup", ["lut": "$cube"], no),
             c("auto", ["kind": "tone"]), c("auto", ["kind": "contrast"]), c("auto", ["kind": "color"], no),
-            c("equalize", ["layer": "Art"]),
+            c("equalize", ["layer": "Art"]), c("matting", ["layer": "Art", "action": "defringe", "width": 2]), c("matting", ["layer": "Art", "action": "remove-white"]),
             c("replace_color", ["layer": "Art", "at": "120,80", "hue": 40, "lightness": 20, "saturation": 30], lab: .adds("the hue it is asked for")),
             c("match_color", ["layer": "Art", "source": "$rgb"], no),
             c("match_color", ["layer": "Art", "source": "$other"], no),

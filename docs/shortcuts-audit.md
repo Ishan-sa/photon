@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 211 — works 100, fixed 13, new feature 98, not applicable 0
+Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
 
 ## Tools
 
@@ -140,6 +140,7 @@ Rows: 211 — works 100, fixed 13, new feature 98, not applicable 0
 | ⌘/ | Lock Layers | new feature | Toggles Lock All on the selected layers. |
 | ⌘, | Hide Layers | new feature | Hides the selected layers (again: shows them). In Compose ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K. |
 | ⌥⌘A | Select All Layers | works |  |
+| ⌥⇧⌘F | Find Layers | new feature | Shows the Layers panel filtered by name, with the keyboard in the field. |
 | ⌥] / ⌥[ | Select Next Layer (up) / Select Previous Layer (down) | new feature |  |
 | ⇧⌥] / ⇧⌥[ | Add Next Layer to Selection / Add Previous Layer to Selection | new feature |  |
 | ⌥. / ⌥, | Select Top Layer / Select Bottom Layer | new feature |  |

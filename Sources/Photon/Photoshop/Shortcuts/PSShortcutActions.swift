@@ -177,6 +177,7 @@ import SwiftUI
         case "layer.lock": return Action(enabled: { doc?.selectedLayers.contains { !$0.isBackground } == true }, run: d { $0.toggleLockAll() })
         case "layer.hide": return Action(enabled: { doc?.selectedLayers.isEmpty == false }, run: d { $0.toggleHideSelected() })
         case "layer.lockTransparency": return Action(enabled: { doc?.selectedLayers.contains { !$0.isBackground } == true }, run: d { $0.toggleLockTransparency() })
+        case "layer.find": return LayerMenuCommands.action("layer.find", doc)
         case "layer.selectAll": return Action(enabled: hasDoc, run: d { $0.selectAllLayers() })
         case "layer.selectNext": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: true, add: false) })
         case "layer.selectPrevious": return Action(enabled: hasDoc, run: d { $0.stepLayerSelection(up: false, add: false) })

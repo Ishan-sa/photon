@@ -6,7 +6,7 @@ import SwiftUI
 // is one History step named as Photoshop names it; the tree logic lives in PhotonCore's
 // `DocumentLayerOps` so photon-cli shares it.
 
-enum ArrangeMove { case forward, backward, front, back }
+enum ArrangeMove { case forward, backward, front, back, reverse }
 
 /// Layers-panel state that isn't part of the document: what a second ⌥-click on an eye restores.
 @MainActor enum LayerPanelMemory {
@@ -203,6 +203,7 @@ extension DocumentModel {
         case .backward: .backward
         case .front: .front
         case .back: .back
+        case .reverse: .reverse
         }
         change(label: "Layer Order") { Ops.arrange(selectedLayerIDs, m, in: &$0) }
     }

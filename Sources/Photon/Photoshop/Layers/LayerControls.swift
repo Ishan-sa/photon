@@ -215,40 +215,6 @@ struct LockButtons: View {
     }
 }
 
-/// The Layers panel's "Kind" filter: show only some kinds of layer.
-enum LayerKindFilter: String, CaseIterable, Identifiable {
-    case pixel, adjustment, type, shape, smartObject
-    var id: String { rawValue }
-    var symbol: String {
-        switch self {
-        case .pixel: "photo"
-        case .adjustment: "circle.lefthalf.filled"
-        case .type: "textformat"
-        case .shape: "square.on.circle"
-        case .smartObject: "doc.richtext"
-        }
-    }
-    var help: String {
-        switch self {
-        case .pixel: "Pixel layers"
-        case .adjustment: "Adjustment and fill layers"
-        case .type: "Type layers"
-        case .shape: "Shape layers"
-        case .smartObject: "Smart objects"
-        }
-    }
-    func matches(_ l: DocLayer) -> Bool {
-        switch (self, l.content) {
-        case (.pixel, .paint): true
-        case (.adjustment, .adjustment), (.adjustment, .fill): true
-        case (.type, .text): true
-        case (.shape, .shape): true
-        case (.smartObject, .image): true
-        default: false
-        }
-    }
-}
-
 /// A small icon for a layer kind, for rows without a pixel thumbnail and as the fallback.
 struct LayerKindIcon: View {
     let layer: DocLayer

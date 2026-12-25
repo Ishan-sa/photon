@@ -42,7 +42,8 @@ enum DocTools {
              ], required: [], positionals: ["doc"], aliases: [:], run: DocOperations.new),
         Tool(name: "photon_doc_info", command: "doc info",
              summary: "A document's canvas and its layer tree as JSON, top first: id, #index, name, kind, visibility, opacity, fill, blend, clipping, locks, mask summary, transform and bounds (canvas px), Blend If and Advanced Blending (blending: channels, knockout, the checkboxes) when they differ from Photoshop's defaults, plus each kind's own details. With `layer`, one layer in full (an image layer's develop settings, mask and path data).",
-             properties: ["doc": doc, "layer": layer], required: ["doc"], positionals: ["doc", "layer"], aliases: [:], run: DocOperations.info),
+             properties: ["doc": doc, "layer": layer, "filter": prop("string", "Only the layers the Layers panel's filter would pick, as a flat list, top first: \(LayerFilter.help).")],
+             required: ["doc"], positionals: ["doc", "layer"], aliases: [:], run: DocOperations.info),
         Tool(name: "photon_doc_add_layer", command: "doc add-layer",
              summary: addLayerSummary,
              properties: [
@@ -120,14 +121,14 @@ enum DocTools {
                 "brush": BrushTools.brushProp, "brush_settings": BrushTools.settingsProp, "seed": BrushTools.strokeProps["seed"]!,
              ], required: ["doc"], positionals: ["doc", "action", "name", "data"], aliases: [:], run: DocOperations.path),
         Tool(name: "photon_doc_arrange", command: "doc arrange",
-             summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J), or with above / below / top / bottom / into the copies land there (Photoshop's ⌥-drag in the Layers panel).",
+             summary: "Arranges layers, with the Layers panel's rules. action move: one layer above or below another, to the top or bottom of its group, or into a group (into root = the top level). forward / backward / front / back: ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's group. reverse: the named layers of a group change places. delete-hidden: every hidden layer (name none). unite, subtract-front, intersect, exclude: Combine Shapes, two or more shape layers of one group as one, looking like the topmost. group: puts the layers in a new group where the topmost was (⌘G). ungroup: frees a group's layers (⇧⌘G). delete (a document keeps one layer at least). duplicate: a copy just above (⌘J), or with above / below / top / bottom / into the copies land there (Photoshop's ⌥-drag in the Layers panel).",
              properties: [
-                "doc": doc, "action": prop("string", "move, forward, backward, front, back, group, ungroup, delete or duplicate.", ["enum": ["move", "forward", "backward", "front", "back", "group", "ungroup", "delete", "duplicate"]]),
+                "doc": doc, "action": prop("string", "move, forward, backward, front, back, reverse, group, ungroup, delete, delete-hidden, duplicate, unite, subtract-front, intersect or exclude.", ["enum": ["move", "forward", "backward", "front", "back", "reverse", "group", "ungroup", "delete", "delete-hidden", "duplicate", "unite", "subtract-front", "intersect", "exclude"]]),
                 "layers": layers, "above": prop("string", "move / duplicate: just above this layer."), "below": prop("string", "move / duplicate: just below this layer."),
                 "top": prop("boolean", "move / duplicate: to the top of its group (or of `into`)."), "bottom": prop("boolean", "move / duplicate: to the bottom."),
                 "into": prop("string", "move / duplicate: into this group (or root for the top level)."),
                 "name": prop("string", "group / duplicate: the new layer's name."),
-             ], required: ["doc", "action", "layers"], positionals: ["doc", "action", "layers"], aliases: ["layer": "layers"], run: DocOperations.arrange),
+             ], required: ["doc", "action"], positionals: ["doc", "action", "layers"], aliases: ["layer": "layers"], run: DocOperations.arrange),
         Tool(name: "photon_doc_canvas", command: "doc canvas",
              summary: "Whole-document changes from the Image menu. action canvas_size: new width/height in px, layers stay put relative to `anchor` (default center). image_size: scales the canvas and every layer to width and/or height (one keeps the aspect ratio) or a percent; ppi alone changes only the print size (and point sizes of text). rotate: direction cw, ccw, 180, flip-h or flip-v.",
              properties: [

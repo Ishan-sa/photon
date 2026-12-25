@@ -39,8 +39,8 @@ struct LayersPanelBody: View {
     @State private var drop: LayerDropTarget?
     @State private var frames: [UUID: CGRect] = [:]
     @State private var maskDrag: MaskDrag?
-    @State private var filters: Set<LayerKindFilter> = []
-    @State private var showFilters = false
+    /// The filter bar's choice (LayerFilterBar.swift).
+    private var panel: LayersPanelState { .shared }
     /// ⌥ held during a row drag: the drop duplicates (Photoshop's ⌥-drag).
     @State private var copyDrag = false
     /// The dragged rows are over the Trash button: the drop deletes them, without asking.
@@ -56,9 +56,10 @@ struct LayersPanelBody: View {
     static let space = "photon.layers.rows"
 
     var rows: [LayerRowItem] {
-        let d = doc.document
+        let d = doc.document, filter = panel.active(doc)
         func visibleByFilter(_ l: DocLayer) -> Bool {
-            filters.isEmpty || filters.contains { $0.matches(l) } || l.children.contains(where: visibleByFilter)
+            guard let filter else { return true }
+            return filter.matches(l, in: d, package: doc.package) || l.children.contains(where: visibleByFilter)
         }
         func walk(_ ls: [DocLayer], depth: Int, parent: UUID?) -> [LayerRowItem] {
             var out: [LayerRowItem] = []
@@ -66,7 +67,7 @@ struct LayersPanelBody: View {
                 let l = ls[i]
                 let base = !l.clipped && i + 1 < ls.count && ls[i + 1].clipped
                 out.append(LayerRowItem(layer: l, depth: depth, parent: parent, index: i, siblings: ls.count, isClipBase: base))
-                if case .group(let g) = l.content, !g.collapsed || !filters.isEmpty {
+                if case .group(let g) = l.content, !g.collapsed || filter != nil {
                     out += walk(g.children, depth: depth + 1, parent: l.id)
                 }
             }
@@ -103,7 +104,7 @@ struct LayersPanelBody: View {
                     SmartFilterRows(doc: doc, layer: row.layer, depth: row.depth)    // smart filters agent
                 }
                 if rows.isEmpty {
-                    Text(filters.isEmpty ? "No layers" : "No layers of this kind")
+                    Text(panel.active(doc) == nil ? "No layers" : "No layers match the filter")
                         .font(.caption).foregroundStyle(.secondary).padding(10)
                 }
             }
@@ -114,6 +115,9 @@ struct LayersPanelBody: View {
             })
             .onPreferenceChange(RowFramesKey.self) { frames = $0 }
             .onChange(of: LayerFXDrag.shared.serial) { fxDropped(rows: rows) }
+            .onChange(of: panel.rename, initial: true) { _, id in
+                if let id, doc.document.layer(id) != nil { editingID = id; panel.rename = nil }      // Layer ▸ Rename Layer…
+            }
             .overlay(alignment: .topLeading) { dropLine }
             .background(Color(white: 0.15))
             .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -134,31 +138,7 @@ struct LayersPanelBody: View {
     @ViewBuilder private var topBar: some View {
         let a = active
         let blendable = a.map(DocumentLayerOps.canChangeBlending) ?? false
-        HStack(spacing: 6) {
-            Button { showFilters.toggle() } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10))
-                    Text("Kind").font(.caption)
-                }
-                .foregroundStyle(filters.isEmpty ? Color.secondary : Color.accentColor)
-            }
-            .buttonStyle(.borderless)
-            .help("Filter layers by kind")
-            if showFilters || !filters.isEmpty {
-                ForEach(LayerKindFilter.allCases) { f in
-                    Button {
-                        if filters.contains(f) { filters.remove(f) } else { filters.insert(f) }
-                    } label: {
-                        Image(systemName: f.symbol).font(.system(size: 10))
-                            .frame(width: 18, height: 16)
-                            .foregroundStyle(filters.contains(f) ? Color.white : Color.secondary)
-                            .background(filters.contains(f) ? Color(white: 0.32) : .clear, in: RoundedRectangle(cornerRadius: 3))
-                    }
-                    .buttonStyle(.plain).help(f.help)
-                }
-            }
-            Spacer(minLength: 0)
-        }
+        LayerFilterBar(doc: doc)
         HStack(spacing: 8) {
             BlendModePopup(mode: a.map { l in DocumentLayerOps.isPassThroughGroup(l) ? nil : l.blend } ?? .normal,
                            allowsPassThrough: a?.isGroup ?? false, enabled: blendable) { doc.setBlend($0) }
@@ -873,8 +853,7 @@ struct LayerContextMenu: View {
         { if !doc.selectedLayerIDs.contains(layerID) { doc.select([layerID]) }; body() }
     }
 
-    /// Photoshop's Layers panel menu (right-click on a layer's name), in its order. Rename is a
-    /// double-click on the name, as in Photoshop.
+    /// Photoshop's Layers panel menu (right-click on a layer's name), in its order.
     var body: some View {
         let l = doc.document.layer(layerID)
         let many = doc.selectedLayerIDs.count > 1 && doc.selectedLayerIDs.contains(layerID)
@@ -884,6 +863,7 @@ struct LayerContextMenu: View {
         Divider()
         Button(many ? "Duplicate Layers" : "Duplicate Layer", action: on { doc.duplicateSelected() })
         Button(many ? "Delete Layers" : "Delete Layer", action: on { doc.deleteSelected() })
+        Button("Rename Layer…", action: on { rename() }).disabled(l?.isBackground == true)
         Button("Group from Layers", action: on { doc.groupSelected() }).disabled(l?.isBackground == true)
         if l?.isGroup == true { Button("Ungroup Layers", action: on { doc.ungroupSelected() }) }
         FrameLayerMenuItems(doc: doc, layerID: layerID)                                  // frames (Frames/)

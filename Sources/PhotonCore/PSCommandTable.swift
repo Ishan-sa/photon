@@ -126,16 +126,22 @@ public enum PSCommandTable {
             p("layer.artboard", "Artboard…"), p("layer.artboardFromGroup", "Artboard from Group…"), p("layer.artboardFromLayers", "Artboard from Layers…"),
             k("layer.viaCopy"), k("layer.viaCut"),
         ]),
-        p("layer.duplicate", "Duplicate Layer…"), p("layer.delete", "Delete Layer"),
+        p("layer.duplicate", "Duplicate Layer…"), .menu("Delete", [p("layer.delete", "Layer"), p("layer.deleteHidden", "Hidden Layers")]),
+        p("layer.rename", "Rename Layer…"),
         .menu("Layer Style", [p("style.blending", "Blending Options…")] + LayerStyleKind.allCases.map { p("style.\($0.rawValue)", $0.label + "…") } + [
             p("style.copy", "Copy Layer Style"), p("style.paste", "Paste Layer Style"), p("style.clear", "Clear Layer Style"),
             p("style.globalLight", "Global Light…"), p("style.createLayers", "Create Layers"), p("style.toggleAll", "Hide All Effects"),
         ]),
+        .menu("Smart Filter", [
+            p("smartFilter.enable", "Disable Smart Filters"), p("smartFilter.mask", "Delete Filter Mask"), p("smartFilter.maskEnable", "Disable Filter Mask"),
+            p("smartFilter.clear", "Clear Smart Filters"),
+        ]),
         .menu("New Fill Layer", [p("fillLayer.solid", "Solid Color…"), p("fillLayer.gradient", "Gradient…"), p("fillLayer.pattern", "Pattern…")]),
         .menu("New Adjustment Layer", Adjustment.Kind.documentGroups.flatMap { $0 }.map { p("adjustmentLayer.\($0.rawValue)", $0.label + "…") }),
+        p("layer.contentOptions", "Layer Content Options…"),
         .menu("Layer Mask", [
             p("layerMask.revealAll", "Reveal All"), p("layerMask.hideAll", "Hide All"), p("layerMask.revealSelection", "Reveal Selection"),
-            p("layerMask.hideSelection", "Hide Selection"), p("layerMask.delete", "Delete"), p("layerMask.apply", "Apply"), p("layerMask.enable", "Disable"),
+            p("layerMask.hideSelection", "Hide Selection"), p("layerMask.fromTransparency", "From Transparency"), p("layerMask.delete", "Delete"), p("layerMask.apply", "Apply"), p("layerMask.enable", "Disable"),
             p("layerMask.link", "Unlink"), p("layerMask.invert", "Invert"), k("mask.target"), k("mask.targetComposite"),
         ]),
         .menu("Vector Mask", [
@@ -150,7 +156,11 @@ public enum PSCommandTable {
         .menu("Video Layers", [p("videoLayer.fromFile", "New Video Layer from File…")]),
         .menu("Rasterize", LayerRasterize.Kind.allCases.map { p("rasterize.\($0.rawValue)", $0.label) }),
         k("layer.clip"), k("layer.group"), k("layer.ungroup"), k("layer.hide"),
-        .menu("Arrange", [k("layer.front"), k("layer.forward"), k("layer.backward"), k("layer.back")]),
+        .menu("Arrange", [k("layer.front"), k("layer.forward"), k("layer.backward"), k("layer.back"), p("layer.reverse", "Reverse")]),
+        .menu("Combine Shapes", [
+            p("shapes.unite", "Unite Shapes"), p("shapes.subtract", "Subtract Front Shape"), p("shapes.intersect", "Unite Shapes at Overlap"),
+            p("shapes.exclude", "Subtract Shapes at Overlap"),
+        ]),
         .menu("Align", [
             p("align.top", "Top Edges"), p("align.verticalCenter", "Vertical Centers"), p("align.bottom", "Bottom Edges"), p("align.left", "Left Edges"),
             p("align.horizontalCenter", "Horizontal Centers"), p("align.right", "Right Edges"),
@@ -162,6 +172,10 @@ public enum PSCommandTable {
         ]),
         k("layer.lock"), p("layer.link", "Link Layers"), p("layer.selectLinked", "Select Linked Layers"), k("layer.merge"), k("layer.mergeVisible"),
         k("layer.stampVisible"), p("layer.flatten", "Flatten Image"),
+        .menu("Matting", [
+            p("matting.decontaminate", "Color Decontaminate…"), p("matting.defringe", "Defringe…"), p("matting.black", "Remove Black Matte"),
+            p("matting.white", "Remove White Matte"),
+        ]),
     ]
 
     private static let type: [Item] = [
@@ -177,11 +191,12 @@ public enum PSCommandTable {
 
     private static let select: [Item] = [
         k("select.all"), k("select.deselect"), k("select.reselect"), k("select.inverse"), k("layer.selectAll", "All Layers"),
+        p("layer.deselect", "Deselect Layers"), k("layer.find", "Find Layers"), p("layer.isolate", "Isolate Layers"),
         p("selection.colorRange", "Color Range…"), p("select.focusArea", "Focus Area…"), p("select.subject", "Subject"), p("select.sky", "Sky"),
         k("select.selectAndMask"),
         .menu("Modify", [p("select.border", "Border…"), p("select.smooth", "Smooth…"), p("select.expand", "Expand…"), p("select.contract", "Contract…"),
                          k("select.feather")]),
-        p("select.transformSelection", "Transform Selection"), p("select.quickMask", "Edit in Quick Mask Mode"), p("selection.save", "Save Selection…"),
+        p("select.grow", "Grow"), p("select.similar", "Similar"), p("select.transformSelection", "Transform Selection"), p("select.quickMask", "Edit in Quick Mask Mode"), p("selection.save", "Save Selection…"),
         p("selection.load", "Load Selection…"),
     ]
 

@@ -13,7 +13,7 @@ enum DocSelectionTools {
         return .object(o)
     }
 
-    static let modifyHelp = "expand=px, contract=px, feather=px, smooth=px, border=px, inverse, move=dx,dy, scale=percent, rotate=degrees"
+    static let modifyHelp = "expand=px, contract=px, feather=px, smooth=px, border=px, grow=tolerance, similar=tolerance (Select ▸ Grow and Similar: 0–255 per channel; sampled from `layer`, else all layers), inverse, move=dx,dy, scale=percent, rotate=degrees"
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_selection", command: "doc selection",
@@ -34,7 +34,7 @@ enum DocSelectionTools {
              ], required: ["doc"], positionals: ["doc", "action", "name", "selection"], aliases: [:], run: run),
     ]
 
-    static func modified(_ start: Mask, _ words: [String], in d: DocOperations.Doc) throws -> Mask {
+    static func modified(_ start: Mask, _ words: [String], in d: DocOperations.Doc, layer: UUID? = nil) throws -> Mask {
         var m = start
         let r = DocumentRenderer(package: d.package), size = d.doc.size
         func check() throws {
@@ -64,6 +64,13 @@ enum DocSelectionTools {
             case "scale":
                 guard (1...2).contains(n.count), n.allSatisfy({ $0 > 0 && $0 <= 10000 }) else { throw AgentError.badArgument("“\(w)”: scale takes a percent, or width%,height%.") }
                 try transform(CGAffineTransform(scaleX: n[0] / 100, y: (n.count == 2 ? n[1] : n[0]) / 100))
+            case "grow", "similar":
+                let v = try one()
+                guard (0...255).contains(v) else { throw AgentError.badArgument("“\(w)”: \(key) takes the Magic Wand's tolerance, 0–255.") }
+                if d.doc.canvas.isBitmap { throw AgentError.badArgument("Grow and Similar aren't available in Bitmap mode, as in Photoshop.") }
+                if d.doc.canvas.isFloat { throw FloatDocumentError.command(key.capitalized) }
+                let src = SmartSelectionEngine.source(doc: d.doc, renderer: r, layer: layer, maxEdge: SmartSelectionEngine.wandEdge)
+                m = SmartSelectionEngine.mask(try SmartSelectionEngine.freeze(SmartSelectionEngine.grown(m, contiguous: key == "grow", on: src, tolerance: v, antiAlias: true, doc: d.doc, renderer: r), into: d.package))
             case "rotate": try transform(CGAffineTransform(rotationAngle: try one() * .pi / 180))
             default:
                 let v = try one()
@@ -130,7 +137,7 @@ enum DocSelectionTools {
                 guard !words.isEmpty else { throw AgentError.badArgument("“\(old.name)” is saved already. Give a selection to combine with it, or modify (\(modifyHelp)).") }
                 made = .init(mask: old.mask)
             }
-            var m = try modified(made.mask, words, in: d)
+            var m = try modified(made.mask, words, in: d, layer: o.layer)
             if op != .replace {
                 guard let old else { throw AgentError.notFound("op \(op.rawValue) changes a saved selection, and there is none called “\(name)”.") }
                 guard let c = try DocumentSelection.combined(old.mask, m, op: op, canvas: d.doc.size, package: d.package),

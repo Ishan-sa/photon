@@ -185,7 +185,7 @@ public enum PixelAdjust {
         CIImage(bitmapData: v.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: p.width * 4, size: CGSize(width: p.width, height: p.height), format: .Rf, colorSpace: nil)
     }
 
-    private static func place(_ asset: String, _ p: Pixels, on l: DocLayer, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+    static func place(_ asset: String, _ p: Pixels, on l: DocLayer, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         let id = l.id
         let content = LayerContent.paint(PaintContent(width: p.width, height: p.height,
                                                       transform: LayerTransform(x: Double(p.frame.midX), y: Double(p.frame.midY)), bitmapAssetID: asset))
@@ -198,6 +198,7 @@ public enum PixelAdjust {
         case replaceColor(ReplaceColor)
         case matchColor(MatchColor)
         case equalize(EqualizeArea)
+        case matting(Matting)
 
         /// The History step, as Photoshop names it.
         public var label: String {
@@ -205,10 +206,11 @@ public enum PixelAdjust {
             case .replaceColor: "Replace Color"
             case .matchColor: "Match Color"
             case .equalize: "Equalize"
+            case .matting(let m): m.label
             }
         }
-        /// Not in a Grayscale document (Equalize is).
-        public var needsColor: Bool { if case .equalize = self { false } else { true } }
+        /// Not in a Grayscale document (Equalize and Matting are).
+        public var needsColor: Bool { switch self { case .equalize, .matting: false; default: true } }
     }
 
     /// The new pixels for `p` (any size), before the selection limits them.
@@ -219,6 +221,7 @@ public enum PixelAdjust {
         case .equalize(let area):
             let new = Equalize.apply(p, measured: sel, space: doc.canvas.colorSpace, bits: doc.canvas.bitDepth)
             return mix(p, new, area == .selectedAreaOnly ? sel : nil)
+        case .matting(let m): return mix(p, m.apply(to: p), sel)
         }
     }
 

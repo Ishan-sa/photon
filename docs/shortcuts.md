@@ -349,6 +349,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌘/ | Lock layers |
 | ⌘, | Hide layers |
 | ⌥⌘A | Select all layers |
+| ⌥⇧⌘F | Find Layers: the Layers panel filtered by name |
 | ⌥] / ⌥[ | Select next / previous layer |
 | ⇧⌥] / ⇧⌥[ | Add the next / previous layer to the selection |
 | ⌥. / ⌥, | Select top / bottom layer |

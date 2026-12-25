@@ -89,12 +89,16 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `layer.new` · `layer.newDialog` · Solid Color… · Gradient… · Pattern… · Pattern Fill… | `photon_doc_add_layer` | |
 | `layer.viaCopy` · `layer.viaCut` | `photon_doc_area` | `copy-to-layer`, `cut-to-layer` |
 | Layer from Background… · Convert to Layer | `photon_doc_set` | `isBackground=false` |
-| Duplicate Layer · Duplicate Layer… · Duplicate Layers · Delete Layer · Delete Layers · Delete · `layer.group` · Group from Layers · Group from Layers… · `layer.ungroup` · Ungroup Layers · `layer.front` · `layer.forward` · `layer.backward` · `layer.back` | `photon_doc_arrange` | |
+| Duplicate Layer · Duplicate Layer… · Duplicate Layers · Delete Layer · Delete Layers · Delete · Layer · Hidden Layers · Reverse · Unite Shapes · Subtract Front Shape · Unite Shapes at Overlap · Subtract Shapes at Overlap · `layer.group` · Group from Layers · Group from Layers… · `layer.ungroup` · Ungroup Layers · `layer.front` · `layer.forward` · `layer.backward` · `layer.back` | `photon_doc_arrange` | `reverse`, `delete-hidden`; Combine Shapes is `unite`, `subtract-front`, `intersect`, `exclude` |
 | `layer.hide` · `layer.lock` · `layer.lockTransparency` · `layer.blendNext` · `layer.blendPrevious` · Pass Through · Reset · Use Foreground Color | `photon_doc_set` | |
+| Rename Layer… · Layer Content Options… | `photon_doc_set` | `name=`, and the layer's own values |
+| Color Decontaminate… · Defringe… · Remove Black Matte · Remove White Matte | `photon_doc_matting` | |
+| Disable Smart Filters · Enable Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Clear Smart Filters | `photon_doc_filter` | |
+| `layer.find` · Isolate Layers | `photon_doc_info` | `filter`: what the Layers panel's filter bar picks |
 | `layer.clip` · Create Clipping Mask · Release Clipping Mask | `photon_doc_clip` | |
 | `layer.merge` · Merge Down · `layer.mergeVisible` · Merge Visible · `layer.stampVisible` · Flatten Image | `photon_doc_merge` | |
 | Link Layers · Unlink Layers · Select Linked Layers | `photon_doc_link_layers` | |
-| Hide All · Reveal Selection · Hide Selection · Add Mask · Apply · Apply Layer Mask · Disable · Enable · Disable Layer Mask · Enable Layer Mask · Link · Unlink · Invert · Delete Layer Mask · Subject · Sky · Background · People · Luminance Range | `photon_doc_mask` | `selection:` takes any selection, `selection:saved:<name>` too |
+| Hide All · Reveal Selection · Hide Selection · From Transparency · Add Mask · Apply · Apply Layer Mask · Disable · Enable · Disable Layer Mask · Enable Layer Mask · Link · Unlink · Invert · Delete Layer Mask · Subject · Sky · Background · People · Luminance Range | `photon_doc_mask` | `selection:` takes any selection, `selection:saved:<name>` too |
 | Current Path · Disable Vector Mask · Enable Vector Mask · Delete Vector Mask · Make Vector Mask · `path.vectorMask` | `photon_doc_vector_mask` | |
 | Rasterize · Rasterize Layer · Rasterize Layer Style · Rasterize Vector Mask · Rasterize Type Layer · `type.rasterize` | `photon_doc_rasterize` | |
 | Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Show All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
@@ -120,7 +124,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Focus Area… · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `focus`, `layer:`…) or a saved one |
+| `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · Grow · Similar · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Focus Area… · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `focus`, `layer:`…) or a saved one |
 | Edit in Quick Mask Mode · Exit Quick Mask | `photon_doc_selection` | `brush:` paints a selection |
 | `select.selectAndMask` · Select and Mask… | `photon_doc_refine_mask` | Every output; the Refine Edge Brush is left out (below) |
 | `selection.makeWorkPath` | `photon_doc_selection` | `work-path` |
@@ -195,7 +199,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `edit.undo` · `edit.redo` · Undo · Redo · Undo % · Redo % · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |
 | `edit.transformAgain` | — | Repeats the last transform made on screen: give the same values again |
 | `select.deselect` · `select.reselect` · Clear Selection | — | There's no current selection to drop: each command names its own |
-| `layer.selectAll` · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `channel.select` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
+| `layer.selectAll` · Deselect Layers · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `channel.select` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |

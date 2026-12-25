@@ -71,6 +71,14 @@ enum DocColorTools {
                 "doc": DocTools.doc, "layer": DocTools.layer, "selection": selection,
                 "whole": prop("boolean", "Equalize the entire image based on the selected area."), "rasterize": rasterize,
              ], required: ["doc", "layer"], positionals: ["doc", "layer"], aliases: [:], run: equalize),
+        Tool(name: "photon_doc_matting", command: "doc matting",
+             summary: "Layer ▸ Matting on a cut-out's pixel layer: its transparency stays, the colours of its edge are cleaned. defringe: half-transparent pixels and the solid ones within `width` px of them take the colour further in. decontaminate: half-transparent pixels fade to the nearest solid colour by `amount`. remove-black, remove-white: for a cut-out smoothed against black or white, that colour is taken back out.",
+             properties: [
+                "doc": DocTools.doc, "layer": DocTools.layer,
+                "action": prop("string", "defringe (default), decontaminate, remove-black or remove-white.", ["enum": ["defringe", "decontaminate", "remove-black", "remove-white"]]),
+                "width": prop("number", "defringe: 1–200 px (default 1)."), "amount": prop("number", "decontaminate: 0–100 percent (default 100)."),
+                "selection": selection, "rasterize": rasterize,
+             ], required: ["doc", "layer"], positionals: ["doc", "layer", "action"], aliases: [:], run: matting),
         Tool(name: "photon_doc_apply_image", command: "doc apply-image",
              summary: "Image ▸ Apply Image: blends a layer, the merged image or one channel (of this document, or another .photon document with the same pixel size) into a layer's pixels, or into its layer mask (target mask: a luminosity mask is the merged image with blending normal). Layers are read with their smart filters, without their masks, styles and opacity. Frequency separation: put blurred layer Low under a sharp copy High, then apply Low to High with blending subtract, scale 2, offset 128, and set High to Linear Light.",
              properties: [
@@ -322,6 +330,21 @@ enum DocColorTools {
         } else if a.has("source_layer") || a.has("source_selection") { throw AgentError.badArgument("source_layer and source_selection go with a .photon document.") }
         guard let st = ColorStatistics(pixels!, selection: sel) else { throw AgentError.badArgument("The source has no pixels there.") }
         return (st, name)
+    }
+
+    static func matting(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let l = try DocOperations.resolve(d.doc, try a.string("layer"))
+        guard !l.isBackground else { throw AgentError.badArgument("The Background has no transparent edge to clean.") }
+        let m: Matting
+        switch try a.optString("action") ?? "defringe" {
+        case "defringe": m = .defringe(try number(a, "width", 1, Matting.widths))
+        case "decontaminate": m = .decontaminate(try number(a, "amount", 100, 0...100) / 100)
+        case "remove-black": m = .removeBlackMatte
+        case "remove-white": m = .removeWhiteMatte
+        default: throw AgentError.badArgument("“action” is defringe, decontaminate, remove-black or remove-white.")
+        }
+        return try run(.matting(m), a, &d, l)
     }
 
     static func equalize(_ a: Arguments) throws -> ToolOutput {

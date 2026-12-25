@@ -188,9 +188,20 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "layer.viaCut")
             }
             PSMenuItem(id: "layer.duplicate")
-            PSMenuItem(id: "layer.delete")
+            Menu("Delete") { PSMenuItems(["layer.delete", "layer.deleteHidden"]) }
+            PSMenuItem(id: "layer.rename")
             Divider()
             Menu("Layer Style") { LayerStyleMenuItems(doc: doc) }   // styles agent
+            Menu("Smart Filter") {
+                let l = doc?.activeLayer
+                PSMenuItem(id: "smartFilter.enable", title: l?.filters.contains { $0.enabled } == false ? "Enable Smart Filters" : "Disable Smart Filters")
+                PSMenuItem(id: "smartFilter.mask", title: l?.filterMask == nil ? "Add Filter Mask" : "Delete Filter Mask")
+                PSMenuItem(id: "smartFilter.maskEnable", title: l?.filterMask?.enabled == false ? "Enable Filter Mask" : "Disable Filter Mask")
+                Divider()
+                PSMenuItem(id: "smartFilter.clear")
+            }
+            .disabled(doc?.activeLayer?.filters.isEmpty != false)
+            Divider()
             Menu("New Fill Layer") {
                 PSMenuItems(["fillLayer.solid", "fillLayer.gradient", "fillLayer.pattern"])
             }
@@ -202,10 +213,11 @@ struct PSMenus: Commands {
             }
             }
             Group {
+            PSMenuItem(id: "layer.contentOptions")
             Divider()
             Menu("Layer Mask") {
                 let m = doc?.activeLayer?.mask
-                PSMenuItems(["layerMask.revealAll", "layerMask.hideAll", "layerMask.revealSelection", "layerMask.hideSelection"])
+                PSMenuItems(["layerMask.revealAll", "layerMask.hideAll", "layerMask.revealSelection", "layerMask.hideSelection", "layerMask.fromTransparency"])
                 Divider()
                 PSMenuItems(["layerMask.delete", "layerMask.apply"])
                 Divider()
@@ -245,7 +257,11 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "layer.forward")
                 PSMenuItem(id: "layer.backward")
                 PSMenuItem(id: "layer.back")
+                Divider()
+                PSMenuItem(id: "layer.reverse")
             }
+            Menu("Combine Shapes") { PSMenuItems(["shapes.unite", "shapes.subtract", "shapes.intersect", "shapes.exclude"]) }
+                .disabled(!PSShortcutActions.isEnabled("shapes.unite"))
             AlignMenus()
             }
             Group {
@@ -258,6 +274,13 @@ struct PSMenus: Commands {
             PSMenuItem(id: "layer.mergeVisible")
             PSMenuItem(id: "layer.stampVisible")
             PSMenuItem(id: "layer.flatten")
+            Divider()
+            Menu("Matting") {
+                PSMenuItems(["matting.decontaminate", "matting.defringe"])
+                Divider()
+                PSMenuItems(["matting.black", "matting.white"])
+            }
+            .disabled(!PSShortcutActions.isEnabled("matting.black"))
             }
         }
         CommandMenu("Type") {
@@ -276,6 +299,8 @@ struct PSMenus: Commands {
             Group {
             Divider()
             PSMenuItem(id: "layer.selectAll", title: "All Layers")
+            PSMenuItems(["layer.deselect", "layer.find"])
+            PSMenuItem(id: "layer.isolate", title: (LayersPanelState.shared.isIsolating(doc) ? "✓ " : "") + "Isolate Layers")
             Divider()
             // smart-selection agent: Color Range, Subject, Sky, Modify (and the W tools' options bars)
             let _ = SmartSelectionOptions.install()
@@ -287,6 +312,7 @@ struct PSMenus: Commands {
                 PSMenuItems(["select.border", "select.smooth", "select.expand", "select.contract", "select.feather"])
             }
             .disabled(doc?.selection == nil)
+            PSMenuItems(["select.grow", "select.similar"])
             Divider()
             PSMenuItem(id: "select.transformSelection")                    // pixels & colour agent
             Divider()

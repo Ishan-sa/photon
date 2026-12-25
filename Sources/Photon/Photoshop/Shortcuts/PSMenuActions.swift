@@ -26,6 +26,7 @@ import SwiftUI
         switch family {
         case "style": if let a = style(name) { return a }
         case "adjustmentLayer": if let k = Adjustment.Kind(rawValue: name) { return Action(enabled: { doc?.has(k) == true }, run: d { $0.newAdjustmentLayer(k) }) }
+        case "layerMask" where name == "fromTransparency": break                    // LayerMenuCommands
         case "layerMask", "vectorMask": return mask(family, name)
         case "smartObject": return smartObject(name)
         case "videoLayer": return Action(enabled: { doc != nil && doc?.document.animation == nil }) { _ in doc?.chooseVideoLayer() }
@@ -42,6 +43,7 @@ import SwiftUI
         default: break
         }
 
+        if let a = LayerMenuCommands.action(id, doc) { return a }
         switch id {
         // File
         case "file.placeEmbedded": return on { session.placeEmbedded(into: $0) }

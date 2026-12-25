@@ -343,6 +343,15 @@ public enum DocOperations {
             let l = try resolve(d.doc, ref)
             return ToolOutput(["doc": .string(d.url.path), "layer": try describe(l, d.doc, index: idx, full: true, renderer: seen)])
         }
+        if let words = try a.optString("filter") {
+            guard let f = LayerFilter(words) else { throw AgentError.badArgument("“filter” is \(LayerFilter.help).") }
+            let found = DocumentLayerOps.displayOrder(d.doc).compactMap { d.doc.layer($0) }.filter { f.matches($0, in: d.doc, package: d.package) }
+            return ToolOutput(["doc": .string(d.url.path), "count": .number(Double(found.count)), "layers": .array(try found.map { l in
+                guard case .object(var o) = try describe(l, d.doc, index: idx, renderer: seen) else { return .null }
+                o["children"] = nil                     // a group's layers are listed when they match themselves
+                return .object(o)
+            })])
+        }
         var o: [String: JSON] = [
             "doc": .string(d.url.path), "canvas": canvasJSON(d.doc.canvas),
             "layerCount": .number(Double(d.doc.allLayers.count)),
@@ -717,7 +726,7 @@ public enum DocOperations {
     // MARK: doc mask
 
     /// Words `doc mask` takes besides mask specs.
-    static let maskActions: Set<String> = ["enable", "disable", "link", "unlink", "apply", "delete", "remove", "none", "clear", "invert"]
+    static let maskActions: Set<String> = ["enable", "disable", "link", "unlink", "apply", "delete", "remove", "none", "clear", "invert", "from-transparency"]
 
     /// `doc mask <doc> <layer> …`: specs (reveal, hide, mask specs, selection:<shape>) make a new
     /// mask; actions (enable, disable, link, unlink, invert, density=…, feather=…) change it; apply
@@ -748,6 +757,13 @@ public enum DocOperations {
                 continue
             }
             shapes.append(w)
+        }
+        if actions.contains("from-transparency") {
+            guard actions == ["from-transparency"], shapes.isEmpty, object == nil else { throw AgentError.badArgument("from-transparency makes the whole mask; it goes alone.") }
+            if d.doc.canvas.isFloat { throw FloatDocumentError.command("From Transparency") }
+            do { try PixelAdjust.maskFromTransparency(l.id, in: &d.doc, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }
+            try save(d)
+            return try result(d, ["fromTransparency": true], layer: l.id)
         }
         if actions.contains("delete") {
             guard actions == ["delete"], shapes.isEmpty, object == nil else { throw AgentError.badArgument("delete removes the mask; it goes alone.") }
@@ -1016,8 +1032,14 @@ public enum DocOperations {
         let action = try a.string("action")
         var refs = try a.strings("layers")
         if let one = try a.optString("layer") { refs.insert(one, at: 0) }
-        guard !refs.isEmpty else { throw AgentError.badArgument("Name the layer(s) to \(action).") }
         var d = try open(a)
+        if action == "delete-hidden" {
+            guard refs.isEmpty else { throw AgentError.badArgument("delete-hidden deletes every hidden layer; name none.") }
+            let ids = DocumentLayerOps.hiddenLayers(in: d.doc)
+            guard !ids.isEmpty else { throw AgentError.badArgument("No layer is hidden.") }
+            refs = ids.map(\.uuidString)
+        }
+        guard !refs.isEmpty else { throw AgentError.badArgument("Name the layer(s) to \(action).") }
         let layers = try refs.map { try resolve(d.doc, $0) }
         let ids = layers.map(\.id)
         var o: [String: JSON] = [:]
@@ -1037,7 +1059,7 @@ public enum DocOperations {
         case "ungroup":
             if let l = layers.first(where: { !$0.isGroup }) { throw AgentError.badArgument("“\(l.name)” isn't a group.") }
             o["ungrouped"] = .array(DocumentLayerOps.ungroup(ids, in: &d.doc).map { .string($0.uuidString) })
-        case "delete":
+        case "delete", "delete-hidden":
             guard DocumentLayerOps.canDelete(ids, in: d.doc) else {
                 throw AgentError.badArgument("A document keeps at least one layer, as in Photoshop; add another before deleting these.")
             }
@@ -1059,18 +1081,27 @@ public enum DocOperations {
             if let n = try a.optString("name") { for id in made { d.doc.update(id) { $0.name = n } } }
             o["duplicated"] = .array(made.map { .string($0.uuidString) })
             focus = made.last
-        case "forward", "backward", "front", "back":
+        case "unite", "subtract-front", "intersect", "exclude":
+            let op: PathOperation = switch action { case "unite": .combine; case "subtract-front": .subtract; case "intersect": .intersect; default: .exclude }
+            guard let made = DocumentLayerOps.combineShapes(ids, op, in: &d.doc) else {
+                throw AgentError.badArgument("Combine Shapes takes two or more unlocked shape layers of the same group.")
+            }
+            o["combined"] = .number(Double(Set(ids).count))
+            focus = made
+        case "forward", "backward", "front", "back", "reverse":
+            if action == "reverse", !DocumentLayerOps.canReverse(ids, in: d.doc) { throw AgentError.badArgument("reverse needs two or more layers of the same group.") }
             if let b = layers.first(where: \.isBackground) { throw AgentError.badArgument("“\(b.name)” is the Background layer; it stays at the bottom.") }
             let move: DocumentLayerOps.Arrange = switch action {
             case "forward": .forward
             case "backward": .backward
             case "front": .front
+            case "reverse": .reverse
             default: .back
             }
             DocumentLayerOps.arrange(ids, move, in: &d.doc)
             focus = ids.count == 1 ? ids[0] : nil
         default:
-            throw AgentError.badArgument("“action” is move, group, ungroup, delete, duplicate, forward, backward, front or back.")
+            throw AgentError.badArgument("“action” is move, group, ungroup, delete, delete-hidden, duplicate, forward, backward, front, back, reverse, unite, subtract-front, intersect or exclude.")
         }
         try save(d)
         return try result(d, o, layer: focus)

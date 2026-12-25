@@ -65,6 +65,7 @@ import PhotonCore
         await GrayscaleSuite.run(a)                    // Image ▸ Mode ▸ Grayscale (Color/GrayscaleHarness.swift)
         await ModesSuite.run(a)                        // CMYK Color and the other print modes (Color/ModesHarness.swift)
         await AdjustmentsSuite.run(a)                  // Hue/Saturation's sliders, Use Legacy (Adjust/AdjustmentsSuite.swift)
+        await LayerMenuSuite.run(a)                    // the Select and Layer menus' smaller commands (Layers/LayerMenuSuite.swift)
         await GenerativeSuite.run(a)                   // Generative Fill, Expand, Generate Image (Generative/GenerativeHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await BrushesSuite.run(a)                      // Brush Settings, Brushes, .abr, the erasers (Brushes/BrushesHarness.swift)

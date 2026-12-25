@@ -340,6 +340,7 @@ public enum PSShortcutTable {
         e("layer.lock", "Layer", "Lock Layers", ["cmd+/"], row: "⌘/", .new, "Toggles Lock All on the selected layers."),
         e("layer.hide", "Layer", "Hide Layers", ["cmd+,"], row: "⌘,", .new, "Hides the selected layers (again: shows them). In Compose ⌘, no longer opens Photon's Settings (the app menu item still does); Photoshop's Preferences are ⌘K."),
         e("layer.selectAll", "Layer", "Select All Layers", ["opt+cmd+a"], row: "⌥⌘A"),
+        e("layer.find", "Layer", "Find Layers", ["opt+shift+cmd+f"], row: "⌥⇧⌘F", .new, "Shows the Layers panel filtered by name, with the keyboard in the field."),
         e("layer.selectNext", "Layer", "Select Next Layer (up)", ["opt+]"], row: "⌥] / ⌥[", .new),
         e("layer.selectPrevious", "Layer", "Select Previous Layer (down)", ["opt+["], row: "⌥] / ⌥[", .new),
         e("layer.addNext", "Layer", "Add Next Layer to Selection", ["shift+opt+]"], row: "⇧⌥] / ⇧⌥[", .new),

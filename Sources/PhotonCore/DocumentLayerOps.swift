@@ -212,7 +212,7 @@ public enum DocumentLayerOps {
 
     // MARK: - Arrange
 
-    public enum Arrange: Sendable { case forward, backward, front, back }
+    public enum Arrange: Sendable { case forward, backward, front, back, reverse }
 
     /// ⌘] ⌘[ ⇧⌘] ⇧⌘[ within each layer's own group. Never below a Background, which itself never moves.
     public static func arrange(_ ids: [UUID], _ move: Arrange, in doc: inout PhotonDocument) {
@@ -242,6 +242,9 @@ public enum DocumentLayerOps {
                     if moving.contains(sibs[i].id) && !moving.contains(sibs[i - 1].id) && i - 1 >= lo { sibs.swapAt(i, i - 1) }
                     i += 1
                 }
+            case .reverse:                               // the moving layers swap places among themselves
+                let at = sibs.indices.filter { moving.contains(sibs[$0].id) }, picked = at.map { sibs[$0] }
+                for (i, l) in zip(at.reversed(), picked) { sibs[i] = l }
             }
             doc.setChildren(of: parent, sibs)
         }
