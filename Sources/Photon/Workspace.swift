@@ -97,6 +97,7 @@ final class WorkspaceController {
     var showsOptionsBar: Bool { layout.optionsBarVisible && chrome != .allHidden }
     var showsFilmstrip: Bool { layout.filmstripVisible && chrome != .allHidden }
     var showsTimeline: Bool { layout.timelineVisible && chrome == .normal }
+    var showsMeasurementLog: Bool { layout.measurementLogVisible && chrome == .normal }
     var showsFloating: Bool { chrome == .normal }
 
     /// A dock shows when it's switched on and has panels (or while a panel is dragged, as a drop zone).

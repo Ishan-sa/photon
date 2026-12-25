@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
+Rows: 213 — works 100, fixed 13, new feature 100, not applicable 0
 
 ## Tools
 
@@ -121,6 +121,7 @@ Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
 | ⇧⌘B | Auto Color | new feature | A clipped Levels layer: per-channel points plus gammas that pull the midtones neutral (Find Dark & Light Colors, Snap Neutral Midtones). |
 | ⌥⌘I | Image Size… | works |  |
 | ⌥⌘C | Canvas Size… | works |  |
+| ⇧⌘M | Record Measurements | new feature | Image ▸ Analysis: the selection, the Ruler's line or the counted markers, into Window ▸ Measurement Log. |
 
 ## Layer
 

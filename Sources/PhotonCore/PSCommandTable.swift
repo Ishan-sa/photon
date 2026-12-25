@@ -127,6 +127,11 @@ public enum PSCommandTable {
         p("image.applyImage", "Apply Image…"), p("image.calculations", "Calculations…"),
         .menu("Variables", [p("image.variables", "Define…"), p("image.dataSets", "Data Sets…")]), p("image.applyDataSet", "Apply Data Set…"),
         p("image.trap", "Trap…"),
+        .menu("Analysis", [
+            .menu("Set Measurement Scale", [p("image.measurementScaleDefault", "Default"), p("image.measurementScaleCustom", "Custom…")]),
+            .menu("Select Data Points", [p("image.measurementDataPoints", "Custom…")]),
+            k("image.recordMeasurements"), p("image.rulerTool", "Ruler Tool"), p("image.countTool", "Count Tool"), p("image.placeScaleMarker", "Place Scale Marker…"),
+        ]),
     ]
 
     private static let layer: [Item] = [
@@ -252,7 +257,7 @@ public enum PSCommandTable {
         p("window.characterStyles", "Character Styles"), p("window.paragraphStyles", "Paragraph Styles"), p("window.glyphs", "Glyphs"),
         p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
-        k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"), p("window.timeline", "Timeline"),
+        k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"), p("window.timeline", "Timeline"), p("window.measurementLog", "Measurement Log"),
         .menu("Channels Panel Menu", [
             p("channel.new", "New Channel…"), p("channel.duplicate", "Duplicate Channel…"), p("channel.delete", "Delete Channel"),
             p("channel.newSpot", "New Spot Channel…"), p("channel.mergeSpot", "Merge Spot Channel"), p("channel.options", "Channel Options…"), p("channel.split", "Split Channels"), p("channel.merge", "Merge Channels…"),

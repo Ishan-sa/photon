@@ -83,6 +83,7 @@ import PhotonCore
         defer { try? FileManager.default.removeItem(at: dir) }
         await variables(dir)
         await trap()
+        await analysis(dir)
         print("imagemenu-suite: \(passed) passed, \(failed) failed")
     }
 
@@ -216,5 +217,81 @@ import PhotonCore
         canvas(d, "trap-after")
         check("cyan and magenta are on each other at the seam, both ways", near(colour(d, 146, 20), colour(d, 153, 20), 12) && !near(colour(d, 146, 20), colour(d, 100, 20), 40), "\(colour(d, 146, 20)) \(colour(d, 153, 20)) \(colour(d, 100, 20))")
         check("yellow under cyan; itself as it was", near(colour(d, 100, 75), colour(d, 60, 75)) && !near(colour(d, 100, 57), colour(d, 100, 40), 40), "\(colour(d, 100, 57))")
+    }
+
+    // MARK: Analysis
+
+    static func analysis(_ dir: URL) async {
+        let session = DocumentSession.shared, log = MeasurementLogModel.shared
+        let menu = titles("Image", "Analysis", lines: true)
+        check("Image ▸ Analysis", menu == ["Set Measurement Scale", "Select Data Points", "-", "Record Measurements", "-", "Ruler Tool", "Count Tool", "-", "Place Scale Marker…"], "\(menu)")
+        check("its submenus", titles("Image", "Analysis", "Set Measurement Scale") == ["Default", "Custom…"] && titles("Image", "Analysis", "Select Data Points") == ["Custom…"])
+        session.newDocument(width: 900, height: 600, ppi: 72, background: .white, color: .white, colorSpace: .sRGB, name: "Site plan")
+        guard let d = session.active else { check("a document is open", false); return }
+        d.change(label: "Plan") { doc in
+            doc.layers += [block("House", CGRect(x: 120, y: 120, width: 240, height: 160), RGB(0.75, 0.55, 0.4)), block("Garage", CGRect(x: 480, y: 160, width: 120, height: 100), RGB(0.5, 0.5, 0.55))]
+        }
+        check("nothing to measure yet", !on("image.recordMeasurements"))
+
+        // the scale, with the Ruler
+        run("image.rulerTool"); check("Ruler Tool", session.tool == .ruler)
+        run("image.measurementScaleCustom"); await wait(400)
+        guard let m = MeasurementScaleModel.current else { check("Measurement Scale opens", false); return }
+        d.ruler = RulerMeasure(CGPoint(x: 120, y: 300), CGPoint(x: 360, y: 300)); await wait(300)
+        check("the Ruler's line is the pixel length", m.scale.pixelLength == 240, "\(m.scale.pixelLength)")
+        m.scale.logicalLength = 12; m.scale.units = "m"; await wait(200)
+        panel("measurement-scale")
+        m.save("Site plan"); check("a preset", m.preset == "Site plan" && m.presets.count == 1)
+        await oneStep("Measurement Scale", d) { MeasurementScaleDialog.finish(true) }
+        check("the scale is the document's", d.document.scale.factor == 20 && !AdjustPanel.isOpen)
+
+        // Ruler, selection, counts
+        let steps = d.undoStack.count
+        run("image.recordMeasurements"); await wait(300)
+        check("the Ruler: 12 m, and the log opens", log.sheet.rows.count == 1 && log.sheet.rows[0].numbers["length"] == 12 && MeasurementLogUI.isShowing, "\(log.sheet.rows)")
+        session.tool = .rectMarquee; d.ruler = nil
+        let c = d.document.size
+        let house = DocumentSelection.rect(CGRect(x: 120, y: 120, width: 240, height: 160), canvas: c), garage = DocumentSelection.rect(CGRect(x: 480, y: 160, width: 120, height: 100), canvas: c)
+        if case .mask(let m) = DocumentSelection.combine(house, garage, op: .add) { d.selection = m }
+        run("image.recordMeasurements"); await wait(400)
+        let r = log.sheet.rows
+        check("two buildings: a total and a row each", r.map(\.label).suffix(3) == ["Measurement 2", "Measurement 2 - Feature 1", "Measurement 2 - Feature 2"] && r.count == 4 && r[1].numbers["area"] == 126 && r[2].numbers["area"] == 96 && r[3].numbers["perimeter"] == 22, "\(r.map(\.numbers))")
+        run("image.countTool"); check("Count Tool", session.tool == .count)
+        d.selection = nil
+        d.change(label: "Count") { doc in var g = CountGroup(name: "Trees"); g.markers = [CGPoint(x: 700, y: 100), CGPoint(x: 740, y: 180), CGPoint(x: 660, y: 300)].map { .init($0) }; doc.counts = [g] }
+        run("image.recordMeasurements"); await wait(300)
+        check("three trees", log.sheet.rows.last?.numbers["count"] == 3 && log.sheet.rows.last?.texts["source"] == "Count Tool")
+        check("measuring isn't an edit", d.undoStack.count == steps + 1)
+
+        // the panel
+        log.sort(by: .area); check("sorted by area, what has none last", log.rows.first?.numbers["area"] == 30 && log.rows.last?.has(.area) == false)
+        log.sort(by: .area); check("and the other way", log.rows.first?.numbers["area"] == 126)
+        log.click(log.rows[1].id); log.click(log.rows[2].id, .shift)
+        await wait(400)
+        save(NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }?.contentView, "measurement-log")
+        // its other columns
+        func scrollers(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrollers) }
+        let window = NSApp.windows.first { $0.isVisible && !($0 is NSPanel) }
+        if let s = window?.contentView.map(scrollers)?.first(where: { ($0.documentView?.frame.width ?? 0) > 1600 }), let v = s.documentView {
+            s.contentView.scroll(to: CGPoint(x: v.frame.width - s.contentSize.width, y: 0)); s.reflectScrolledClipView(s.contentView); await wait(300)
+            save(window?.contentView, "measurement-log-right")
+        }
+        let out = dir.appendingPathComponent("measurements.txt")
+        try? MeasurementSheet.export(log.exported, columns: log.columns, to: out)
+        let t = (try? String(contentsOf: out, encoding: .utf16)) ?? ""
+        check("the two rows picked go out as text", t.components(separatedBy: "\n").count == 4 && t.hasPrefix("Label\tDate and Time\tDocument\tSource\tScale\t"), t)
+        log.deletePicked(); check("Delete", log.sheet.rows.count == 3 && log.picked.isEmpty)
+
+        // data points and the marker
+        run("image.measurementDataPoints"); await wait(400); check("Select Data Points opens", PSDialog.isOpen); sheet("data-points"); PSDialog.closeCurrent(); await wait()
+        run("image.placeScaleMarker"); await wait(400); check("Scale Marker opens", PSDialog.isOpen); sheet("scale-marker"); PSDialog.closeCurrent(); await wait()
+        var k = ScaleMarker(); k.length = 5; k.fontSize = 18
+        await oneStep("Scale Marker", d) { d.placeScaleMarker(k, replacing: true) }
+        check("one group of two layers", ScaleMarker.markers(in: d.document).count == 1 && d.document.layers.last?.name == "Measurement Scale Marker" && d.document.layers.last?.children.count == 2)
+        canvas(d, "scale-marker-canvas")
+        await oneStep("Default scale", d) { run("image.measurementScaleDefault") }
+        check("1 pixel is 1 pixel", d.document.scale == .standard)
+        run("window.measurementLog"); await wait(); check("Window ▸ Measurement Log closes it", !MeasurementLogUI.isShowing)
+        run("window.measurementLog"); check("and opens it", MeasurementLogUI.isShowing); MeasurementLogUI.toggle()
     }
 }

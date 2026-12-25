@@ -96,6 +96,7 @@ public enum PSDExport {
         var r = b.report
         r.notes += b.lostSettings
         if !doc.dataSets.isEmpty || !doc.variables.isEmpty { r.notes.append("The variables and data sets aren't saved in the PSD.") }
+        if doc.measurementScale != nil { r.notes.append("The measurement scale isn't saved in the PSD.") }
         let left = doc.savedSelections.dropFirst(alphas.count)
         if !left.isEmpty { r.notes.append("A PSD has at most \(PSDChannels.most) channels: \(left.map(\.name).joined(separator: ", ")) left out.") }
         let looks = doc.comps.filter(\.appearance).map(\.name)

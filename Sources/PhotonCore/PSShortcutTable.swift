@@ -317,6 +317,8 @@ public enum PSShortcutTable {
           "A clipped Levels layer: per-channel points plus gammas that pull the midtones neutral (Find Dark & Light Colors, Snap Neutral Midtones)."),
         e("image.imageSize", "Image", "Image Size…", ["opt+cmd+i"], row: "⌥⌘I"),
         e("image.canvasSize", "Image", "Canvas Size…", ["opt+cmd+c"], row: "⌥⌘C"),
+        e("image.recordMeasurements", "Image", "Record Measurements", ["shift+cmd+m"], row: "⇧⌘M", .new,
+          "Image ▸ Analysis: the selection, the Ruler's line or the counted markers, into Window ▸ Measurement Log."),
     ]
 
     static let adjustmentNote = "Photon is non-destructive: adds the adjustment layer clipped to the active layer and opens Properties (Photoshop's destructive version can't touch smart objects anyway)."

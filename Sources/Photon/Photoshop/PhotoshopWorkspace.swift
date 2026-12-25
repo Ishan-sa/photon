@@ -76,6 +76,10 @@ struct PhotoshopWorkspace: View {
                             Rectangle().fill(PSLook.line).frame(height: 1)
                             TimelinePanel(doc: doc).id(ObjectIdentifier(doc))
                         }
+                        if ws.showsMeasurementLog {
+                            Rectangle().fill(PSLook.line).frame(height: 1)
+                            MeasurementLogPanel(doc: doc)
+                        }
                     }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)

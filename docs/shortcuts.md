@@ -331,6 +331,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘B | Auto Color |
 | ⌥⌘I | Image Size |
 | ⌥⌘C | Canvas Size |
+| ⇧⌘M | Record Measurements |
 
 ### Layer
 | Keys | Action |

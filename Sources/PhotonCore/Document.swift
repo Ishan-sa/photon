@@ -52,6 +52,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     /// Image ▸ Variables' data sets, and the one applied last (ImageMenu/LayerVariables.swift).
     public var dataSets: [DataSet] = []
     public var appliedDataSet: UUID?
+    /// Image ▸ Analysis ▸ Set Measurement Scale (ImageMenu/Measurement.swift); nil = Default.
+    public var measurementScale: MeasurementScale?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -84,6 +86,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         video = (try? c.decodeIfPresent(VideoTimeline.self, forKey: .video)) ?? nil
         dataSets = (try? c.decodeIfPresent(LossyArray<DataSet>.self, forKey: .dataSets))?.values ?? []
         appliedDataSet = (try? c.decodeIfPresent(UUID.self, forKey: .appliedDataSet)) ?? nil
+        measurementScale = (try? c.decodeIfPresent(MeasurementScale.self, forKey: .measurementScale)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }

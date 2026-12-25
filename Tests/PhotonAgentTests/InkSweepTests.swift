@@ -141,6 +141,8 @@ enum InkSweep {
                                                                                                           ("variables", ["action": "add", "name": "One", "values": ["art": "$tif"]])]),
             c("variables", ["action": "export", "out": "$out"], after: [("variables", ["action": "define", "layer": "Word", "text": "word"]), ("variables", ["action": "add", "name": "One", "values": ["word": "Other"]])]),
             c("trap", ["width": 2], lab: .refuses("CMYK")),
+            c("measurement", ["doc": "$doc", "action": "record", "selection": ["rect:10,10,40,30"]]),
+            c("measurement", ["doc": "$doc", "action": "marker", "length": 40], .within(CGRect(x: 0, y: 130, width: 80, height: 100), "the marker")),
             c("layer_comp", ["action": "export", "folder": "$out", "format": "tif"], after: [("layer_comp", ["action": "add", "name": "One"])]),
             c("layer_comp", ["action": "export", "folder": "$out", "format": "psd"], after: [("layer_comp", ["action": "add", "name": "One"])]),
             c("merge", ["action": "down", "layers": "Word"]), c("merge", ["action": "visible"]), c("merge", ["action": "stamp"]), c("merge", ["action": "flatten"]),

@@ -200,6 +200,18 @@ struct PSMenus: Commands {
             PSMenuItem(id: "image.applyDataSet")
             Divider()
             PSMenuItem(id: "image.trap")
+            Divider()
+            Menu("Analysis") {
+                Menu("Set Measurement Scale") { PSMenuItems(["image.measurementScaleDefault", "image.measurementScaleCustom"]) }
+                Menu("Select Data Points") { PSMenuItem(id: "image.measurementDataPoints") }
+                Divider()
+                PSMenuItem(id: "image.recordMeasurements")
+                Divider()
+                PSMenuItems(["image.rulerTool", "image.countTool"])
+                Divider()
+                PSMenuItem(id: "image.placeScaleMarker")
+            }
+            .disabled(doc == nil)
         }
         CommandMenu("Layer") {
             Group {

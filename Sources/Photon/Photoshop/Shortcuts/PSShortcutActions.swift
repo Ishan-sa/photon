@@ -159,6 +159,7 @@ import SwiftUI
         case "image.autoColor": return Action(enabled: { hasLayer() && doc?.canvas.isRGB == true && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
+        case "image.recordMeasurements": return Action(enabled: { doc?.measurementSource != nil }, run: d { $0.recordMeasurements() })
         // Layer
         case "layer.newDialog": return Action(enabled: hasDoc, run: d { PSNewLayerDialog.present($0) })
         case "layer.new": return Action(enabled: hasDoc, run: d { $0.newPixelLayer() })
