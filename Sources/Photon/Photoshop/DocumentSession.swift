@@ -8,8 +8,16 @@ import PhotonCore
 final class DocumentSession {
     static let shared = DocumentSession()
 
-    var documents: [DocumentModel] = []
-    var activeID: UUID?
+    var documents: [DocumentModel] = [] { didSet { syncViews() } }
+    var activeID: UUID? { didSet { if let v = activeView { panes.show(v.id) } } }
+    /// The documents' windows, and how they lie (Arrange/DocViews.swift).
+    var views: [DocView] = []
+    var panes = DocPanes()
+    var activeViewID: UUID?
+    var tabDrag: DocTabDrag?
+    /// Scroll All Windows and Zoom All Windows, in the options bar.
+    var scrollAll = false
+    var zoomAll = false
     var active: DocumentModel? { documents.first { $0.id == activeID } ?? documents.last }
 
     /// The Lightroom side (the library), for Edit in Photoshop and the filmstrip.
@@ -71,15 +79,19 @@ final class DocumentSession {
     /// Takes a document out of the tabs (no prompts; `close` in the files extension asks first).
     func remove(_ doc: DocumentModel) {
         guard let i = documents.firstIndex(where: { $0.id == doc.id }) else { return }
+        let pane = activeView.flatMap { panes.pane(of: $0.id)?.id }
         documents.remove(at: i)
         CloneSources.shared.forget(doc)
-        if activeID == doc.id { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
+        guard activeID == doc.id else { return }
+        // the tab that took its place, else the document next to it
+        if let v = view(panes.panes.first { $0.id == pane }?.front) { activate(v) } else { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
     }
 
     /// Next/previous tab (⌃Tab / ⌃⇧Tab).
     func cycleTabs(forward: Bool) {
-        guard documents.count > 1, let a = active, let i = documents.firstIndex(where: { $0.id == a.id }) else { return }
-        activeID = documents[(i + (forward ? 1 : documents.count - 1)) % documents.count].id
+        let all = panes.windows
+        guard all.count > 1, let a = activeView, let i = all.firstIndex(of: a.id) else { return }
+        if let v = view(all[(i + (forward ? 1 : all.count - 1)) % all.count]) { activate(v) }
     }
 
     func swapColors() { swap(&chosenForeground, &chosenBackground) }

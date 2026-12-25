@@ -483,6 +483,17 @@ The photos aren't changed. It starts from the RAW files or photos as shot, witho
 
 Adobe doesn't publish how its HDR Toning works, so Photon's gives a similar result, not the same numbers. The preview settings in a PSD from Photoshop aren't read either; the picture itself is.
 
+## Documents side by side
+
+**Window ▸ Arrange** shows several documents at once: **Tile All Vertically** and **Horizontally**, **2-up** to **6-up**, or **Tile** for as many as there are. Each part has its own tabs. Drag a tab into another part to move it there, drag the line between two parts to give one more room, and **Consolidate All to Tabs** goes back to a single row of tabs.
+
+**New Window for “…”** opens the same document a second time, with a zoom and place of its own: work close up in one and see the whole picture in the other. What you do shows in both. ⌘W closes the window; the document closes with its last one.
+
+A click in another window makes it the active one. Scrolling or pinching over a window moves that one without making it active.
+
+- **Match Zoom, Match Location, Match Rotation** and **Match All** show the same part of every window as in the active one, for comparing two versions.
+- With the Hand tool, **Scroll All Windows** in the options bar (or ⇧ while dragging) moves them together; the Zoom tool has **Zoom All Windows**.
+
 ## Navigator and Clone Source
 
 **Window ▸ Navigator** shows the whole picture with a box round the part you see. Drag the box to move, click to go somewhere, ⌘-drag to zoom to an area. Below it are the zoom in percent, a slider and buttons for the next step out and in. The menu changes the box's colour.

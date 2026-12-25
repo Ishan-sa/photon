@@ -36,6 +36,8 @@ import SwiftUI
         case "blurGallery": return blurGallery(name)
         case "snapTo": return snapTo(name)
         case "window": return window(name)
+        case "arrange":
+            if let k = DocPanes.Arrangement(rawValue: name) { return Action(enabled: { session.views.count >= k.needs }) { _ in session.arrange(k) } }
         case "filter":
             if let k = SmartFilterKind(rawValue: name) {
                 return Action(enabled: { doc?.canRunFilter(k) == true && SmartFilterDialog.current == nil }) { _ in SmartFilterDialog.open(k, in: doc) }
@@ -210,6 +212,12 @@ import SwiftUI
         case "selection.load": return Action(enabled: { doc?.document.savedSelections.isEmpty == false }) { _ in SelectionUI.shared.sheet = .load }
         // Filter
         case "filter.convert": return Action(enabled: { doc?.canConvertForSmartFilters == true }, run: d { $0.convertForSmartFilters() })
+        // Window ▸ Arrange
+        case "arrange.newWindow": return on { _ in session.newWindow() }
+        case "arrange.matchZoom": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.zoom) }
+        case "arrange.matchLocation": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.location) }
+        case "arrange.matchRotation": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.rotation) }
+        case "arrange.matchAll": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.all) }
         // View
         case "screenMode.standard": return Action { _ in PSScreenMode.set(.standard) }
         case "screenMode.menuBar": return Action { _ in PSScreenMode.set(.fullWithMenuBar) }

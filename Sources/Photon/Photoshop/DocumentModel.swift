@@ -84,7 +84,8 @@ final class DocumentModel: Identifiable {
     @ObservationIgnored let brushSpot = BrushSpot()
     var retouchState = RetouchToolState()
 
-    // View (per document, like Photoshop's tabs).
+    // View: the one of the document's window that was last worked in (Arrange/DocViews.swift).
+    var shownViewID: UUID?
     /// nil = fit on screen; 1 = 100%.
     var zoom: CGFloat?
     /// Offset of the canvas centre from the view centre, view points.
@@ -212,7 +213,7 @@ final class DocumentModel: Identifiable {
     /// The canvas draws again though the document is the same (`shownDocument` isn't).
     func redraw() {
         storedRevision &+= 1
-        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.documentChanged() }
+        for v in DocCanvasNSView.everyone where v.doc === self { v.documentChanged() }
         if maskToolState.showOverlay || maskToolState.viewMaskOnly { withMutation(keyPath: \.liveTick) { storedLiveTick &+= 1 } }
     }
 
@@ -223,7 +224,7 @@ final class DocumentModel: Identifiable {
         storedDocument = d
         storedRevision &+= 1
         quietChanges = true
-        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.documentChanged() }
+        for v in DocCanvasNSView.everyone where v.doc === self { v.documentChanged() }
         return true
     }
 
@@ -313,7 +314,7 @@ final class DocumentModel: Identifiable {
         ruler = ruler?.mapped(at)
         ColorSamplers.shared.map(self, at)
         CloneSources.shared.map(self, at)
-        for v in DocCanvasNSView.live.allObjects where v.doc === self { v.canvasMoved(by: map) }
+        for v in DocCanvasNSView.everyone where v.doc === self { v.canvasMoved(by: map) }
     }
 
     func undo() {

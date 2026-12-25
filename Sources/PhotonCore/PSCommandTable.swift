@@ -276,6 +276,10 @@ public enum PSCommandTable {
     ]
 
     private static let window: [Item] = [
+        .menu("Arrange", DocPanes.Arrangement.allCases.map { p("arrange.\($0.rawValue)", $0.label) } + [
+            p("arrange.matchZoom", "Match Zoom"), p("arrange.matchLocation", "Match Location"), p("arrange.matchRotation", "Match Rotation"), p("arrange.matchAll", "Match All"),
+            p("arrange.newWindow", "New Window"),
+        ]),
         p("window.histogram", "Histogram"), p("window.properties", "Properties"), k("panels.layers"), p("window.adjustments", "Adjustments"),
         p("window.channels", "Channels"),
         p("window.paths", "Paths"), p("window.character", "Character"), p("window.paragraph", "Paragraph"),

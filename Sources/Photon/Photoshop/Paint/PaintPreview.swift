@@ -142,7 +142,7 @@ extension Notification.Name {
             }
         }
         for t in changed { tiles[t]?.image = nil }
-        for v in DocCanvasNSView.live.allObjects { v.strokeChanged(changed) }
+        for v in DocCanvasNSView.everyone { v.strokeChanged(changed) }
     }
 
     var isActive: Bool { active }
@@ -201,7 +201,7 @@ extension Notification.Name {
         }
         guard !changed.isEmpty else { return }
         for t in changed { tiles[t]?.image = nil }
-        for v in DocCanvasNSView.live.allObjects { v.strokeChanged(changed) }
+        for v in DocCanvasNSView.everyone { v.strokeChanged(changed) }
     }
 
     /// A tile's picture, made when the screen (or a snapshot) asks for it.
@@ -242,6 +242,6 @@ extension Notification.Name {
         clip = nil
         docID = nil
         waitRevision = nil
-        if had { for v in DocCanvasNSView.live.allObjects { v.strokeCleared() } }
+        if had { for v in DocCanvasNSView.everyone { v.strokeCleared() } }
     }
 }

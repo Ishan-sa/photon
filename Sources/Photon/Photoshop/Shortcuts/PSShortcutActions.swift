@@ -111,9 +111,9 @@ import SwiftUI
         // File
         case "file.new": return Action { _ in session.sheet = .newDocument }
         case "file.open", "file.openAs": return Action { _ in session.presentOpenPanel() }
-        case "file.close": return Action { _ in if let x = doc { session.close(x) } else { NSApp.keyWindow?.performClose(nil) } }
+        case "file.close": return Action { _ in if let x = session.activeView { session.close(x) } else { NSApp.keyWindow?.performClose(nil) } }
         case "file.closeAll": return Action(enabled: { session.hasDocuments }) { _ in for x in session.documents { if !session.close(x) { break } } }
-        case "file.closeOthers": return Action(enabled: { session.documents.count > 1 }, run: d { session.closeOthers($0) })
+        case "file.closeOthers": return Action(enabled: { session.views.count > 1 }) { _ in if let x = session.activeView { session.closeOthers(x) } }
         case "file.revert": return Action(enabled: { doc.map { session.canRevert($0) } ?? false }, run: d { session.revert($0) })
         case "file.info": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { FileInfoDialog.present($0) })
         case "file.printOne": return Action(enabled: hasDoc, run: d { PSPrint.run($0, asking: false) })

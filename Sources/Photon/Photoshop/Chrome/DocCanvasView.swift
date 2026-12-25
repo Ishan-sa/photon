@@ -112,8 +112,9 @@ extension DocumentModel {
     var viewRotationDegrees: Int { Int((viewRotation * 180 / .pi).rounded()) }
 
     /// "33.3%" / "100%".
-    var zoomLabel: String {
-        let z = effectiveZoom * 100
+    var zoomLabel: String { Self.zoomLabel(effectiveZoom) }
+    static func zoomLabel(_ zoom: CGFloat) -> String {
+        let z = zoom * 100
         return z >= 10 ? String(format: "%.0f%%", z) : String(format: "%.1f%%", z)
     }
 }
@@ -221,10 +222,12 @@ extension DocumentSession {
 struct DocCanvasRepresentable: NSViewRepresentable {
     let doc: DocumentModel
     let session: DocumentSession
+    /// Set for a window that isn't the active one (Arrange/).
+    var passive: DocView?
     let state: CanvasViewState
 
     func makeNSView(context: Context) -> DocCanvasNSView {
-        let v = DocCanvasNSView()
+        let v = DocCanvasNSView(passive: passive)
         v.attach(doc: doc, session: session)
         return v
     }
@@ -240,6 +243,10 @@ struct DocCanvasRepresentable: NSViewRepresentable {
 final class DocCanvasNSView: NSView, PSCursorClient {
     /// Every live canvas view (debug snapshots, eyedropper).
     static let live = NSHashTable<DocCanvasNSView>.weakObjects()
+    /// The canvases of the windows beside the active one: they only show, and a click makes theirs active.
+    static let passives = NSHashTable<DocCanvasNSView>.weakObjects()
+    static var everyone: [DocCanvasNSView] { live.allObjects + passives.allObjects }
+    private let passive: DocView?
 
     private(set) weak var doc: DocumentModel?
     private weak var session: DocumentSession?
@@ -319,8 +326,9 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     private var gestureRotating = false
     private var tracking: NSTrackingArea?
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(passive: DocView? = nil) {
+        self.passive = passive
+        super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         layer?.backgroundColor = PSLook.pasteboard.cgColor
@@ -335,6 +343,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         layer?.addSublayer(tiles)
         layer?.addSublayer(canvasLayer)
         layer?.addSublayer(birdsEyeFrame)
+        if passive != nil { Self.passives.add(self); return }
         Self.live.add(self)
         PSModifierMonitor.register(self)
         registerForDraggedTypes([NSPasteboard.PasteboardType(PresetDrag.type)])        // swatches and gradients (Swatches/PresetPanels.swift)
@@ -351,6 +360,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             shown = nil; lastFrame = nil; imageLayer.contents = nil; tiles.image = nil; moves = []
             strokeLayer.reset()
             if PaintPreview.shared.docID == doc.id { strokeLayer.touch(PaintPreview.shared.allTiles) }
+            // the window was just made active, or stopped being it: its picture goes on showing till this canvas has its own
+            if let v = Self.everyone.first(where: { $0 !== self && $0.doc === doc && $0.window != nil && $0.lastFrame != nil }), let f = v.lastFrame, !(v.shown?.pattern ?? false) {
+                imageLayer.contents = f.surface; lastFrame = f; shown = v.shown; moves = v.moves
+            }
         }
         self.doc = doc
         self.session = session
@@ -406,7 +419,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             Self.placed += 1
             if before != (doc.viewSize, doc.viewScale, PSView.lastViewSize) { Self.changedWhilePlacing += 1 }
         }
-        let m = doc.mapping(view: bounds.size)
+        let m = passive?.mapping(in: bounds.size) ?? doc.mapping(view: bounds.size)
         mapping = m
         publishSize()
         CATransaction.begin()
@@ -417,7 +430,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         canvasLayer.setAffineTransform(m.turn)
         updateChecker()
         layoutChecker(doc, m)
-        tiles.place(m, in: bounds, on: doc.showsPattern, checker: checkerLayer.backgroundColor)
+        tiles.place(m, in: bounds, on: showsPattern, checker: checkerLayer.backgroundColor)
         if let s = shown { placeImage(rect: s.rect) }
         if PaintPreview.shared.docID == doc.id { strokeLayer.place(scale: m.scale) }
         CATransaction.commit()
@@ -442,6 +455,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     /// out. `refresh` runs inside AppKit's layout pass; changing data other views show from there
     /// asks for another pass in the middle of this one, and AppKit stops the app for it.
     private func publishSize() {
+        if let passive {
+            guard passive.size != bounds.size || (passive.leads && passive.doc.viewScale != mapping.scale) else { return }
+            AfterLayout.run(self) { v in if v.bounds.width > 0, v.window != nil { v.passive?.laidOut(v.bounds.size) } }
+            return
+        }
         guard let doc, doc.viewSize != bounds.size || PSView.lastViewSize != bounds.size || doc.viewScale != mapping.scale else { return }
         AfterLayout.run(self) { v in
             guard let doc = v.doc, v.bounds.width > 0, v.isSpeaker() else { return }
@@ -556,9 +574,15 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         return min(1, pow(2, (log2(max(s, 1e-4)) * 4).rounded(.up) / 4))
     }
 
+    private var showsPattern: Bool {
+        guard let doc else { return false }
+        guard let passive, !passive.leads else { return doc.showsPattern }
+        return passive.state.pattern && PatternPreview.canShow(doc.document)
+    }
+
     private func requestRender() {
         guard let doc, mapping.canvasSize.width > 0 else { return }
-        let canvas = CGRect(origin: .zero, size: mapping.canvasSize), pattern = doc.showsPattern
+        let canvas = CGRect(origin: .zero, size: mapping.canvasSize), pattern = showsPattern
         // a pattern's tiles are the whole canvas, however far in the view is
         let scale = pattern ? min(wantedScale, (64_000_000 / (canvas.width * canvas.height)).squareRoot()) : wantedScale
         let visible = visibleCanvasRect
@@ -625,7 +649,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             moves.removeAll { $0.revision <= key.revision }
             placeImage(rect: f.rect)
             CATransaction.commit()
-            NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision])
+            if passive == nil { NotificationCenter.default.post(name: .psCanvasShowedRevision, object: nil, userInfo: ["doc": key.docID, "revision": key.revision]) }
         }
         if let p = pending { pending = nil; p.job() } else { requestRender() }
     }
@@ -643,7 +667,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         ctx.setFillColor(PSLook.pasteboard.cgColor); ctx.fill(bounds)
         let m = mapping
         let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
-        if doc?.showsPattern == true { tiles.draw(in: ctx, m, bounds, lastFrame?.image) }
+        if showsPattern { tiles.draw(in: ctx, m, bounds, lastFrame?.image) }
         ctx.saveGState()
         ctx.translateBy(x: m.center.x, y: m.center.y)
         ctx.concatenate(m.turn)
@@ -731,6 +755,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     private static let brushTools: Set<PSTool> = [.brush, .pencil, .eraser, .backgroundEraser, .spotHealing, .healing, .remove, .cloneStamp]
 
     override func mouseDown(with e: NSEvent) {
+        if let passive { session?.activate(passive); return }
         // ⌃-click is a right-click on the Mac (⌃⌥-drag with a brush resizes it instead)
         if let session, e.modifierFlags.contains(.control), !(Self.brushTools.contains(session.tool) && e.modifierFlags.contains(.option)) {
             rightMouseDown(with: e)
@@ -869,6 +894,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     /// Right-click (or ⌃-click): Photoshop's context menu for the tool and state. It never
     /// reaches the tool, so nothing paints, moves or deselects.
     override func rightMouseDown(with e: NSEvent) {
+        if let passive { session?.activate(passive); return }
         // text being typed keeps the keyboard (the Type menu acts on its selection)
         if let doc, !TypeEditor.shared.isEditing(doc) { window?.makeFirstResponder(self) }
         contextMenu(e)
@@ -888,6 +914,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         guard let doc, let session, let d = drag else { return }
         let p = point(e)
         InfoPointer.shared.move(doc, to: mapping.toCanvas(p))                    // Info panel
+        let before = doc.viewState
+        defer { carry(d, from: before, at: p, e.modifierFlags) }
         switch d {
         case .pan(let start, let from):
             doc.setPan(CGSize(width: start.width + p.x - from.x, height: start.height + p.y - from.y))
@@ -916,6 +944,16 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         }
     }
 
+    /// The other windows go along with the Hand and Zoom tools (Scroll All Windows, Zoom All Windows, or ⇧).
+    private func carry(_ d: Drag, from before: DocViewState, at p: CGPoint, _ f: NSEvent.ModifierFlags) {
+        guard let session, session.panes.isTiled else { return }
+        switch d {
+        case .pan where session.scrollAll || f.contains(.shift): session.carryView(from: before, area: bounds.size)
+        case .zoom(_, let from, _) where session.zoomAll || f.contains(.shift): session.carryView(from: before, area: bounds.size, anchor: from)
+        default: break
+        }
+    }
+
     override func mouseUp(with e: NSEvent) {
         NSEvent.isMouseCoalescingEnabled = true
         doc?.canvasDrag = false
@@ -933,7 +971,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         case .pan:
             cursorForCurrentState().set()
         case .zoom(_, let from, let scrubbed):
-            if !scrubbed { doc.zoomStep(e.modifierFlags.contains(.option) ? -1 : 1, anchor: from) }
+            if !scrubbed {
+                let before = doc.viewState
+                doc.zoomStep(e.modifierFlags.contains(.option) ? -1 : 1, anchor: from)
+                carry(d, from: before, at: from, e.modifierFlags)
+            }
         case .rotate: break
         case .resize: session.brushResizeRing = nil
         case .guide:
@@ -947,6 +989,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     override func mouseMoved(with e: NSEvent) {
+        if passive != nil { return }
         doc?.canvasDrag = false                 // the button is up, even if its release went to a dialog
         if let doc { InfoPointer.shared.move(doc, to: mapping.toCanvas(point(e))) }   // Info panel
         defer { updateCursor() }            // hover-dependent cursors: inside the selection, handles, guides
@@ -955,6 +998,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     override func mouseExited(with e: NSEvent) {
+        if passive != nil { return }
         InfoPointer.shared.move(nil, to: nil)
         guard let doc, let session else { return }
         handler?.hover(nil, doc: doc, session: session)
@@ -965,6 +1009,11 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let p = point(e)
         let precise = e.hasPreciseScrollingDeltas
         let f = e.modifierFlags
+        if let passive {
+            let k: CGFloat = precise ? 1 : 12, d = e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY
+            if f.contains(.option) { passive.setZoom(passive.effectiveZoom * exp(d * (precise ? 0.01 : 0.1)), anchor: p) } else if f.contains(.command) || (f.contains(.shift) && !precise) { passive.panBy(d * k, 0) } else { passive.panBy(e.scrollingDeltaX * k, e.scrollingDeltaY * k) }
+            return
+        }
         if f.contains(.option) {
             // Photoshop: ⌥-scroll zooms (⌥⇧: in finer steps)
             let d = e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY
@@ -981,11 +1030,12 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     override func magnify(with e: NSEvent) {
+        if let passive { passive.setZoom(passive.effectiveZoom * (1 + e.magnification), anchor: point(e)); return }
         doc?.zoom(by: 1 + e.magnification, anchor: point(e))
     }
 
     override func rotate(with e: NSEvent) {
-        guard let doc else { return }
+        guard passive == nil, let doc else { return }
         // ignore the small twists that come with a pinch until the turn is deliberate
         if e.phase == .began { gestureRotation = 0; gestureRotating = false }
         gestureRotation += CGFloat(e.rotation)
@@ -995,10 +1045,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     // MARK: Cursor
 
-    override func cursorUpdate(with event: NSEvent) { cursorForCurrentState().set() }
+    override func cursorUpdate(with event: NSEvent) { (passive == nil ? cursorForCurrentState() : .arrow).set() }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: cursorForCurrentState())
+        addCursorRect(bounds, cursor: passive == nil ? cursorForCurrentState() : .arrow)
     }
 
     /// Harness (--ps-cursor-live): a pointer position (view points) and keys standing in for the
@@ -1078,7 +1128,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     /// observed, so a change of tool or of the options bar's mode refreshes it too. While a drag
     /// is on the cursor stays as it began (Photoshop locks the op at mouse-down).
     func updateCursor(_ flags: NSEvent.ModifierFlags? = nil) {
-        guard window != nil else { return }
+        guard passive == nil, window != nil else { return }
         let c: NSCursor
         if cursorTracked {
             c = cursorForCurrentState(flags)

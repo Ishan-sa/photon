@@ -44,6 +44,7 @@ struct WorkspaceCommands: Commands {
                 .keyboardShortcut("l", modifiers: [.control, .command])
             Toggle("Compose Mode", isOn: Binding(get: { ws.mode == .photoshop }, set: { _ in ws.switchMode(.photoshop) }))
                 .keyboardShortcut("p", modifiers: [.control, .command])
+            if ws.mode == .photoshop { Menu("Arrange") { ArrangeMenuItems(session: .shared) } }
             Menu("Workspace") { WorkspaceMenuItems() }
             Divider()
             // each mode lists only its own panels: Photoshop mode never offers the Camera Raw sliders

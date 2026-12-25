@@ -60,16 +60,8 @@ struct PhotoshopWorkspace: View {
                     DockResizeHandle(side: .left, width: widths.left).zIndex(2)
                 }
                 VStack(spacing: 0) {
-                    PSTabBar(session: session)
+                    DocPanesView(session: session)                            // Arrange/
                     if let doc = session.active {
-                        DocCanvasView(doc: doc, session: session)
-                            .id(doc.id)
-                            .dropDestination(for: URL.self) { urls, loc in
-                                let urls = PresetFiles.take(urls)
-                                guard !urls.isEmpty else { return true }
-                                session.place(urls, into: doc, at: doc.mapping.toCanvas(loc))
-                                return true
-                            }
                         Rectangle().fill(PSLook.line).frame(height: 1)
                         PSStatusBar(doc: doc)
                         if ws.showsTimeline {
@@ -278,7 +270,7 @@ extension PSHarness {
         let backing = CGFloat(rep.pixelsWide) / view.bounds.width
         ctx.setFillColor(NSColor(white: 0.075, alpha: 1).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
-        for canvas in DocCanvasNSView.live.allObjects where canvas.window === view.window {
+        for canvas in DocCanvasNSView.everyone where canvas.window === view.window {
             guard let img = canvas.snapshotImage() else { continue }
             let r = canvas.convert(canvas.bounds, to: view)
             let y = view.isFlipped ? view.bounds.height - r.maxY : r.minY

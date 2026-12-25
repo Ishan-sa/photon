@@ -7,30 +7,55 @@ import SwiftUI
 /// Photoshop's document tabs: title @ zoom, a dot for unsaved changes, close ×. ⌃Tab cycles.
 struct PSTabBar: View {
     @Bindable var session: DocumentSession
+    let pane: DocPanes.Pane
+    /// Where every pane is, for a tab dragged to another (Arrange/).
+    let frames: [UUID: CGRect]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 1) {
-                ForEach(session.documents) { d in
-                    PSTab(doc: d, active: d.id == session.active?.id, session: session)
+                ForEach(pane.tabs.compactMap(session.view)) { v in
+                    PSTab(view: v, doc: v.doc, front: v.id == pane.front, active: v === session.activeView, session: session)
+                        .background { GeometryReader { g in Color.clear.preference(key: DocTabFrames.self, value: [v.id: g.frame(in: .named(DocPanesView.space))]) } }
+                        .opacity(session.tabDrag?.view == v.id ? 0.5 : 1)
+                        .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named(DocPanesView.space))
+                            .onChanged { g in session.tabDrag = DocTabDrag(view: v.id, over: frames.first { $0.value.contains(g.location) }?.key) }
+                            .onEnded { g in
+                                session.tabDrag = nil
+                                guard let to = frames.first(where: { $0.value.contains(g.location) })?.key else { return }
+                                // along its own bar: in front of the tab it's let go on the left half of
+                                let after = to == pane.id ? pane.tabs.first { t in t != v.id && (tabs[t]?.midX ?? 0) > g.location.x } : nil
+                                session.panes.move(v.id, to: to, before: after)
+                                session.activate(v)
+                            })
+                        .allowsWindowActivationEvents(SuiteSpot.on)
                 }
             }
         }
         .frame(height: PSLook.tabHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PSLook.deep)
+        .onPreferenceChange(DocTabFrames.self) { v in MainActor.assumeIsolated { tabs = v } }
     }
+    @State private var tabs: [UUID: CGRect] = [:]
+}
+
+private struct DocTabFrames: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
 }
 
 private struct PSTab: View {
+    let view: DocView
     @Bindable var doc: DocumentModel
-    let active: Bool
+    /// The one its pane shows, and the one in hand.
+    let front: Bool, active: Bool
     @Bindable var session: DocumentSession
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Button { session.close(doc) } label: {
+            Button { session.close(view) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                     .frame(width: 14, height: 14)
                     .background(hovering ? Color.white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 3))
@@ -38,8 +63,8 @@ private struct PSTab: View {
             .buttonStyle(.plain)
             .opacity(hovering || active ? 1 : 0.35)
             .help("Close" + psKeyHint("file.close"))
-            Text(doc.title).font(.system(size: 11, weight: active ? .medium : .regular)).lineLimit(1)
-            Text("@ \(doc.zoomLabel)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            Text(session.title(view)).font(.system(size: 11, weight: active ? .medium : .regular)).lineLimit(1)
+            Text("@ \(view.zoomLabel)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             if let l = doc.activeLayer {
                 Text("(\(l.name), \(doc.document.canvas.modeLabel))").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
             }
@@ -50,15 +75,16 @@ private struct PSTab: View {
         .padding(.leading, 8).padding(.trailing, 12)
         .frame(height: PSLook.tabHeight)
         .frame(maxWidth: 380)
-        .background(active ? PSLook.tabActive : hovering ? Color(white: 0.11) : Color(white: 0.09))
+        .background(front ? PSLook.tabActive : hovering ? Color(white: 0.11) : Color(white: 0.09))
         .overlay(alignment: .top) { if active { Rectangle().fill(PSLook.accent).frame(height: 2) } }
         .foregroundStyle(active ? Color.primary : Color.secondary)
         .contentShape(Rectangle())
-        .onTapGesture { session.activate(doc) }
+        .suiteSpot("Tab \(session.title(view))")
+        .onTapGesture { session.activate(view) }
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Close") { session.close(doc) }
-            Button("Close Others") { for d in session.documents where d.id != doc.id { if !session.close(d) { break } } }
+            Button("Close") { session.close(view) }
+            Button("Close Others") { session.closeOthers(view) }
             Divider()
             Button("Save") { session.save(doc) }
             Button("Save As…") { session.saveAs(doc) }
@@ -185,6 +211,11 @@ struct PSOptionsBar: View {
                 Text(doc.zoomLabel).monospacedDigit().frame(width: 46, alignment: .leading)
                 PSBarButton(title: "100%", help: psKeys("view.actualPixels") ?? "Actual pixels") { doc.actualPixels() }
                 PSBarButton(title: "Fit Screen", help: psKeys("view.fit") ?? "Fit the image on screen") { doc.fitOnScreen() }
+                if t == .hand {
+                    Toggle("Scroll All Windows", isOn: $session.scrollAll).toggleStyle(.checkbox).controlSize(.small).help("Dragging moves the windows beside this one too. ⇧ does it for one drag")
+                } else if t == .zoom {
+                    Toggle("Zoom All Windows", isOn: $session.zoomAll).toggleStyle(.checkbox).controlSize(.small).help("The windows beside this one zoom too. ⇧ does it for one click")
+                }
                 if t == .rotateView || doc.viewRotation != 0 {
                     divider
                     Text("Rotation \(doc.viewRotationDegrees)°").monospacedDigit().foregroundStyle(.secondary)
