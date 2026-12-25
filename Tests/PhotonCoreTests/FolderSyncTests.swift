@@ -956,9 +956,20 @@ final class SyncWorld {
         var claim = w.a.sync.claimForApp()
         #expect(claim != nil && w.a.sync.appIsOpen && w.a.sync.claimForApp() == nil)
         let a = w.a
-        let app = Task.detached { for _ in 0..<100 { if a.sync.takeAsk() { _ = try a.go(); return true }; try await Task.sleep(nanoseconds: 50_000_000) }; return false }
-        #expect(try w.a.sync.askApp(wait: 10).state == .upToDate)
-        #expect(try await app.value)
+        // The app is another program, so it gets a thread of its own: asking holds the one it's on, and on a busy
+        // Mac the others Swift has for tasks can all be taken.
+        let app = AsyncStream<Bool> { said in
+            Thread.detachNewThread {
+                let end = Date().addingTimeInterval(60)
+                while Date() < end {
+                    if a.sync.takeAsk() { said.yield((try? a.go()) != nil); break }
+                    usleep(20_000)
+                }
+                said.finish()
+            }
+        }
+        #expect(try w.a.sync.askApp(wait: 60).state == .upToDate)
+        #expect(await app.first { _ in true } == true)
         #expect(throws: FolderSyncError.busy) { try w.a.sync.askApp(wait: 0.3) }
         #expect(!w.a.sync.takeAsk(), "nothing is left asking")
         claim = nil
