@@ -114,7 +114,7 @@ public enum DocumentPixels {
            image.alphaInfo == .premultipliedLast || image.alphaInfo == .last {
             return image
         }
-        if f.space.isGray { return cgImage(CIImage(cgImage: image), f) }
+        if f.space.isGray { return cgImage(light(image), f) }
         let w = image.width, h = image.height
         let info = f.bits == 16 ? CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
                                 : CGImageAlphaInfo.premultipliedLast.rawValue
@@ -160,7 +160,30 @@ public enum DocumentPixels {
     /// half-float raster, colours outside sRGB stay).
     public static func draw(_ image: CGImage, into ctx: CGContext, in rect: CGRect) {
         ctx.interpolationQuality = .high
-        ctx.draw(image, in: rect)
+        ctx.draw(grey(image) == nil ? image : drawn(light(image)) ?? image, in: rect)
+    }
+
+    /// A stored bitmap as linear light. A grey document's numbers are written with `GrayProfile`'s curve and
+    /// have to be read with it: macOS 26 bends the darkest end of a plain gamma its own way, and 20 came back as 23.
+    static func light(_ image: CGImage) -> CIImage {
+        grey(image).map { $0.decode(LayerRaster.encoded(image)) } ?? CIImage(cgImage: image)
+    }
+
+    private static func grey(_ image: CGImage) -> GrayProfile? {
+        guard let cs = image.colorSpace, cs.model == .rgb || cs.model == .monochrome else { return nil }
+        return DocColorSpace.matching(cs)?.gray
+    }
+
+    /// Linear light as a half-float picture of extended sRGB numbers, as working rasters hold them.
+    private static func drawn(_ light: CIImage) -> CGImage? {
+        let r = light.extent.integral, w = Int(r.width), h = Int(r.height), row = w * 8, buf = MappedBytes()
+        buf.resize(to: row * h)
+        guard let base = buf.base else { return nil }
+        DocumentRenderer.context.render(light, toBitmap: base, rowBytes: row, bounds: r, format: .RGBAh, colorSpace: extendedSRGB)
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+        guard let provider = CGDataProvider(data: buf.data() as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: row, space: extendedSRGB,
+                       bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     // MARK: Numbers

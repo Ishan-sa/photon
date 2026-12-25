@@ -246,6 +246,20 @@ struct SpecialModeTests {
         #expect(CGImageSourceCreateImageAtIndex(src, 0, nil)?.width == w)
     }
 
+    /// Every grey comes back as it went, through both ways a bitmap is read: drawn as a layer, and stored again.
+    @Test(arguments: [DocColorSpace.grayGamma22, .grayGamma18]) func greysStay(_ space: DocColorSpace) throws {
+        let (d, r) = try Self.document(space, 256, 4) { x, _ in (UInt8(x), UInt8(x), UInt8(x), 255) }
+        var flat = d
+        try DocumentLayerOps.flatten(in: &flat, renderer: r)
+        #expect(try ChannelDocuments.greys(flat, r)[0].prefix(256).elementsEqual((0...255).map { UInt8($0) }))
+        // the numbers of the light are the profile's own, down to black
+        let cg = try #require(r.package.bitmap({ if case .paint(let p) = d.layers[0].content { return p.bitmapAssetID ?? "" }; return "" }())), g = try #require(space.gray)
+        let light = DocumentPixels.light(cg)
+        var px = [Float](repeating: 0, count: 256 * 4 * 4)
+        DocumentRenderer.context.render(light, toBitmap: &px, rowBytes: 256 * 16, bounds: light.extent, format: .RGBAf, colorSpace: nil)
+        for v in [1, 3, 10, 20, 23, 40, 128, 254] { #expect(abs(Double(px[v * 4]) - pow(Double(v) / 255, g.gamma)) < 2e-4, "\(v)") }
+    }
+
     // MARK: Multichannel
 
     @Test(arguments: [DocColorSpace.sRGB, .grayGamma22, .workingCMYK, .lab]) func thereAndBack(_ space: DocColorSpace) throws {
