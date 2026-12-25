@@ -97,7 +97,7 @@ final class VideoAsset: @unchecked Sendable {
         self.url = url
         asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false])
         var i = VideoInfo()
-        let tracks = (asset.value(forKey: "tracks") as? [AVAssetTrack]) ?? []
+        let tracks = StackRoom.offWorkers { [asset] in (asset.value(forKey: "tracks") as? [AVAssetTrack]) ?? [] }
         // a cover picture or a second angle isn't the clip: the first one that's on
         let v = tracks.first { $0.mediaType == .video && (($0.value(forKey: "enabled") as? Bool) ?? true) } ?? tracks.first { $0.mediaType == .video }
         let a = tracks.first { $0.mediaType == .audio && (($0.value(forKey: "enabled") as? Bool) ?? true) }

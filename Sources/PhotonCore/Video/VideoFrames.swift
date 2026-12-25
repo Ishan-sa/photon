@@ -34,7 +34,7 @@ public enum VideoFrames {
         let last = max(0, a.info.duration - 0.5 / max(1, a.info.frameRate))
         let t = min(max(0, seconds.isFinite ? seconds : 0), last)
         for back in [0, 0.1, 1, t] where back <= t || back == 0 {
-            if let pb = try read(a, from: t - back, until: t) { return UprightFrame.picture(pb, a) }
+            if let pb = try StackRoom.offWorkers({ try read(a, from: t - back, until: t) }) { return UprightFrame.picture(pb, a) }
         }
         throw VideoError.problem("macOS can't read the pictures in \(a.url.lastPathComponent).")
     }
@@ -113,9 +113,12 @@ public final class VideoScrubber: @unchecked Sendable {
         guard info.isPlayable else { return nil }
         let last = max(0, info.duration - 0.5 / max(1, info.frameRate))
         final class Box: @unchecked Sendable { var image: CGImage? }
-        let box = Box(), done = DispatchSemaphore(value: 0)
-        generator.generateCGImageAsynchronously(for: CMTime(seconds: min(max(0, seconds), last), preferredTimescale: 90_000)) { cg, _, _ in box.image = cg; done.signal() }
-        done.wait()
+        let box = Box()
+        StackRoom.offWorkers {
+            let done = DispatchSemaphore(value: 0)
+            generator.generateCGImageAsynchronously(for: CMTime(seconds: min(max(0, seconds), last), preferredTimescale: 90_000)) { cg, _, _ in box.image = cg; done.signal() }
+            done.wait()
+        }
         return box.image
     }
 

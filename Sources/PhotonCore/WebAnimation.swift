@@ -233,7 +233,7 @@ extension WebOptimize {
             CGImageDestinationAddImage(d, img, [kCGImageDestinationLossyCompressionQuality: quality,
                                                 kCGImagePropertyHEICSDictionary: [kCGImagePropertyHEICSDelayTime: a.timing[i].delay]] as CFDictionary)
         }
-        guard CGImageDestinationFinalize(d) else { throw WebError.encode("HEICS") }
+        guard StackRoom.offWorkers({ CGImageDestinationFinalize(d) }) else { throw WebError.encode("HEICS") }
         return data as Data
     }
 

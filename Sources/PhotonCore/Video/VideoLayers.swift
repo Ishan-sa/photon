@@ -25,6 +25,10 @@ final class VideoLayerReader: @unchecked Sendable {
     /// The frame on show `seconds` into the clip; its last one past the end.
     func frame(_ url: URL, at seconds: Double) -> CIImage? {
         lock.lock(); defer { lock.unlock() }
+        return StackRoom.offWorkers { shown(url, at: seconds) }
+    }
+
+    private func shown(_ url: URL, at seconds: Double) -> CIImage? {
         let o = open[url.path] ?? Open(url)
         open[url.path] = o
         guard o.clip.info.isPlayable else { return nil }

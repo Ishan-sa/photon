@@ -31,7 +31,9 @@ public enum VideoSynth {
 
     struct Failure: LocalizedError { var errorDescription: String? }
 
-    public static func write(to url: URL, _ o: Options = Options()) throws {
+    public static func write(to url: URL, _ o: Options = Options()) throws { try StackRoom.offWorkers { try made(url, o) } }
+
+    private static func made(_ url: URL, _ o: Options) throws {
         try? FileManager.default.removeItem(at: url)
         let type: AVFileType = switch url.pathExtension.lowercased() { case "mp4": .mp4; case "m4v": .m4v; default: .mov }
         let w = try AVAssetWriter(outputURL: url, fileType: type)

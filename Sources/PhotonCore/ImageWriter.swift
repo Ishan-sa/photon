@@ -172,7 +172,7 @@ public enum ImageWriter {
             CGImageDestinationAddImage(dest, cg, props as CFDictionary)
         }
         if let gainMap { CGImageDestinationAddAuxiliaryDataInfo(dest, kCGImageAuxiliaryDataTypeISOGainMap, gainMap) }
-        CGImageDestinationFinalize(dest)
+        if format == .avif || format == .heic { _ = StackRoom.offWorkers { CGImageDestinationFinalize(dest) } } else { CGImageDestinationFinalize(dest) }
         var out = data as Data
         if format != .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty { out = addingXMP(out, format: format, label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height)) }
         if format == .jpeg, let icc = cg.colorSpace?.copyICCData() as Data?, !hasICC(out) { out = insertICC(icc, into: out) }

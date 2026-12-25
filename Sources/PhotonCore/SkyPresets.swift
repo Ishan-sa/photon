@@ -262,8 +262,10 @@ public struct SkyPreset: Identifiable, Equatable, Sendable {
         let whole = CIImage(bitmapData: Data(px), bytesPerRow: row, size: CGSize(width: width, height: height), format: .RGBA16, colorSpace: cs)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).heic")
-        try Self.context.writeHEIF10Representation(of: whole, to: tmp, colorSpace: cs,
-                                                   options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.9])
+        try StackRoom.offWorkers {
+            try Self.context.writeHEIF10Representation(of: whole, to: tmp, colorSpace: cs,
+                                                       options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.9])
+        }
         if FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: tmp) } else { try FileManager.default.moveItem(at: tmp, to: url) }
     }
 

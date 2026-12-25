@@ -125,7 +125,9 @@ public enum VideoExporter {
         state.withLock { now = (clip.lastPathComponent, 0) }
         defer { state.withLock { now = nil }; turn.unlock() }
         do {
-            return try encode(a, settings.forVideo, o, to: out, facts: facts ?? Facts(a.info), progress: { p in state.withLock { now?.done = p }; progress(p) }, cancelled: cancelled)
+            return try StackRoom.offWorkers {
+                try encode(a, settings.forVideo, o, to: out, facts: facts ?? Facts(a.info), progress: { p in state.withLock { now?.done = p }; progress(p) }, cancelled: cancelled)
+            }
         } catch {
             try? FileManager.default.removeItem(at: out)
             throw error

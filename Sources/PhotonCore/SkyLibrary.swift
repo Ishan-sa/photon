@@ -191,9 +191,11 @@ public final class SkyLibrary: @unchecked Sendable {
         let img = Pipeline.render(src, EditSettings(), maxDimension: 8000)
         guard !img.extent.isInfinite, img.extent.width > 1 else { throw SkyLibraryError.unreadable(f.lastPathComponent) }
         let e = img.extent.integral
-        try SkyPreset.context.writeHEIF10Representation(of: img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)), to: out,
-                                                        colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
-                                                        options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92])
+        let whole = img.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)), file = out
+        try StackRoom.offWorkers {
+            try SkyPreset.context.writeHEIF10Representation(of: whole, to: file, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
+                                                            options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92])
+        }
         return out
     }
 

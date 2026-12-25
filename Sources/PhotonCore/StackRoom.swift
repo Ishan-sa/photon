@@ -20,8 +20,20 @@ enum StackRoom {
 
     /// Runs `body` here when `need` bytes are left, and otherwise on a thread that has them, and waits for it.
     static func with<T>(_ need: Int = step, _ body: () throws -> T) rethrows -> T {
-        guard left < need else { return try body() }
-        func elsewhere(_ body: () throws -> T) -> Result<T, Error> {
+        left < need ? try aside(body) : try body()
+    }
+
+    /// Runs `body` on a plain thread of its own and waits for it: for the system's encoders and readers, which block
+    /// until dispatch has done parts of their work. See `OwnThread` for what that does on Swift concurrency's workers;
+    /// unlike there, several can go at once. The main thread isn't one of those, and does it itself.
+    static func offWorkers<T>(_ body: () throws -> T) rethrows -> T {
+        Thread.isMainThread || Thread.current.name == name ? try body() : try aside(body)
+    }
+
+    private static let name = "photon.aside"
+
+    private static func aside<T>(_ body: () throws -> T) rethrows -> T {
+        func run(_ body: () throws -> T) -> Result<T, Error> {
             // what a task has set for itself isn't seen on another thread
             let plugIns = PlugInLibrary.override, grayscale = PSDEffects.grayscale, engines = EngineScope.current
             let models = NeuralModels.scoped, locks = FileLock.held
@@ -40,7 +52,7 @@ enum StackRoom {
                     job = nil                  // let go of before the caller goes on: it isn't to outlive this call
                     done.signal()
                 }
-                t.name = "photon.deep"
+                t.name = name
                 t.stackSize = size
                 t.qualityOfService = Thread.isMainThread ? .userInteractive : .userInitiated
                 t.start()
@@ -54,6 +66,6 @@ enum StackRoom {
             case .failure(let e): return try { (_: () throws -> T) throws -> T in throw e }(body)
             }
         }
-        return try rethrow(elsewhere(body), body)
+        return try rethrow(run(body), body)
     }
 }

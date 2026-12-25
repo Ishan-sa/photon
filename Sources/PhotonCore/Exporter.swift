@@ -79,13 +79,13 @@ public final class Exporter: @unchecked Sendable {
                         if jobs[i].item.isVideo {
                             let name = late ? ExportNaming.stem(ExportNaming.facts(jobs[i].item, options: self.options, index: i, total: jobs.count), options: self.options) : names[i]
                             if late { return (i, Made(result: ExportResult(name: name), clip: true), nil) }
-                            return (i, nil, autoreleasepool { self.exportClip(jobs[i], name: name, to: folder, existing: existing, cancelled: cancelled) })
+                            return await Self.onItsOwnThread { (i, nil, autoreleasepool { self.exportClip(jobs[i], name: name, to: folder, existing: existing, cancelled: cancelled) }) }
                         }
                         let one = { @Sendable () -> (Int, Made?, ExportResult?) in
                             if late { return (i, autoreleasepool { self.make(jobs[i]) }, nil) }
                             return (i, nil, autoreleasepool { self.export(jobs[i], name: names[i], to: folder, existing: existing) })
                         }
-                        return self.options.format == .avif ? await Self.onItsOwnThread(one) : one()
+                        return [.avif, .heic].contains(self.options.format) ? await Self.onItsOwnThread(one) : one()
                     }
                 }
             }

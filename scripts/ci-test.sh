@@ -8,6 +8,10 @@ set -uo pipefail
 limit="${PHOTON_TEST_LIMIT:-1500}"
 quiet="${PHOTON_TEST_QUIET:-330}"
 log="$(mktemp)"
+# One of Swift concurrency's workers (one per core) stays free: AVFoundation hands a clip's frames over on them,
+# and tests that wait for one in all three of GitHub's stopped everything.
+cores="$(sysctl -n hw.activecpu)"
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-$(( cores > 2 ? cores - 1 : 1 ))}"
 
 # Names of the tests that started and never passed, failed or were skipped.
 unfinished() {

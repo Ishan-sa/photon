@@ -50,7 +50,7 @@ public enum VideoTimelineExporter {
         if let p = o.problem(doc) { throw VideoError.problem(p) }
         while !VideoExporter.turn.lock(before: Date(timeIntervalSinceNow: 0.2)) { if cancelled() { throw VideoError.cancelled } }
         defer { VideoExporter.turn.unlock() }
-        do { return try encode(doc, v, package, o, to: out, progress: progress, cancelled: cancelled) } catch {
+        do { return try StackRoom.offWorkers { try encode(doc, v, package, o, to: out, progress: progress, cancelled: cancelled) } } catch {
             try? FileManager.default.removeItem(at: out)
             throw error
         }
