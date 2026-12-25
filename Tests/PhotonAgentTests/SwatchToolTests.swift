@@ -27,6 +27,15 @@ import Testing
             j = try await Sandbox.call("photon_swatches", ["action": "import", "name": .string(f)])
             #expect(j["imported"]?.number == 2 && groups(j).last == (ext == "ase" ? "Client" : "client"))
         }
+        // a CMYK swatch keeps its inks, through a file too, and says them as `color` takes them
+        _ = try await Sandbox.call("photon_swatches", ["action": "add", "name": "Press Black", "color": "cmyk(0/0/0/100)", "group": "Press"])
+        let press = dir.appendingPathComponent("press.ase").path
+        _ = try await Sandbox.call("photon_swatches", ["action": "export", "name": .string(press), "group": "Press"])
+        _ = try await Sandbox.call("photon_swatches", ["action": "delete", "group": "Press"])
+        _ = try await Sandbox.call("photon_swatches", ["action": "import", "name": .string(press)])
+        j = try await Sandbox.call("photon_swatches", ["action": "list", "group": "Press"])
+        #expect(j["groups"]?.array?.first?["swatches"]?.array?.first?["cmyk"]?.string == "cmyk(0/0/0/100)")
+        _ = try await Sandbox.call("photon_swatches", ["action": "delete", "group": "Press"])
         // three groups have one now: the group or the id says which
         await #expect(throws: AgentError.self) { try await Sandbox.call("photon_swatches", ["action": "delete", "name": "Ink"]) }
         let id = SwatchLibrary.shared.sheet.groups.last!.swatches[0].id.uuidString

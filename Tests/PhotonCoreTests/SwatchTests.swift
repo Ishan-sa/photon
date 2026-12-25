@@ -65,6 +65,40 @@ import Testing
         #expect(Self.close(t[0].color, RGB(1, 0.5, 0)) && Self.close(t[1].color, RGB(0.25, 0.25, 0.25)) && Self.close(t[2].color, .white, 0.002) && Self.close(t[3].color, .white, 0.02))
     }
 
+    /// A client's CMYK swatches keep their inks, and Lab ones their numbers: read, saved, written again, and in a document.
+    @Test func inksStay() throws {
+        let four = [Ink(0, 0, 0, 1), Ink(1, 0.72, 0, 0.06), Ink(0, 0.5, 1, 0), .none]
+        let sheet = SwatchSheet(loose: four.enumerated().map { Swatch("Ink \($0)", InkProfile.working.color($1)) }
+            + [Swatch("Lab", SwatchFile.lab(54.29, 80.81, -69.89)), Swatch("RGB", RGB(0.2, 0.4, 0.6))])
+        for f in SwatchFile.Format.allCases {
+            let d = try SwatchFile.data(sheet, as: f), read = try SwatchFile.read(d)
+            let back = try JSONDecoder().decode(SwatchSheet.self, from: JSONEncoder().encode(read)).all.map(\.color)
+            #expect(back.count == 6 && back[5].ink == nil && Self.close(back[5], RGB(0.2, 0.4, 0.6)))
+            for (a, b) in zip(back, four) {
+                #expect(a.ink?.isLab == false && zip(a.ink?.values ?? [9, 9, 9, 9], b.values).allSatisfy { abs($0 - $1) < 1.0 / 30000 }, "\(f) \(b)")
+                #expect(Self.close(a, InkProfile.working.color(b), 0.001))
+            }
+            let l = try #require(back[4].ink?.lab)
+            #expect(abs(l.l - 54.29) < 0.01 && abs(l.a - 80.81) < 0.01 && abs(l.b + 69.89) < 0.01, "\(l)")
+            #expect(try SwatchFile.data(read, as: f) == d, "\(f): written again it's the same file")
+        }
+        // the words Photoshop writes: 0 is full ink
+        let d = try SwatchFile.data(SwatchSheet(loose: [sheet.loose[0]]), as: .aco)
+        #expect(Array(d.prefix(14)) == [0, 1, 0, 1, 0, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0])
+    }
+
+    /// In an RGB document such a colour is just how it looks.
+    @Test func inksInAnRGBDocument() throws {
+        let c = InkProfile.working.color(Ink(0, 0.5, 1, 0)), pkg = DocumentPackage(directory: Self.file("photon"))
+        func row(_ k: FillContent.Kind) throws -> [RGB] {
+            let doc = PhotonDocument(canvas: DocCanvas(width: 40, height: 10), layers: [DocLayer(.fill(FillContent(k)), name: "Fill")])
+            return try [2.0, 20, 37].map { try #require(DocInfo.sample(doc, renderer: DocumentRenderer(package: pkg), at: CGPoint(x: $0, y: 5), size: 1)).rgb }
+        }
+        var a = GradientFill(), b = GradientFill()
+        a.stops = [GradientStop(0, c), GradientStop(1, .white)]; b.stops = [GradientStop(0, c.plain), GradientStop(1, .white)]
+        for (x, y) in try zip(row(.solid(c)) + row(.gradient(a)), row(.solid(c.plain)) + row(.gradient(b))) { #expect(Self.close(x, y, 0.002), "\(x) \(y)") }
+    }
+
     @Test func damagedFilesAreRefused() throws {
         for f in SwatchFile.Format.allCases {
             let d = try SwatchFile.data(Self.sheet, as: f)

@@ -23,12 +23,12 @@ enum SwatchTools {
              Compose's Swatches panel: named colours in groups. list (default): all of them, or one group's; add: a colour, in a group (made if it isn't there) or in none; \
              rename: a swatch, or with only a group the group; move: a swatch to another group (no group: out of them), before another swatch if named; delete: a swatch, or with only a group the group and what's in it; \
              new-group: an empty one; import: an .aco or .ase file, its loose swatches in a group named after it; export: every swatch, or a group's, to .aco (no groups) or .ase; append-defaults: Photon's own set again. \
-             Files hold sRGB; CMYK, Lab and gray swatches in them come in as RGB.
+             RGB in files is sRGB. CMYK and Lab swatches stay CMYK and Lab, in and out; gray ones come in as RGB.
              """,
              properties: [
                 "action": prop("string", "list (default), add, rename, move, delete, new-group, import, export or append-defaults.", ["enum": .array(actions.map { .string($0) })]),
                 "name": prop("string", "The swatch (its name, any case, or its id from list); import, export: the file."),
-                "color": prop("string", "add: #rrggbb, white or black (sRGB)."),
+                "color": prop("string", "add: #rrggbb, white or black (sRGB), cmyk(c/m/y/k) in percent, or lab(L/a/b)."),
                 "group": prop("string", "The group: where a swatch goes or is; alone with rename and delete, the group itself; export and list: only this one."),
                 "to": prop("string", "rename: the new name."),
                 "before": prop("string", "move: the swatch it goes in front of."),
@@ -137,7 +137,14 @@ enum SwatchTools {
 
     // MARK: Answers
 
-    private static func swatch(_ s: Swatch) -> JSON { ["name": .string(s.name), "color": .string(DocOperations.hex(s.color)), "id": .string(s.id.uuidString)] }
+    private static func swatch(_ s: Swatch) -> JSON {
+        var o: [String: JSON] = ["name": .string(s.name), "color": .string(DocOperations.hex(s.color)), "id": .string(s.id.uuidString)]
+        // its own numbers, written as `color` takes them
+        func n(_ v: Double) -> String { let r = (v * 100).rounded() / 100; return r == r.rounded() ? String(Int(r)) : String(r) }
+        if let l = s.color.ink?.lab { o["lab"] = .string("lab(" + [l.l, l.a, l.b].map(n).joined(separator: "/") + ")") }
+        else if let i = s.color.ink { o["cmyk"] = .string("cmyk(" + i.values.map { n($0 * 100) }.joined(separator: "/") + ")") }
+        return .object(o)
+    }
 
     private static func json(_ x: SwatchSheet, _ only: UUID? = nil) -> ToolOutput {
         var o: [String: JSON] = ["groups": .array(x.groups.filter { only == nil || $0.id == only }.map {

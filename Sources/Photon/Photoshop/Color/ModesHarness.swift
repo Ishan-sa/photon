@@ -234,7 +234,12 @@ import SwiftUI
               && ["Levels…", "Curves…", "Channel Mixer…", "Selective Color…"].allSatisfy { item("Layer", "New Adjustment Layer", $0)?.isEnabled == true })
 
         // black, painted with the mouse, is one ink
-        session.foreground = InkProfile.working.color(Ink(0, 0, 0, 1))
+        // (a client's swatch, from their .ase)
+        let ase = FileManager.default.temporaryDirectory.appendingPathComponent("photon-press-\(UUID().uuidString).ase"), swatches = SwatchesPanelModel.shared
+        try? SwatchFile.write(SwatchSheet(groups: [SwatchGroup("Press", [Swatch("Press Black", InkProfile.working.color(Ink(0, 0, 0, 1)))])]), to: ase, as: .ase)
+        swatches.importFiles([ase])
+        try? FileManager.default.removeItem(at: ase)
+        if let s = swatches.sheet.all.first(where: { $0.name == "Press Black" }) { swatches.use(s.color, background: false) }
         check("the foreground keeps 0/0/0/100", session.foreground.ink?.values == [0, 0, 0, 1], "\(String(describing: session.foreground.ink))")
         d.newPixelLayer()
         session.tool = .brush; session.brushSize = 60

@@ -77,8 +77,13 @@ extension ModesSuite {
         guard let sel = d.selection else { return check("a selection", false) }
         ContentAwareUI.shared.lastMessage = nil
         CAFModel.run(doc: d, selection: sel, settings: ContentAwareFillSettings(), strokes: [], engine: nil, label: "Content-Aware Fill")
-        for _ in 0..<600 where ContentAwareUI.shared.busy != nil || d.undoLabel != "Content-Aware Fill" { await pause(50) }
-        check("\(what): Content-Aware Fill makes its layer", d.undoLabel == "Content-Aware Fill", d.undoLabel ?? "-")
+        // (it takes its time in a debug build on a busy Mac; a message means it gave up)
+        let began = Date()
+        while d.undoLabel != "Content-Aware Fill", ContentAwareUI.shared.lastMessage == nil, -began.timeIntervalSinceNow < 90 { await pause(50) }
+        while ContentAwareUI.shared.busy != nil, -began.timeIntervalSinceNow < 90 { await pause(50) }
+        check("\(what): Content-Aware Fill makes its layer", d.undoLabel == "Content-Aware Fill",
+              String(format: "%.0f s, ", -began.timeIntervalSinceNow) + (ContentAwareUI.shared.busy != nil ? "still working" : ContentAwareUI.shared.lastMessage ?? d.undoLabel ?? "-"))
+        print("content-aware fill in \(what): \(String(format: "%.1f", -began.timeIntervalSinceNow)) s")
         same("Content-Aware Fill")
         same("beside Content-Aware Fill", 266, 200)
         for t in ["Sky Replacement…", "Generative Fill…"] { check("\(what): dimmed: \(t)", item("Edit", t).map { !$0.isEnabled } ?? false) }

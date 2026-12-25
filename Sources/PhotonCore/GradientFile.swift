@@ -79,7 +79,7 @@ public enum GradientFile {
         let name = BrushFile.text(o["Nm  "]) ?? "Gradient"
         if case .enumerated(_, "ClNs")? = o["GrdF"] { note("Noise gradients can't be read.", &out); return nil }
         if let s = o.number("Intr"), s < 4095 { note("Smoothness isn't kept: every gradient is at 100%.", &out) }
-        // colours in any model, and the ones that follow the foreground and background, as plain RGB
+        // colours in any model (CMYK and Lab ones stay so); the ones that follow the foreground and background, as black and white
         var d = o
         d.items.removeAll { $0.0 == "Intr" }
         for i in d.items.indices where d.items[i].0 == "Clrs" {
@@ -112,7 +112,7 @@ public enum GradientFile {
         func n(_ k: String) -> Double? { o.number(k) }
         if let h = n("H   "), let s = n("Strt"), let b = n("Brgh") { return PSColorMath.rgb(h: h / 360, s: min(max(s / 100, 0), 1), b: min(max(b / 100, 0), 1)) }
         if let c = n("Cyn "), let m = n("Mgnt"), let y = n("Ylw "), let k = n("Blck") { return SwatchFile.cmyk(share(c), share(m), share(y), share(k)) }
-        if let l = n("Lmnc"), let a = n("A   "), let b = n("B   ") { return LabColor(l: min(max(l, 0), 100), a: a.within(128), b: b.within(128)).rgb.clipped }
+        if let l = n("Lmnc"), let a = n("A   "), let b = n("B   ") { return SwatchFile.lab(l, a, b) }
         return PSDAdjustments.color(o)?.clipped
     }
     private static func share(_ v: Double) -> Double { min(max(v / 100, 0), 1) }

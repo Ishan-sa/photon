@@ -9,7 +9,8 @@ import Foundation
 // .ase (Swatch Exchange): "ASEF", version 1.0, a block count, then blocks: a group's start with its
 // name, a colour (name, model, 32-bit floats, kind), a group's end.
 //
-// Both leave the RGB profile out; Photon reads and writes it as sRGB.
+// Both leave the profiles out; Photon reads and writes RGB as sRGB. CMYK and Lab colours stay what
+// they are (`RGB.ink`): their inks go into a CMYK document untouched, and out to a file again.
 
 public enum SwatchFile {
     public enum Format: String, CaseIterable, Sendable { case aco, ase }
@@ -76,7 +77,7 @@ public enum SwatchFile {
         case 0: return RGB(part(0), part(1), part(2))
         case 1: return PSColorMath.rgb(h: part(0), s: part(1), b: part(2))
         case 2: return cmyk(1 - part(0), 1 - part(1), 1 - part(2), 1 - part(3))       // 0 is full ink
-        case 7: return LabColor(l: Double(v[0]) / 100, a: Double(Int16(bitPattern: v[1])) / 100, b: Double(Int16(bitPattern: v[2])) / 100).rgb.clipped
+        case 7: return lab(Double(v[0]) / 100, Double(Int16(bitPattern: v[1])) / 100, Double(Int16(bitPattern: v[2])) / 100)
         case 8: let g = 1 - min(Double(v[0]) / 10000, 1); return RGB(g, g, g)         // ink, 0…10000
         default: return nil
         }
@@ -88,8 +89,15 @@ public enum SwatchFile {
         for version in [UInt16(1), 2] {
             d.put(version); d.put(UInt16(list.count))
             for s in list {
-                d.put(UInt16(0))
-                for v in [s.color.r, s.color.g, s.color.b, 0] { d.put(UInt16((clip(v) * 65535).rounded())) }
+                if let l = s.color.ink?.lab {
+                    d.put(UInt16(7)); d.put(UInt16((clip(l.l / 100) * 10000).rounded()))
+                    for v in [l.a, l.b] { d.put(UInt16(bitPattern: Int16((v.within(128) * 100).rounded()))) }
+                    d.put(UInt16(0))
+                } else {
+                    let inks = s.color.ink?.values.map { 1 - $0 }
+                    d.put(UInt16(inks == nil ? 0 : 2))
+                    for v in inks ?? [s.color.r, s.color.g, s.color.b, 0] { d.put(UInt16((clip(v) * 65535).rounded())) }
+                }
                 if version == 2 {
                     let u = Array(s.name.utf16) + [0]
                     d.put(UInt32(u.count)); u.forEach { d.put($0) }
@@ -138,7 +146,7 @@ public enum SwatchFile {
         case "CMYK": return cmyk(clip(try r.float()), clip(try r.float()), clip(try r.float()), clip(try r.float()))
         case "LAB ":
             let l = clip(try r.float()) * 100, a = try r.float(), b = try r.float()
-            return LabColor(l: l, a: a.within(128), b: b.within(128)).rgb.clipped
+            return lab(l, a, b)
         case "Gray": let g = clip(try r.float()); return RGB(g, g, g)
         default: return nil
         }
@@ -154,8 +162,12 @@ public enum SwatchFile {
         }
         func colour(_ s: Swatch) {
             var d = text(s.name)
-            d.append(contentsOf: "RGB ".utf8)
-            for v in [s.color.r, s.color.g, s.color.b] { d.put(Float(clip(v)).bitPattern) }
+            let model: String, values: [Double]
+            if let l = s.color.ink?.lab { (model, values) = ("LAB ", [clip(l.l / 100), l.a.within(128), l.b.within(128)]) }
+            else if let i = s.color.ink { (model, values) = ("CMYK", i.values.map(clip)) }
+            else { (model, values) = ("RGB ", [s.color.r, s.color.g, s.color.b].map(clip)) }
+            d.append(contentsOf: model.utf8)
+            for v in values { d.put(Float(v).bitPattern) }
             d.put(UInt16(0))             // a global colour
             blocks.append((entry, d))
         }
@@ -175,13 +187,10 @@ public enum SwatchFile {
 
     private static func clip(_ v: Double) -> Double { min(max(v, 0), 1) }
 
-    /// Inks as macOS's generic CMYK profile prints them (the files don't say whose inks they are).
-    static func cmyk(_ c: Double, _ m: Double, _ y: Double, _ k: Double) -> RGB {
-        guard let from = CGColorSpace(name: CGColorSpace.genericCMYK), let to = CGColorSpace(name: CGColorSpace.sRGB),
-              let x = CGColor(colorSpace: from, components: [c, m, y, k, 1])?.converted(to: to, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3
-        else { return RGB((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)) }
-        return RGB(clip(Double(x[0])), clip(Double(x[1])), clip(Double(x[2])))
-    }
+    /// The inks, looking as the working CMYK profile prints them (the files don't say whose inks they are).
+    static func cmyk(_ c: Double, _ m: Double, _ y: Double, _ k: Double) -> RGB { InkProfile.working.color(Ink(c, m, y, k)) }
+
+    static func lab(_ l: Double, _ a: Double, _ b: Double) -> RGB { InkProfile.lab(LabColor(l: min(max(l, 0), 100), a: a.within(128), b: b.within(128))) }
 
     /// Big-endian values out of a file that may end anywhere.
     private struct Reader {
