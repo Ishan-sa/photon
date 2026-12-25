@@ -29,10 +29,12 @@ enum PSDChannels {
             short.pascal(name, pad: 1)
             long.unicode(name, nullTerminated: true)
             func info(_ b: inout PSDBytes) {
-                b.u16(0)                                                       // RGB
-                for v in [o.color.r, o.color.g, o.color.b, 0] { b.u16(UInt16((min(max(v, 0), 1) * 65535).rounded())) }
+                if o.color.ink != nil { PSDAdjustments.put(o.color, &b) } else {
+                    b.u16(0)                                                   // RGB
+                    for v in [o.color.r, o.color.g, o.color.b, 0] { b.u16(UInt16((min(max(v, 0), 1) * 65535).rounded())) }
+                }
                 b.u16(UInt16((min(max(o.opacity, 0), 1) * 100).rounded()))
-                b.u8(o.indicates == .selected ? 0 : 1)
+                b.u8(o.isSpot ? 2 : o.indicates == .selected ? 0 : 1)
             }
             info(&old); old.u8(0)
             info(&new)
@@ -59,16 +61,15 @@ enum PSDChannels {
 
     /// The alpha channels the file has after its colours, stored in `package`.
     static func read(_ f: PSDFile, into package: DocumentPackage) throws -> [NamedSelection] {
-        let first = (f.colorMode == 1 ? 1 : 3) + (f.mergedTransparency ? 1 : 0)
+        let first = f.colorCount + (f.mergedTransparency ? 1 : 0)
         guard f.channels > first, let planes = try f.decodeComposite(), planes.count > first else { return [] }
         let n = planes.count - first
         let names = names(f), options = options(f)
         return try (0..<n).map { i in
-            // spot channels too: Photon keeps their pixels as an alpha channel's
             let name = entry(i, of: n, in: names).flatMap { $0.isEmpty ? nil : $0 } ?? "Alpha \(i + 1)"
             let o = entry(i, of: n, in: options) ?? AlphaOptions()
             var v = SelectionBitmap(width: f.width, height: f.height, pixels: planes[first + i])
-            if o.indicates == .selected { for k in v.pixels.indices { v.pixels[k] = 255 - v.pixels[k] } }
+            if o.showsHeldBlack { for k in v.pixels.indices { v.pixels[k] = 255 - v.pixels[k] } }
             var s = NamedSelection(name: name, mask: try DocumentChannels.mask(v, into: package))
             s.shown = o
             return s
@@ -100,9 +101,9 @@ enum PSDChannels {
                 guard let space = try? c.u16(), let v = try? (0..<4).map({ _ in Double(try c.u16()) / 65535 }),
                       let opacity = try? c.u16(), let kind = try? c.u8() else { return }
                 try? c.skip(min(pad, c.remaining))
-                // the overlay's colour in RGB; one given another way stays Photoshop's red
-                let color = space == 0 ? RGB(v[0], v[1], v[2]) : RGB(1, 0, 0)
-                out.append(AlphaOptions(color: color, opacity: Double(opacity) / 100, indicates: kind == 0 ? .selected : .masked))
+                // an ink book's colour is only a number in that book: it stays Photoshop's red
+                let color = PSDAdjustments.color(space: space, v) ?? (space == 8 ? RGB(1 - v[0], 1 - v[0], 1 - v[0]) : RGB(1, 0, 0))
+                out.append(AlphaOptions(color: color, opacity: Double(opacity) / 100, indicates: kind == 0 ? .selected : kind == 2 ? .spot : .masked))
             }
         }
         if let d = f.resource(laterOptions) {

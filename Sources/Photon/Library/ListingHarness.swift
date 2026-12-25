@@ -19,10 +19,10 @@ enum ExportHarness {
 
 @MainActor private final class ListingSuite {
     let dir: URL, m: LibraryModel
-    var failures = 0
+    var failures = 0, passed = 0
     init(dir: URL, m: LibraryModel) { self.dir = dir; self.m = m }
 
-    func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { failures += 1 } }
+    func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if ok { passed += 1 } else { failures += 1 } }
     func settle(_ ms: Int = 700) async { try? await Task.sleep(for: .milliseconds(ms)) }
     func wait(_ what: String, seconds: Int = 60, _ done: () -> Bool) async {
         for _ in 0..<(seconds * 20) where !done() { try? await Task.sleep(for: .milliseconds(50)) }
@@ -65,7 +65,7 @@ enum ExportHarness {
         await whileAutoSyncIsOn()
         await cancelAndFailures(d)
         await export(d)
-        print(failures == 0 ? "listing suite: all passed" : "listing suite: \(failures) failed")
+        print("listing suite: \(passed) passed, \(failures) failed")
     }
 
     func autoStack() async {

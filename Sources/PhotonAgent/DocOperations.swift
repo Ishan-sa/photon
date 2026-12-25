@@ -40,6 +40,7 @@ public enum DocOperations {
         var d = d
         try DocChannelTools.putMasksBack(in: &d)
         if d.doc.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) { try DocumentLayerOps.settleBackgroundFills(in: &d.doc, renderer: DocumentRenderer(package: d.package)) }
+        try SpecialModes.settle(&d.doc, renderer: DocumentRenderer(package: d.package))
         if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {
@@ -58,11 +59,18 @@ public enum DocOperations {
         let long = CGFloat(max(doc.canvas.width, doc.canvas.height))
         let scale = maxEdge.map { min(1, $0 / long) } ?? 1
         let r = DocumentRenderer(package: p)
-        var img = r.render(doc, scale: scale)
+        var img = r.picture(doc, scale: scale)
         let extent = CGRect(x: 0, y: 0, width: (CGFloat(doc.canvas.width) * scale).rounded(), height: (CGFloat(doc.canvas.height) * scale).rounded())
         img = img.cropped(to: extent)
         if flatten { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
-        return r.cgImage(img, colorSpace: doc.canvas.colorSpace)
+        return r.cgImage(img, colorSpace: doc.canvas.lookSpace)
+    }
+
+    /// A document's flattened picture at full size, carrying its inks when it has them.
+    static func picture(_ p: DocumentPackage, _ doc: PhotonDocument) -> CGImage? {
+        guard doc.canvas.hasPlanes else { return preview(p, doc, maxEdge: nil, flatten: false) }
+        let r = DocumentRenderer(package: p), all = CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
+        return DocumentPixels.cgImage(r.render(doc, scale: 1).keepingInk { $0.cropped(to: all) }, doc.canvas.pixelFormat)
     }
 
     // MARK: Addressing layers
@@ -110,14 +118,16 @@ public enum DocOperations {
         return String(format: "#%02X%02X%02X", b(c.r), b(c.g), b(c.b))
     }
 
-    /// `#rrggbb`, `#rgb`, `rrggbb`, white or black.
+    /// `#rrggbb`, `#rgb`, `rrggbb`, white or black; `cmyk(0/0/0/100)`, inks in percent, which a CMYK
+    /// document keeps as they are; `lab(50/20/-30)`, which a Lab document keeps as it is.
     static func color(_ s: String) throws -> RGB {
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
+        do { if let own = try InkProfile.color(text: s) { return own } } catch { throw AgentError.badArgument(error.localizedDescription) }
         if t == "white" { return .white }
         if t == "black" { return .black }
         var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
         if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb.") }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent, or lab(L/a/b)).") }
         return RGB(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
     }
 
@@ -260,13 +270,13 @@ public enum DocOperations {
         if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
         var space: DocColorSpace? = try a.optString("color_space").map { s in
             guard let v = DocColorSpace.parse(s) else {
-                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document).")
+                throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document; lab for a Lab one; cmyk, or an installed CMYK profile's name, for a CMYK one).")
             }
             return v
         }
-        if let gray = try DocModeTools.colorMode(a, "mode") {
-            if let s = space, s.isGray != gray { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(gray ? "Grayscale" : "RGB Color").") }
-            space = space ?? (gray ? .workingGray : .workingRGB)
+        if let mode = try DocModeTools.colorMode(a, "mode") {
+            if let s = space, s.modeName != mode.modeName { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(mode.modeCommand).") }
+            space = space ?? mode
         }
         if let from {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
@@ -274,7 +284,9 @@ public enum DocOperations {
             }
             let ref = try PhotoRef.resolve(from)
             let editing = space == nil && bits == nil ? nil : ComposeEditing(colorSpace: space, bitDepth: bits ?? 8)
-            do { doc = try DocumentFactory.fromPhoto(ref.master, settings: try ref.settings(), into: package, editing: editing) } catch {
+            do {
+                doc = try DocumentFactory.fromFile(ref.master, settings: try ref.settings(), into: package, editing: editing)
+            } catch {
                 try? fm.removeItem(at: out)
                 throw AgentError.badArgument("Couldn't make a document from \(ref.master.lastPathComponent): \(error.localizedDescription)")
             }
@@ -341,6 +353,17 @@ public enum DocOperations {
         }
         return b
     }
+    /// A mode this document has: Lab ones are without Darken, Lighten, Difference and the like, which
+    /// the app dims.
+    @discardableResult
+    static func has(_ m: BlendMode, in d: PhotonDocument) throws -> BlendMode {
+        guard m.available(in: d.canvas.colorSpace) else { throw AgentError.badArgument(NeedsColor(m.label, in: d.canvas.colorSpace).localizedDescription) }
+        return m
+    }
+    /// The modes among a style's or a filter's key=value pairs.
+    static func has(modesIn pairs: [(String, String)], _ d: PhotonDocument) throws {
+        for (k, v) in pairs where k.lowercased().contains("blend") || k.lowercased().contains("mode") { if let m = BlendMode.parse(v) { try has(m, in: d) } }
+    }
 
     static func addLayer(_ a: Arguments) throws -> ToolOutput {
         var d = try open(a)
@@ -376,7 +399,7 @@ public enum DocOperations {
                   kind != .retouch else {
                 throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
             }
-            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label).localizedDescription) }
+            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label, in: d.doc.canvas.colorSpace).localizedDescription) }
             // as the app makes them: "Curves 1", with a white mask
             layer = DocumentLayerOps.makeAdjustmentLayer(kind, in: d.doc)
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
@@ -414,7 +437,7 @@ public enum DocOperations {
             if b == "passThrough" {
                 guard layer.isGroup else { throw AgentError.badArgument("Pass Through is for groups.") }
             } else {
-                layer.blend = try blend(b)
+                layer.blend = try has(blend(b), in: d.doc)
                 if case .group(var g) = layer.content { g.passThrough = false; layer.content = .group(g) }
             }
         }
@@ -575,7 +598,7 @@ public enum DocOperations {
                         g.passThrough = true; l.content = .group(g)
                         continue
                     }
-                    v = .string(try blend(s).rawValue)
+                    v = .string(try has(blend(s), in: d.doc).rawValue)
                     if case .group(var g) = l.content, g.passThrough {
                         g.passThrough = false; l.content = .group(g)
                         notes.append("“\(l.name)” is no longer Pass Through: its blend mode now applies to the group as a whole.")
@@ -1214,7 +1237,7 @@ public enum DocOperations {
     static func format(_ a: Arguments, out: URL?, default def: ExportOptions.Format) throws -> ExportOptions.Format {
         if let f = try a.optString("format") {
             guard let v = ExportOptions.Format(rawValue: f.lowercased() == "jpg" ? "jpeg" : f.lowercased() == "tif" ? "tiff" : f.lowercased()) else {
-                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic or avif.")
+                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic, avif or pdf.")
             }
             return v
         }
@@ -1222,18 +1245,20 @@ public enum DocOperations {
         case "png": return .png
         case "tif", "tiff": return .tiff
         case "heic": return .heic
+        case "pdf": return .pdf
         case "avif": return .avif
         case "jpg", "jpeg": return .jpeg
         default: return def
         }
     }
 
-    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "avif": "image/avif", "tiff": "image/tiff"]
+    static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "avif": "image/avif", "tiff": "image/tiff", "pdf": "application/pdf"]
 
     static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int) throws -> (data: Data, width: Int, height: Int) {
         if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }
         guard (1...100).contains(quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
         // JPEG and HEIC have no transparency: they go on white, like Photoshop's flattened export
+        if format == .pdf { throw AgentError.badArgument("doc export writes PDF; render makes a picture.") }
         guard let cg = preview(d.package, d.doc, maxEdge: size.map { CGFloat($0) }, flatten: format.isLossy) else {
             throw AgentError.badArgument("Couldn't render \(d.url.lastPathComponent).")
         }
@@ -1273,7 +1298,7 @@ public enum DocOperations {
         let data: Data, size: CGSize
         do { (data, size) = try DocExporter.encoded(d.doc, renderer: DocumentRenderer(package: d.package), options: o) } catch { throw AgentError.badArgument(error.localizedDescription) }
         try write(data, to: url, madeFrom: d.doc.sourceFiles)
-        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : o.colorProfile.rawValue),
+        var r: [String: JSON] = ["doc": .string(d.url.path), "path": .string(url.path), "format": .string(o.format.rawValue), "colorProfile": .string(d.doc.canvas.isGray ? d.doc.canvas.colorSpace.rawValue : d.doc.canvas.isCMYK && o.format.holdsInk && o.convertsInk != true ? d.doc.canvas.colorSpace.profileName : o.colorProfile.rawValue),
                                  "width": .number(Double(size.width)), "height": .number(Double(size.height)), "bytes": .number(Double(data.count))]
         if url != wanted { r["note"] = .string("\(wanted.lastPathComponent) was already there and is kept; this export is \(url.lastPathComponent).") }
         return ToolOutput(.object(r))

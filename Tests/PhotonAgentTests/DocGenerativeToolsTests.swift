@@ -118,4 +118,38 @@ private final class Painter: VariedInpaintEngine, TextToImageEngine, RemoteEngin
             #expect(!FileManager.default.fileExists(atPath: bad.path))
         }
     }
+
+    /// CMYK and Lab documents take nothing from an engine: they say so, and nothing is sent.
+    @Test(arguments: ["cmyk", "lab"]) func printDocumentsAreRefused(mode: String) async throws {
+        let u = Sandbox.dir().appendingPathComponent("p.photon"), d = JSON.string(u.path), e = Painter()
+        _ = try await Sandbox.call("photon_doc_new", ["doc": d, "width": 120, "height": 80, "mode": .string(mode)])
+        let before = try Data(contentsOf: u.appendingPathComponent("document.json"))
+        try await with(e) {
+            for (tool, args) in [("photon_doc_generative_fill", ["doc": d, "selection": "rect:40,20,30,30", "prompt": "a lamp", "engine": "stub"] as JSON),
+                                 ("photon_doc_generate_image", ["doc": d, "prompt": "a lamp", "engine": "stub"]),
+                                 ("photon_doc_crop", ["doc": d, "rect": "-20,0,160,80", "fill": "generative-expand", "engine": "stub"])] {
+                let said = await message(tool, args)
+                #expect(said.contains("RGB Color and Grayscale") && said.contains(mode == "cmyk" ? "CMYK" : "Lab"), "\(tool): \(said)")
+            }
+        }
+        #expect(e.prompts.isEmpty)
+        #expect(try Data(contentsOf: u.appendingPathComponent("document.json")) == before)
+    }
+
+    /// Image ▸ Mode ▸ CMYK Color and Lab Color turn the hidden variations as well as the one that
+    /// shows, so choosing another one later brings inks, not an RGB picture.
+    @Test(arguments: ["cmyk", "lab"]) func variationsAreSeparatedWithTheDocument(mode: String) async throws {
+        let (u, d) = try await document(), e = Painter()
+        try await with(e) {
+            _ = try await cli(["doc", "generative-fill", u.path, "rect:40,20,30,30", "--prompt", "a lamp", "--engine", "stub", "--count", "3"])
+            _ = try await cli(["doc", "mode", u.path, "--mode", mode])
+            let p = try DocumentPackage(directory: u), g = try #require(try p.read().layers.last?.generative)
+            #expect(g.variations.count == 3 && g.variations.allSatisfy { p.inkBitmap($0.assetID) != nil })
+            _ = try await cli(["doc", "variations", u.path, "a lamp", "select", "3"])
+            let now = try await rgb(d, 55, 35)
+            #expect(now.count == 3 && now[2] > now[0] + 60, "the blue one: \(now)")
+            #expect(await message("photon_doc_variations", ["doc": d, "layer": "a lamp", "action": "generate", "engine": "stub"]).contains("RGB Color and Grayscale"))
+            #expect(e.prompts.count == 1)
+        }
+    }
 }

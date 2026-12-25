@@ -226,7 +226,7 @@ struct BrushWalker {
                 }
                 if let t = s.texture, t.eachTip { d.depth = t.depth * value(t.depthJitter, pen, jDepth) }
                 if let c = s.color, c.perTip {
-                    d.color = c.color(color, mark.background ?? .white, amount: amount(c.foregroundBackground, pen), &r)
+                    d.color = mark.dynamic(c, color, amount: amount(c.foregroundBackground, pen), &r)
                 }
             }
             out.append(d)

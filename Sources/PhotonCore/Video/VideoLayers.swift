@@ -103,12 +103,14 @@ extension PhotonDocument {
     /// Without a timeline the document gets one, as long as the clip.
     @discardableResult
     public mutating func addVideoLayer(_ file: URL, above: UUID? = nil, start: Double? = nil, into package: DocumentPackage) throws -> UUID {
+        if canvas.isFlat { throw VideoTimelineError.mode(canvas.modeName) }
         guard animation == nil else { throw VideoTimelineError.exists }
         return try place(BroughtClip(file, canvas: canvas, into: package), above: above, start: start)
     }
 
     @discardableResult
     public mutating func place(_ c: BroughtClip, above: UUID? = nil, start: Double? = nil) throws -> UUID {
+        if canvas.isFlat { throw VideoTimelineError.mode(canvas.modeName) }
         guard animation == nil else { throw VideoTimelineError.exists }
         let l = c.layer, fresh = video == nil
         if fresh { video = VideoTimeline(tracks: allLayers.map { .init(id: $0.id, start: 0, end: c.seconds) }) }

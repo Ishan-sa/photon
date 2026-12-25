@@ -9,6 +9,8 @@ import Foundation
 public struct ApplyImage: Equatable, Sendable {
     public enum Channel: Hashable, Sendable {
         case rgb, red, green, blue
+        /// A CMYK document's; there red, green and blue are Cyan, Magenta and Yellow.
+        case black
         /// The layer's transparency.
         case transparency
         case layerMask
@@ -21,6 +23,7 @@ public struct ApplyImage: Equatable, Sendable {
             case .red: "Red"
             case .green: "Green"
             case .blue: "Blue"
+            case .black: "Black"
             case .transparency: "Transparency"
             case .layerMask: "Layer Mask"
             case .saved: "Alpha"
@@ -100,7 +103,7 @@ public struct ApplyImage: Equatable, Sendable {
 
     /// The channels a picture of `layer` has (a Grayscale document's one is `.rgb`, called Gray).
     public static func channels(of layer: UUID?, in doc: PhotonDocument) -> [Channel] {
-        var out: [Channel] = doc.canvas.isGray ? [.rgb] : [.rgb, .red, .green, .blue]
+        var out: [Channel] = doc.canvas.isGray ? [.rgb] : [.rgb, .red, .green, .blue] + (doc.canvas.isCMYK ? [.black] : [])
         if let l = layer.flatMap({ doc.layer($0) }) {
             if !l.isBackground { out.append(.transparency) }
             if l.mask != nil { out.append(.layerMask) }
@@ -110,6 +113,24 @@ public struct ApplyImage: Equatable, Sendable {
 
     public static func label(_ c: Channel, in doc: PhotonDocument) -> String {
         if case .saved(let id) = c { return doc.savedSelections.first { $0.id == id }?.name ?? c.label }
+        if doc.canvas.isLab {
+            switch c {
+            case .rgb: return "Lab"
+            case .red: return "Lightness"
+            case .green: return "a"
+            case .blue: return "b"
+            default: break
+            }
+        }
+        if doc.canvas.isCMYK {
+            switch c {
+            case .rgb: return "CMYK"
+            case .red: return "Cyan"
+            case .green: return "Magenta"
+            case .blue: return "Yellow"
+            default: break
+            }
+        }
         return c == .rgb && doc.canvas.isGray ? "Gray" : c.label
     }
 
@@ -131,7 +152,7 @@ public struct ApplyImage: Equatable, Sendable {
         case .saved(let id):
             guard let s = o.doc.savedSelections.first(where: { $0.id == id }) else { throw Failure.missing("That channel isn't in the document any more.") }
             let m = DocumentPixelMove.selectionImage(s.mask, frame: frame, in: o.doc, package: o.renderer.package)
-            return .grey(s.shown.indicates == .selected ? inverted(m) : m)
+            return .grey(s.shown.showsHeldBlack ? inverted(m) : m)
         case .layerMask:
             guard let id = p.layer, let l = o.doc.layer(id) else { throw Failure.missing("A layer mask needs a layer.") }
             guard let m = o.renderer.maskImage(id, in: o.doc, scale: 1) else { throw Failure.noMask(l.name) }
@@ -146,15 +167,18 @@ public struct ApplyImage: Equatable, Sendable {
             if case .group = x.content { throw Failure.missing("“\(l.name)” is a group: name one of its layers.") }
             if case .adjustment = x.content { throw Failure.missing("“\(l.name)” is an adjustment layer: it has no pixels.") }
             if x.filterMask != nil, l.filters.isEmpty { x.filterMask = nil }
-            img = o.renderer.render(o.doc.holding([x]), layers: [x.id], scale: 1).transformed(by: onto)
+            img = o.renderer.render(o.doc.holding([x]), layers: [x.id], scale: 1)
         } else {
-            img = o.renderer.render(o.doc, scale: 1).transformed(by: onto)
+            img = o.renderer.render(o.doc, scale: 1)
         }
-        let placed = img.cropped(to: ext)
+        let placed = img.keepingInk { $0.transformed(by: onto).cropped(to: ext) }
         switch p.channel {
+        case .black:
+            guard let i = placed.carriedInk, !i.profile.isLab else { throw Failure.missing("Only a CMYK document has a Black channel.") }
+            return .grey(pick(i.k, CIVector(x: 1, y: 0, z: 0, w: 0)))
         case .red, .green, .blue:
             // the document's own numbers, as its Channels show them (nothing where the layer is empty)
-            let n = DocumentNumbers(o.doc).encode(placed)
+            let n = placed.carriedInk?.cmy ?? DocumentNumbers(o.doc).encode(placed)
             let k = CIVector(x: p.channel == .red ? 1 : 0, y: p.channel == .green ? 1 : 0, z: p.channel == .blue ? 1 : 0, w: 0)
             return .grey(pick(n, k))
         case .transparency:
@@ -177,6 +201,16 @@ public struct ApplyImage: Equatable, Sendable {
         return p.invert ? inverted(out) : out
     }
 
+    /// For a layer of a CMYK document: both planes' numbers.
+    static func inks(_ p: Picture, _ o: Origin, frame: CGRect, profile: InkProfile) throws -> InkPicture {
+        let out: InkPicture
+        switch try raw(p, o, frame: frame) {
+        case .colour(let i): out = i.carriedInk.flatMap { $0.profile.id == profile.id ? $0 : nil } ?? InkPicture(light: i, profile: profile)
+        case .grey(let g): out = InkPicture(cmy: g, k: g, profile: profile)
+        }
+        return p.invert ? out.map(inverted) : out
+    }
+
     /// For a mask: grey numbers 0…1 (colours as their brightness, in the document's numbers).
     static func grey(_ p: Picture, _ o: Origin, frame: CGRect) throws -> CIImage {
         let g: CIImage
@@ -194,6 +228,8 @@ public struct ApplyImage: Equatable, Sendable {
     /// Everything a blend needs, read once: a dialog keeps it while Opacity, Blending, Scale and Offset change.
     public struct Inputs: @unchecked Sendable {
         let base: CIImage, source: CIImage, limit: CIImage?
+        /// A CMYK layer's K plane; `base` and `source` are C, M and Y then.
+        var black: (base: CIImage, source: CIImage, profile: InkProfile)?
         /// px per canvas px.
         let scale: CGFloat
         let frame: CGRect
@@ -222,6 +258,11 @@ public struct ApplyImage: Equatable, Sendable {
             base = try Self.grey(Picture(layer: id, channel: .layerMask), Origin(DocumentMasks.bare(id, in: o.doc), o.renderer), frame: frame)
             // where the source has nothing the mask stays as it was
             src = try Self.grey(source, from, frame: frame)
+        } else if let profile = o.doc.canvas.colorSpace.ink, let own = DocumentPixelMove.layerPixels([l], frame: frame, in: o.doc, renderer: o.renderer).carriedInk {
+            let from = try Self.inks(source, from, frame: frame, profile: profile)
+            var out = Inputs(base: small(own.cmy), source: small(from.cmy), limit: limit.map(small), scale: k, frame: frame, target: target)
+            out.black = (small(own.k), small(from.k), profile)
+            return out
         } else {
             base = DocumentNumbers(o.doc).encode(DocumentPixelMove.layerPixels([l], frame: frame, in: o.doc, renderer: o.renderer))
             src = try Self.colour(source, from, frame: frame, into: DocumentNumbers(o.doc))
@@ -249,20 +290,32 @@ public struct ApplyImage: Equatable, Sendable {
     }
 
     /// The blended picture: the document's numbers for pixels, grey for a mask.
-    func blend(_ i: Inputs, preserve: Bool) -> CIImage {
+    func blend(_ i: Inputs, preserve: Bool, picked: CIImage? = nil) -> CIImage {
         let ext = i.base.extent
         let base = preserve ? DocKernels.clipBackdrop(i.base, fill: 1) : i.base
         let k = min(max(opacity, 0), 100) / 100
         let out: CIImage
         switch blending {
         case .mode(let m):
-            out = DocKernels.blend(i.source, onto: base, mode: m, opacity: k, mask: i.limit, extent: ext)
+            out = DocKernels.blend(i.source, onto: base, mode: m, opacity: k, mask: i.limit, picked: picked, lab: i.black?.profile.isLab == true, extent: ext)
         case .add, .subtract:
             out = DocKernels.color("docApplyAdd").apply(extent: ext, arguments: [
                 base, i.source, i.limit ?? DocKernels.white(ext), k, blending == .add ? 1.0 : -1.0, min(max(scale, 1), 2), min(max(offset, -255), 255) / 255,
             ]) ?? base
         }
         return (preserve ? DocKernels.alphaMul(out, i.base) : out).cropped(to: ext)
+    }
+
+    /// The blended picture as light, a CMYK one with its inks.
+    func light(_ i: Inputs, preserve: Bool, in doc: PhotonDocument) -> CIImage {
+        guard let k = i.black else { return DocumentNumbers(doc).decode(blend(i, preserve: preserve)) }
+        if k.profile.isLab { let one = blend(i, preserve: preserve); return InkPicture(cmy: one, k: one, profile: k.profile).look }
+        var picked: CIImage?
+        if case .mode(let m) = blending, m == .darkerColor || m == .lighterColor {
+            picked = InkMixKernels.color("inkPick").apply(extent: i.base.extent, arguments: [i.source, k.source, i.base, k.base, m == .darkerColor ? 1.0 : 0.0])
+        }
+        let black = Inputs(base: k.base, source: k.source, limit: i.limit, scale: i.scale, frame: i.frame, target: i.target)
+        return InkPicture(cmy: blend(i, preserve: preserve, picked: picked), k: blend(black, preserve: preserve, picked: picked), profile: k.profile).look
     }
 
     /// `l` with the blend in place of its pixels or its mask (at the inputs' size: a preview is scaled up).
@@ -277,7 +330,7 @@ public struct ApplyImage: Equatable, Sendable {
             return d.layer(id) ?? l
         }
         let f = doc.canvas.pixelFormat
-        let out = DocumentNumbers(doc).decode(blend(i, preserve: preserveTransparency || l.locks.transparency || l.isBackground))
+        let out = light(i, preserve: preserveTransparency || l.locks.transparency || l.isBackground, in: doc)
         guard let cg = DocumentPixels.cgImage(out, f) else { throw PixelAdjustError.failed("Couldn't render the layer's pixels.") }
         let asset = try package.addAsset(image: cg, format: f)
         var t = LayerTransform(x: Double(i.frame.midX), y: Double(i.frame.midY))

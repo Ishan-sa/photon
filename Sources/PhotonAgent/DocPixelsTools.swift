@@ -91,7 +91,7 @@ enum DocPixelsTools {
         guard (0...100).contains(opacity) else { throw AgentError.badArgument("opacity is 0–100.") }
         let mode = try a.optString("mode").map { s -> BlendMode in
             guard let m = BlendMode.parse(s) else { throw AgentError.badArgument("“\(s)” isn't a blend mode (doc blend-modes lists them).") }
-            return m
+            return try DocOperations.has(m, in: d.doc)
         } ?? .normal
         let what = (try a.optString("what") ?? "").lowercased()
         guard ["", "paint", "filter"].contains(what) else { throw AgentError.badArgument("“what” is paint or filter.") }

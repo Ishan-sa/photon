@@ -7,12 +7,15 @@ public enum ProofProfile: Codable, Equatable, Hashable, Sendable {
     case sRGB, displayP3, adobeRGB
     /// An ICC profile file (printer/paper profiles).
     case icc(path: String)
+    /// One of the CMYK profiles documents use, by its id (Compose's Proof Setup ▸ Working CMYK).
+    case cmyk(id: String)
 
     public var label: String {
         switch self {
         case .sRGB: "sRGB"
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
+        case .cmyk(let id): InkProfile.find(id).name
         case .icc(let path): ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         }
     }
@@ -35,6 +38,8 @@ public struct SoftProofSettings: Equatable, Hashable, Sendable {
     public var simulatePaper = false
     /// Mark colours the profile can't reproduce.
     public var gamutWarning = false
+    /// Gamut Warning without the proof's colours (CMYK proofs).
+    public var warnsOnly = false
     public init() {}
 }
 
@@ -95,6 +100,12 @@ public enum SoftProof {
             out = SoftProofKernels.color("proofMatrix").apply(extent: ext, arguments: [
                 img, conv.to[0], conv.to[1], conv.to[2], conv.back[0], conv.back[1], conv.back[2],
                 conv.limits, s.intent == .perceptual ? 1.0 : 0.0, s.gamutWarning ? 1.0 : 0.0, warn])
+        case .cmyk(let id):
+            let p = InkProfile.find(id)
+            let printed = InkPicture(light: img, profile: p, intent: s.intent == .perceptual ? .perceptual : .relativeColorimetric).look
+            guard s.gamutWarning else { return printed.cropped(to: ext) }
+            // Gamut Warning alone marks the picture; with Proof Colors it marks the proof
+            out = SoftProofKernels.color("proofGamut").apply(extent: ext, arguments: [img, InkPicture(light: img, profile: p).look, s.warnsOnly ? img : printed, warn, InkProfile.near])
         case .icc(let path):
             guard let cube = ICCProof.cube(path: path, intent: s.intent, paper: s.simulatePaper) else { return img }
             let m = MatrixProof.lut
@@ -397,6 +408,21 @@ enum SoftProofKernels {
         float3 o = mul3(b0, b1, b2, clamp(d, 0.0, 1.0));
         if (warn > 0.5 && outside) o = warnColor;
         return float4(o, s.a);
+    }
+
+    static float3 proofLab(float3 lin) {
+        // linear ProPhoto (the working space) to Lab, D50
+        float3 xyz = float3(dot(lin, float3(0.7976749, 0.1351917, 0.0313534)), dot(lin, float3(0.2880402, 0.7118741, 0.0000857)), 0.8252100 * lin.b);
+        float3 t = max(xyz / float3(0.9642, 1.0, 0.8249), 0.0);
+        float3 f = select(t * 7.787 + 16.0 / 116.0, pow(t, float3(1.0 / 3.0)), t > 0.008856);
+        return float3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z));
+    }
+
+    // CMYK: where the inks can't come nearer than `near` to a colour, the warning; elsewhere `shown`.
+    [[stitchable]] float4 proofGamut(coreimage::sample_t s, coreimage::sample_t inked, coreimage::sample_t shown, float3 warnColor, float near) {
+        if (s.a <= 0.0) { return shown; }
+        bool outside = distance(proofLab(s.rgb / s.a), proofLab(inked.rgb / max(inked.a, 1e-6))) > near;
+        return outside ? float4(warnColor * shown.a, shown.a) : float4(shown);
     }
 
     // ICC: working space → gamma-2.2 linear Rec. 2020 in 0…1, the colour cube's input.

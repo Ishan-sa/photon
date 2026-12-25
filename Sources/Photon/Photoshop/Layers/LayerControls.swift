@@ -137,6 +137,8 @@ struct ScrubbyField: View {
 /// Photoshop's blend-mode list, grouped as in its popup (Pass Through first for groups).
 enum BlendMenu {
     static let groups: [[PhotonCore.BlendMode]] = PhotonCore.BlendMode.menuGroups
+    /// Whether the front document's mode has it (Lab lacks some).
+    @MainActor static func has(_ m: PhotonCore.BlendMode) -> Bool { m.available(in: DocumentSession.shared.active?.canvas.colorSpace ?? .sRGB) }
 }
 
 /// A Picker's items for every blend mode, in Photoshop's groups with separators between them.
@@ -144,7 +146,7 @@ struct BlendModePickerItems: View {
     var body: some View {
         ForEach(Array(BlendMenu.groups.enumerated()), id: \.offset) { i, g in
             if i > 0 { Divider() }
-            ForEach(g, id: \.self) { m in Text(m.label).tag(m) }
+            ForEach(g, id: \.self) { m in Text(m.label).tag(m).selectionDisabled(!BlendMenu.has(m)) }
         }
     }
 }
@@ -168,6 +170,7 @@ struct BlendModePopup: View {
                     Button { set(m) } label: {
                         if m == mode { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
                     }
+                    .disabled(!BlendMenu.has(m))
                 }
             }
         } label: {

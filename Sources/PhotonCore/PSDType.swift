@@ -182,6 +182,7 @@ enum PSDType {
         func font(_ n: String) -> Int { fonts.firstIndex(of: n) ?? { fonts.append(n); return fonts.count - 1 }() }
         func colour(_ c: RGB) -> EngineValue {
             let n = DocumentPixels.documentNumbers(c, in: space)
+            if space.isCMYK, let i = n.ink { return .dict([("Type", .int(2)), ("Values", .array([1, i.c, i.m, i.y, i.k].map { .real($0) }))]) }      // black stays black ink
             return .dict([("Type", .int(1)), ("Values", .array([1, n.r, n.g, n.b].map { .real($0) }))])
         }
         func style(_ r: TextRun) -> EngineValue {
@@ -371,7 +372,7 @@ enum PSDType {
         let n = (v?["Values"]?.items ?? []).compactMap(\.number)
         switch Int(v?["Type"]?.number ?? 1) {
         case 0 where n.count >= 2: return RGB(n[1], n[1], n[1])
-        case 2 where n.count >= 5: return RGB((1 - n[1]) * (1 - n[4]), (1 - n[2]) * (1 - n[4]), (1 - n[3]) * (1 - n[4]))
+        case 2 where n.count >= 5: return InkProfile.working.color(Ink(n[1], n[2], n[3], n[4]))
         default: return n.count >= 4 ? RGB(n[1], n[2], n[3]) : .black
         }
     }

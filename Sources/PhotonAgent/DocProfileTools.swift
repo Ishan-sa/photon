@@ -4,7 +4,7 @@ import PhotonCore
 /// `photon-cli doc convert-profile <doc> <profile> [--intent …] [--no-bpc] [--flatten]`,
 /// `photon-cli doc assign-profile <doc> <profile>` and their MCP tools: Photoshop's Edit ▸ Convert
 /// to Profile and Edit ▸ Assign Profile on a Compose document. Profiles: sRGB, displayP3,
-/// adobeRGB, proPhotoRGB, and the grey grayGamma22 and grayGamma18. No profile: shows the document's.
+/// adobeRGB, proPhotoRGB, the grey grayGamma22 and grayGamma18, cmyk or a CMYK profile by name or .icc file, and lab. No profile: shows the document's.
 enum DocProfileTools {
     private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
         var o = extra
@@ -13,12 +13,12 @@ enum DocProfileTools {
         return .object(o)
     }
 
-    static let names = (DocColorSpace.allCases + DocColorSpace.grays).map(\.rawValue)
-    static let profile = prop("string", "sRGB, displayP3, adobeRGB or proPhotoRGB (Photoshop's names work too: “Adobe RGB (1998)”, “ProPhoto RGB”…); grayGamma22 or grayGamma18 for Grayscale documents.")
+    static let names = (DocColorSpace.allCases + DocColorSpace.grays).map(\.rawValue) + ["cmyk", "lab"]
+    static let profile = prop("string", "sRGB, displayP3, adobeRGB or proPhotoRGB (Photoshop's names work too: “Adobe RGB (1998)”, “ProPhoto RGB”…); grayGamma22 or grayGamma18 for Grayscale documents; for CMYK ones cmyk (Generic CMYK), an installed CMYK profile's name, or the path of a .icc file.")
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_convert_profile", command: "doc convert-profile",
-             summary: "Converts a document to another profile (between RGB and a grey one it changes the mode, as doc mode does), as Photoshop's Edit ▸ Convert to Profile: the document's numbers are rewritten in the new profile and its layers keep their colours (those outside a smaller gamut clip; image layers keep their own, as smart objects do). Blend modes, opacity and adjustment layers work on the new numbers, so a layered document can look different: flatten keeps its look. Pixel layers' bitmaps are rewritten in the new profile at the document's bit depth. intent: perceptual, saturation, relative (default) or absolute — these are matrix profiles, so perceptual and saturation give the relative result (as Photoshop's ACE engine); absolute keeps the source's white point (sRGB and Adobe RGB are D65, ProPhoto D50, Display P3 records D50), so sRGB → ProPhoto turns blue and ProPhoto → sRGB yellow. black_point_compensation (default on) changes nothing between them. dither (default on): Use Dither for 8-bit documents. flatten: Flatten Image to Preserve Appearance first. No profile: shows the document's.",
+             summary: "Converts a document to another profile (between RGB and a grey one it changes the mode, as doc mode does), as Photoshop's Edit ▸ Convert to Profile: the document's numbers are rewritten in the new profile and its layers keep their colours (those outside a smaller gamut clip; image layers keep their own, as smart objects do). Blend modes, opacity and adjustment layers work on the new numbers, so a layered document can look different: flatten keeps its look. Pixel layers' bitmaps are rewritten in the new profile at the document's bit depth. intent: perceptual, saturation, relative (default) or absolute. CMYK profiles have a table for each intent, and black_point_compensation puts black on the darkest the inks reach. The RGB and grey ones are matrix profiles, so perceptual and saturation give the relative result (as Photoshop's ACE engine); absolute keeps the source's white point (sRGB and Adobe RGB are D65, ProPhoto D50, Display P3 records D50), so sRGB → ProPhoto turns blue and ProPhoto → sRGB yellow. black_point_compensation (default on) changes nothing between RGB and grey ones. dither (default on): Use Dither for 8-bit documents. flatten: Flatten Image to Preserve Appearance first. No profile: shows the document's.",
              properties: [
                 "doc": DocTools.doc, "profile": profile,
                 "intent": prop("string", "perceptual, saturation, relative (default) or absolute."),
@@ -33,6 +33,10 @@ enum DocProfileTools {
     ]
 
     static func parse(_ s: String) throws -> DocColorSpace {
+        if s.lowercased().hasSuffix(".icc") || s.lowercased().hasSuffix(".icm") {
+            guard let data = try? Data(contentsOf: Operations.path(s)), let p = InkProfile.register(data) else { throw AgentError.badArgument("“\(s)” isn't a CMYK profile.") }
+            return .cmyk(p.id)
+        }
         guard let p = DocColorSpace.parse(s) else {
             throw AgentError.badArgument("“\(s)” isn't a profile Photon has: \(names.joined(separator: ", ")).")
         }

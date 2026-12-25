@@ -193,7 +193,7 @@ final class PaintToolHandler: CanvasToolHandler {
         var id: UUID?
         doc.change(label: label) { d in
             id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
-            if let id, let c = doc.partialColors { d.update(id) { $0.blend(only: c) } }
+            if let id, let c = doc.partialColors { d.update(id) { $0.blend(only: c, in: doc.document.canvas.colorSpace) } }
         }
         if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         return id
@@ -223,7 +223,7 @@ final class PaintToolHandler: CanvasToolHandler {
         if id == nil {
             doc.live { d in
                 id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
-                if let id, let partial { d.update(id) { $0.blend(only: partial) } }
+                if let id, let partial { d.update(id) { $0.blend(only: partial, in: doc.document.canvas.colorSpace) } }
                 // a gradient on a layer of its own mixes with what is under it
                 if let id, tool == .gradient { d.update(id) { $0.blend = PaintSettings.shared.gradientMode.blend } }
             }
@@ -245,7 +245,7 @@ final class PaintToolHandler: CanvasToolHandler {
         // whose transparent pixels are locked: PaintOps turns the erase into paint)
         erasing = tool == .eraser && !onBackground && !(layer == nil && partial != nil)
         color = tool == .eraser ? session.background : session.foreground
-        if let partial { color = partial.paintColor(color) }
+        if let partial { color = partial.paintColor(color, in: doc.document.canvas.colorSpace) }
         clip = clipFor(id, doc: doc)
         startStroke(e, doc: doc, session: session)
         let s = PaintSettings.shared
@@ -484,7 +484,7 @@ final class PaintToolHandler: CanvasToolHandler {
         let s = PaintSettings.shared
         var g = s.gradient.painted(foreground: session.foreground, background: session.background, style: s.gradientStyle, reverse: s.gradientReverse,
                                    transparency: s.gradientTransparency, in: doc.document.canvas.colorSpace)
-        if let channels = doc.partialColors { g = channels.paintGradient(g) }
+        if let channels = doc.partialColors { g = channels.paintGradient(g, in: doc.document.canvas.colorSpace) }
         var item = PaintOps.gradient(g, from: a, to: b, layer: l, in: doc.document, opacity: s.gradientOpacity / 100,
                                      area: standIn != nil ? doc.selection : clipFor(l.id, doc: doc))
         item.channels = channels

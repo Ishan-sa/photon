@@ -115,7 +115,7 @@ extension PhotonDocument {
 
     /// Create Frame Animation: one frame, the layers as they are.
     public mutating func createFrameAnimation() {
-        guard animation == nil else { return }
+        guard animation == nil, !canvas.isFlat else { return }                // one layer, always (SpecialModes.swift)
         let f = FrameAnimation.Frame(layers: layerStates)
         animation = FrameAnimation(frames: [f], current: f.id)
     }

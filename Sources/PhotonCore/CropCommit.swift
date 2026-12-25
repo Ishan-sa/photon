@@ -107,7 +107,7 @@ public struct CropCommit: Sendable {
             guard case .paint = l.content, let b = d.bounds(of: l), b.minX.isFinite, b.maxX.isFinite, b.minY.isFinite, b.maxY.isFinite,
                   !canvas.insetBy(dx: -0.5, dy: -0.5).contains(b) else { continue }
             let px = DocumentPixelMove.layerPixels([l], frame: canvas, in: d, renderer: renderer)
-            guard let cg = renderer.cgImage(px.composited(over: CIImage(color: .clear).cropped(to: ext)), format: d.canvas.pixelFormat) else {
+            guard let cg = renderer.cgImage(px.keepingInk { $0.composited(over: CIImage(color: .clear).cropped(to: ext)) }, format: d.canvas.pixelFormat) else {
                 throw DocumentError.unreadable(renderer.package.directory, "couldn't draw “\(l.name)” to crop it")
             }
             let content = LayerBaking.content(try renderer.package.addAsset(image: cg, format: d.canvas.pixelFormat), canvas)

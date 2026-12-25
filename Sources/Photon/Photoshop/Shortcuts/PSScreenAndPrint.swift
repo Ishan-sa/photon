@@ -57,11 +57,11 @@ import SwiftUI
 
     static func image(_ doc: DocumentModel) -> CGImage? {
         let c = doc.document.canvas
-        let img = doc.renderer.render(doc.document, scale: 1)
+        let img = doc.renderer.picture(doc.document, scale: 1)
         let ext = CGRect(x: 0, y: 0, width: c.width, height: c.height)
         // on white, like paper
         let flat = img.composited(over: CIImage(color: .white).cropped(to: ext)).cropped(to: ext)
-        return DocCanvasNSView.context.createCGImage(flat, from: ext, format: .RGBA8, colorSpace: c.colorSpace.cgSpace)
+        return DocCanvasNSView.context.createCGImage(flat, from: ext, format: .RGBA8, colorSpace: c.lookSpace.cgSpace)
     }
 
     static func run(_ doc: DocumentModel) {

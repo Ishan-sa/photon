@@ -128,6 +128,7 @@ public enum PreciseInpaint {
         var out = original
         guard ring.contains(true) else {
             for i in 0..<(w * h) where hole[i] { for c in 0..<3 { out.rgb[i * 3 + c] = back.rgb[i * 3 + c] } }
+            if let k = back.ink { for i in 0..<(w * h) where hole[i] { out.ink?[i] = k[i] } } else if out.ink != nil { out.inksFromLook(hole.map { $0 ? 1 : 0 }) }
             return out
         }
         var diff = [Float](repeating: 0, count: bw * bh * 3)
@@ -140,6 +141,20 @@ public enum PreciseInpaint {
         for y in 0..<bh { for x in 0..<bw where sub[y * bw + x] {
             let i = (by + y) * w + bx + x
             for c in 0..<3 { out.rgb[i * 3 + c] = back.rgb[i * 3 + c] + corr[(y * bw + x) * 3 + c] }
+        } }
+        // a CMYK or Lab document's numbers: matched the same way when the result has them, else new
+        // pixels, worked out from their look; outside the hole they are the original's
+        guard let own = original.ink else { return out }
+        guard let made = back.ink else { out.inksFromLook(hole.map { $0 ? 1 : 0 }); return out }
+        var d = [Float](repeating: 0, count: bw * bh * 4)
+        for y in 0..<bh { for x in 0..<bw where ring[y * bw + x] {
+            let v = own[(by + y) * w + bx + x] - made[(by + y) * w + bx + x]
+            for c in 0..<4 { d[(y * bw + x) * 4 + c] = max(-0.5, min(0.5, v[c])) }
+        } }
+        let k = CABlend.harmonic(d, unknown: sub, known: ring, width: bw, height: bh, channels: 4)
+        for y in 0..<bh { for x in 0..<bw where sub[y * bw + x] {
+            let i = (by + y) * w + bx + x, j = (y * bw + x) * 4
+            out.ink![i] = made[i] + SIMD4(k[j], k[j + 1], k[j + 2], k[j + 3])
         } }
         return out
     }

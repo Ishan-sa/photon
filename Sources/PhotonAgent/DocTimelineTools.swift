@@ -83,6 +83,7 @@ enum DocTimelineTools {
             return try DocOperations.result(d, describe(d.doc).merging(more) { $1 })
         }
         if action == "list" { return try done(save: false) }
+        if d.doc.canvas.isFlat { throw AgentError.badArgument(VideoTimelineError.mode(d.doc.canvas.modeName).localizedDescription) }
         if action == "create" {
             guard d.doc.animation == nil else { throw AgentError.badArgument("The document has a frame animation already (action list).") }
             guard !d.doc.layers.isEmpty else { throw AgentError.badArgument(FrameError.oneLayer.localizedDescription) }

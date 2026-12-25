@@ -240,7 +240,7 @@ public enum Remover {
 
         /// `i` cropped to the box at full size, origin (0, 0).
         func crop(_ i: CIImage) -> CIImage {
-            i.cropped(to: ciBox).transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY))
+            i.keepingInk { $0.cropped(to: ciBox).transformed(by: CGAffineTransform(translationX: -ciBox.minX, y: -ciBox.minY)) }
         }
 
         var normalised: CGRect { CGRect(x: box.minX / W, y: box.minY / H, width: box.width / W, height: box.height / H) }

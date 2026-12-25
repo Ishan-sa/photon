@@ -134,7 +134,7 @@ struct DocCanvasView: View {
                     revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation, crop: doc.cropState.placement,
                     tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive,
                     proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil,
-                    channels: doc.shownColorChannels))
+                    channels: doc.shownColorChannels, spots: doc.shownSpots, spotTick: doc.liveSpots?.tick ?? 0))
                 ChannelsOverlay(doc: doc, mapping: m)                     // alpha channels (Channels/)
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
                 if doc.maskToolState.viewMaskOnly { DocMaskViewOverlay(doc: doc, mapping: m) }   // ⌥-click a mask thumbnail: the mask alone
@@ -181,6 +181,9 @@ struct CanvasViewState: Equatable {
     var tempZoom = false
     /// The colour channels that show (Channels/).
     var channels = ColorChannels.all
+    /// The spot channels that show, and an edit under way on them.
+    var spots: [NamedSelection] = []
+    var spotTick = 0
 }
 
 /// ⌃⌥-drag brush resize in progress (the ring is drawn where it started).
@@ -254,6 +257,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         var rect: CGRect           // canvas px, top-left origin
         var proof: SoftProofSettings? = nil
         var channels = ColorChannels.all
+        var spots: [NamedSelection] = []
+        var spotTick = 0
     }
     private var shown: RenderKey?
     private var inFlight: RenderKey?
@@ -554,15 +559,16 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         } else {
             rect = visible.insetBy(dx: -visible.width * 0.35, dy: -visible.height * 0.35).intersection(canvas).integral
         }
-        let proof = PSViewOptions.shared.proof, channels = doc.shownColorChannels
-        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.rect.contains(visible) { return }
-        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.rect.contains(visible) { return }
-        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels)
+        let proof = PSViewOptions.shared.proof, channels = doc.shownColorChannels, spots = doc.shownSpots, live = doc.liveSpots, tick = live?.tick ?? 0
+        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.spots == spots, s.spotTick == tick, s.rect.contains(visible) { return }
+        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.spots == spots, f.spotTick == tick, f.rect.contains(visible) { return }
+        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels, spots: spots, spotTick: tick)
+        let edit = live.flatMap { p in p.live.map { ($0, p.ids) } }
         let renderer = doc.renderer, document = doc.shownDocument, space = doc.document.canvas.colorSpace, pool = pool
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {
-                let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof, channels: channels)
+                let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof, channels: channels, spots: spots, live: edit)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.finished(key, image: image) }
                 }
@@ -572,11 +578,14 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     }
 
     nonisolated private static func render(_ pool: CanvasFramePool, renderer: DocumentRenderer, document: PhotonDocument, scale: CGFloat,
-                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil, channels: ColorChannels = .all) -> CanvasFrame? {
+                                           rect: CGRect, space: DocColorSpace, proof: SoftProofSettings? = nil, channels: ColorChannels = .all,
+                                           spots: [NamedSelection] = [], live: (ChannelLive, Set<UUID>)? = nil) -> CanvasFrame? {
         let h = CGFloat(document.canvas.height)
         var full = renderer.render(document, scale: scale)
         if channels != .all { full = DocumentChannels.shown(channels, of: full, in: document).cropped(to: full.extent) }
+        full = document.canvas.look(full)                       // a Duotone's inks
         if let proof { full = SoftProof.apply(full, proof).cropped(to: full.extent) }
+        if !spots.isEmpty { full = SpotChannels.over(full, spots, in: space, package: renderer.package, live: live?.0, on: live?.1 ?? []) }
         // whole pixels inside the box: a partly covered edge pixel would show as a light seam
         let raw = CGRect(x: rect.minX * scale, y: (h - rect.maxY) * scale, width: rect.width * scale, height: rect.height * scale)
             .intersection(full.extent)
@@ -586,7 +595,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         // covers the whole canvas, so no sliver of checkerboard shows at a rounded edge)
         let whole = rect == CGRect(x: 0, y: 0, width: CGFloat(document.canvas.width), height: h)
         let r = whole ? rect : CGRect(x: ci.minX / scale, y: h - ci.maxY / scale, width: ci.width / scale, height: ci.height / scale)
-        return pool.render(full, area: ci, rect: r, deep: document.canvas.bitDepth == 16, colorSpace: space.cgSpace, context: context)
+        return pool.render(full, area: ci, rect: r, deep: document.canvas.bitDepth == 16, colorSpace: space.screenSpace, context: context)
     }
 
     private func finished(_ key: RenderKey, image: CanvasFrame?) {
@@ -595,7 +604,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             imageLayer.contents = f.surface
-            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof, channels: key.channels)
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof, channels: key.channels, spots: key.spots, spotTick: key.spotTick)
             lastFrame = f
             moves.removeAll { $0.revision <= key.revision }
             placeImage(rect: f.rect)
@@ -1099,6 +1108,13 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let x = floor(p.x), y = floor(p.y)
         guard x >= 0, y >= 0, x < CGFloat(c.width), y < CGFloat(c.height) else { return nil }
         if let g = doc.channelGrey(at: p) { return g }
+        if c.hasPlanes, doc.shownColorChannels == .all, let s = DocInfo.sample(doc.document, renderer: doc.renderer, at: p, size: 1) {
+            // a CMYK document's colour is its inks (a Lab one's its L, a and b), as its depth holds them
+            guard s.alpha > 0, let i = s.ink, let inks = c.colorSpace.ink else { return nil }
+            let k = c.bitDepth == 16 ? 65535.0 : 255.0
+            func v(_ x: Double) -> Double { (x * k).rounded() / k }
+            return inks.color(Ink(v(i.c), v(i.m), v(i.y), i.isLab ? i.k : v(i.k)))
+        }
         var img = doc.renderer.render(doc.document, scale: 1)
         if doc.shownColorChannels != .all { img = DocumentChannels.shown(doc.shownColorChannels, of: img, in: doc.document) }
         let r = CGRect(x: x, y: CGFloat(c.height) - 1 - y, width: 1, height: 1)

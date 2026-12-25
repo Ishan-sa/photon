@@ -157,8 +157,8 @@ enum DocSaveForWebTools {
         guard ["none", "user", "all"].contains(which) else { throw AgentError.badArgument("slices is none, user or all.") }
 
         let r = DocumentRenderer(package: d.package)
-        let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : d.doc.canvas.colorSpace.cgSpace
-        guard let cg = r.cgImage(r.render(d.doc, scale: 1), colorSpace: convert ? .sRGB : d.doc.canvas.colorSpace) else {
+        let space = convert ? CGColorSpace(name: CGColorSpace.sRGB)! : d.doc.canvas.lookSpace.cgSpace
+        guard let cg = r.cgImage(r.picture(d.doc, scale: 1), colorSpace: convert ? .sRGB : d.doc.canvas.lookSpace) else {
             throw AgentError.badArgument("The document couldn't be rendered.")
         }
         let dry = try a.bool("dry_run")
@@ -172,7 +172,7 @@ enum DocSaveForWebTools {
             return .object(e)
         }
         do {
-            func frames() throws -> WebAnimation? { try WebAnimation.of(d.doc, renderer: r, colorSpace: convert ? .sRGB : d.doc.canvas.colorSpace, percent: percent, resample: resample) }
+            func frames() throws -> WebAnimation? { try WebAnimation.of(d.doc, renderer: r, colorSpace: convert ? .sRGB : d.doc.canvas.lookSpace, percent: percent, resample: resample) }
             if which == "none" {
                 let moving = WebOptimize.animates(base) ? try frames() : nil
                 let out = try moving.map { try WebOptimize.encode($0, base, space: space, gray: d.doc.canvas.isGray) }

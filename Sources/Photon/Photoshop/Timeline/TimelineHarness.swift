@@ -114,7 +114,13 @@ import SwiftUI
         check("another frame is another picture", third != nil && first != nil && third != first)
         m.frame = 3
         await wait(400)
-        shoot(NSApp.windows.first { $0.isSheet }?.contentView, dir.appendingPathComponent("4-save-for-web.png"))
+        let web = dir.appendingPathComponent("4-save-for-web.png")
+        shoot(NSApp.windows.first { $0.isSheet }?.contentView, web)
+        // 900 px at 100% is wider than its pane: under the settings, below the last of them, there's nothing of it
+        let beside = (try? Data(contentsOf: web)).flatMap(NSBitmapImageRep.init(data:)).flatMap { r in
+            r.colorAt(x: r.pixelsWide * 885 / 1250, y: r.pixelsHigh * 590 / 724)?.usingColorSpace(.sRGB)
+        }
+        check("Save for Web's picture stays in its pane", m.zoom == 1 && beside.map { $0.blueComponent < 0.3 } == true)
         if let f = m.results[0]?.files.first {
             try? f.output.data.write(to: dir.appendingPathComponent("open-house.gif"))
             let back = WebOptimize.decodeFrames(f.output.data)

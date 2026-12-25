@@ -39,7 +39,7 @@ public enum LinkedAssets {
 
     /// The layer is a smart object holding a document (nested or linked).
     public static func holdsDocument(_ i: ImageContent) -> Bool {
-        isDocument(URL(fileURLWithPath: i.linkedPath ?? i.assetID))
+        hasLayers(URL(fileURLWithPath: i.linkedPath ?? i.assetID))
     }
 
     /// The date that changes when the content changes: a document's document.json; a photo's file
@@ -83,8 +83,8 @@ public enum LinkedAssets {
 
     /// The content's pixel size: a photo's developed output with `settings`; a document's canvas.
     public static func contentSize(_ url: URL, settings: EditSettings) throws -> (Int, Int) {
-        if isDocument(url) {
-            let d = try DocumentPackage(directory: url).read()
+        if hasLayers(url) {
+            let d = try layered(url).read()
             return (d.canvas.width, d.canvas.height)
         }
         let src = try DocumentFactory.loadSource(url)
@@ -100,7 +100,7 @@ public enum LinkedAssets {
         let u = url(i, package: package)
         guard FileManager.default.fileExists(atPath: u.path) else { return nil }
         var out = i
-        if i.linkedPath != nil, !isDocument(u), let s = Sidecar.peek(for: u) { out.settings = s }
+        if i.linkedPath != nil, !hasLayers(u), let s = Sidecar.peek(for: u) { out.settings = s }
         guard let (w, h) = try? contentSize(u, settings: out.settings) else { return nil }
         out.pixelWidth = w; out.pixelHeight = h
         out.linkedModified = modified(u)
@@ -127,8 +127,8 @@ public enum LinkedAssets {
     /// inside the canvas and centred. A photo keeps its Lightroom edits; a `.photon` shows its composite.
     public static func linkedLayer(for file: URL, canvas: DocCanvas) throws -> DocLayer {
         let file = file.standardizedFileURL
-        let doc = isDocument(file)
-        guard doc || DocumentFactory.isPhoto(file) else { throw DocumentError.unreadable(file, "it isn't a photo or a Photon document") }
+        let doc = hasLayers(file)
+        guard doc || DocumentFactory.isPhoto(file) else { throw DocumentError.unreadable(file, "it isn't a photo, a PSD or a Photon document") }
         let settings = doc ? EditSettings() : (try Sidecar.load(for: file) ?? EditSettings())
         let (w, h) = try contentSize(file, settings: settings)
         var t = LayerTransform.centred(in: canvas)
@@ -145,6 +145,12 @@ public enum LinkedAssets {
         guard let l = doc.layer(id), case .image(var i) = l.content, let p = i.linkedPath else { return }
         let src = URL(fileURLWithPath: p)
         guard FileManager.default.fileExists(atPath: src.path) else { throw DocumentError.unreadable(src, "the linked file is missing") }
+        if hasLayers(src), !isDocument(src) {                          // a PSD: the document it makes goes in
+            guard case .image(let made) = try DocumentFactory.smartObject(psd: src, canvas: doc.canvas, into: package).content else { return }
+            i.assetID = made.assetID; i.linkedPath = nil; i.linkedModified = made.linkedModified
+            doc.update(id) { $0.content = .image(i) }
+            return
+        }
         i.assetID = try package.addAsset(copying: src)
         i.linkedPath = nil
         i.linkedModified = isDocument(src) ? modified(package.assetURL(i.assetID)) : nil
@@ -155,12 +161,12 @@ public enum LinkedAssets {
     public static func relink(_ id: UUID, to file: URL, in doc: inout PhotonDocument, package: DocumentPackage) throws {
         guard let l = doc.layer(id), case .image(var i) = l.content else { return }
         let file = file.standardizedFileURL
-        guard isDocument(file) || DocumentFactory.isPhoto(file) else { throw DocumentError.unreadable(file, "it isn't a photo or a Photon document") }
+        guard hasLayers(file) || DocumentFactory.isPhoto(file) else { throw DocumentError.unreadable(file, "it isn't a photo, a PSD or a Photon document") }
         i.linkedPath = file.path
         i.assetID = file.path
         i.originalName = file.lastPathComponent
         i.linkedModified = nil
-        if !isDocument(file) { i.settings = try Sidecar.load(for: file) ?? i.settings }
+        if !hasLayers(file) { i.settings = try Sidecar.load(for: file) ?? i.settings }
         let (w, h) = try contentSize(file, settings: i.settings)
         i.pixelWidth = w; i.pixelHeight = h
         i.linkedModified = modified(file)
@@ -225,6 +231,11 @@ public enum LinkedAssets {
             for (from, to) in [(package.assetURL(f), nested.assetURL(f)), (package.maskURL(f), nested.maskURL(f))]
             where fm.fileExists(atPath: from.path) && !fm.fileExists(atPath: to.path) {
                 try fm.copyItem(at: from, to: to)
+                // a CMYK bitmap's black ink, and a pattern's inks, are files beside it
+                for c in DocumentPackage.companions(of: f) {
+                    let beside = package.assetURL(c), dest = nested.assetURL(c)
+                    if fm.fileExists(atPath: beside.path), !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: beside, to: dest) }
+                }
             }
         }
         let preview = previewImage(inner, package: nested)

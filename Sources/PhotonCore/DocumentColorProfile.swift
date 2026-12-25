@@ -73,6 +73,11 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
         guard let steps, !steps.isEmpty else { return img }
         var out = img
         for s in steps where s.from != s.to || s.gray == true {
+            if let a = s.from.ink, let b = s.to.ink {               // the same inks on another profile's paper
+                let p = out.ink(as: a)
+                out = b.look(cmy: p.cmy, k: p.k)
+                continue
+            }
             if s.gray == true || s.from.isGray { out = DocumentColorProfile.apply(Array(repeating: GrayProfile.weights, count: 3), out) }
             if s.gray == true { continue }
             if s.absolute == true {
@@ -118,6 +123,7 @@ extension DocColorSpace {
     /// The profile a Core Graphics colour space is, if it is one of these.
     public static func matching(_ cs: CGColorSpace?) -> DocColorSpace? {
         guard let cs else { return nil }
+        if cs.model == .cmyk { return (cs.copyICCData() as Data?).flatMap(InkProfile.register).map { .cmyk($0.id) } }
         if let n = cs.name {
             let pairs: [(CFString, DocColorSpace)] = [
                 (CGColorSpace.sRGB, .sRGB), (CGColorSpace.extendedSRGB, .sRGB), (CGColorSpace.displayP3, .displayP3),
@@ -131,6 +137,7 @@ extension DocColorSpace {
 
     /// The profile an embedded ICC profile describes (by its description), if it is one of these.
     public static func matching(icc: Data) -> DocColorSpace? {
+        if icc.count > 20, icc[icc.startIndex + 16..<icc.startIndex + 20].elementsEqual("CMYK".utf8) { return InkProfile.register(icc).map { .cmyk($0.id) } }
         let head = icc.prefix(4096)
         // descriptions are ASCII (desc) or UTF-16 (mluc): read both ways
         let s = String(decoding: head, as: UTF8.self) + String(decoding: head.filter { $0 != 0 }, as: UTF8.self)
@@ -153,7 +160,11 @@ extension DocColorSpace {
         case "prophotorgb", "prophoto", "rommrgb", "romm": return .proPhotoRGB
         case "graygamma22", "greygamma22", "gray", "grey": return .grayGamma22
         case "graygamma18", "greygamma18": return .grayGamma18
-        default: return nil
+        case "cmyk", "workingcmyk": return .workingCMYK
+        case "lab", "labcolor", "labcolour": return .lab
+        default:
+            if let v = DocColorSpace(rawValue: s), v.isCMYK { return v }
+            return InkProfile.installed().first { $0.name.lowercased().filter { $0.isLetter || $0.isNumber } == k }.map { .cmyk($0.id) }
         }
     }
 }
@@ -169,17 +180,26 @@ public enum DocumentColorProfile {
                                intent: RenderingIntent = .relativeColorimetric, blackPointCompensation: Bool = true,
                                dither: Bool = true, flatten: Bool = false, renderer: DocumentRenderer) throws {
         guard profile != doc.canvas.colorSpace || flatten else { return }
+        if doc.canvas.special != nil, doc.canvas.colorSpace.modeName != profile.modeName { try SpecialModes.leave(&doc, for: profile, renderer: renderer) }
+        let dither = dither && !doc.canvas.isFlat
         if flatten, needsFlattening(doc) { try DocumentLayerOps.flatten(in: &doc, renderer: renderer) }
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
-        let crossing = old.isGray != profile.isGray                     // DocumentGrayscale.swift
-        if crossing, profile.isGray { DocumentMode.dropColorAdjustments(&doc) }
-        let shift = intent.effective == .absoluteColorimetric ? whiteShift(from: old, to: profile) : nil
+        let crossing = old.modeName != profile.modeName                 // DocumentGrayscale.swift, InkMode.swift
+        if crossing { DocumentMode.dropAdjustments(&doc, notIn: profile) }
+        if crossing, old.hasPlanes || profile.hasPlanes { try settleChannelStrokes(&doc, renderer: renderer) }
+        let shift = old.hasPlanes || profile.hasPlanes ? nil : intent.effective == .absoluteColorimetric ? whiteShift(from: old, to: profile) : nil
         let format = DocPixelFormat(space: profile, bits: doc.canvas.bitDepth)
         let package = renderer.package
         var rewritten: [String: String] = [:]
         func rewrite(_ id: String) throws -> String {
             if let hit = rewritten[id] { return hit }
+            if old.hasPlanes || profile.hasPlanes {
+                guard let new = try InkMode.converted(id, from: old, to: profile, bits: format.bits, intent: intent, blackPoint: blackPointCompensation,
+                                                      dither: dither, package: package) else { return id }
+                rewritten[id] = new
+                return new
+            }
             guard var img = CIImage(contentsOf: package.assetURL(id)) else { return id }
             img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
             if let g = old.gray { img = g.decode(g.encode(img)) }
@@ -190,12 +210,17 @@ public enum DocumentColorProfile {
             return new
         }
         let colour: (RGB) -> RGB = { c in
+            if old.hasPlanes || profile.hasPlanes { return InkMode.converted(c, from: old, to: profile, intent: intent, blackPoint: blackPointCompensation) }
             let c = old.gray.map { $0.color($0.numbers(c)) } ?? c
             let shifted = shift.map { apply($0, c) } ?? c
             return DocumentPixels.compositorColor(DocumentPixels.documentNumbers(shifted, in: profile), from: profile)
         }
+        if var t = doc.canvas.colorTable {
+            t.colors = t.colors.map { PaletteColor(DocumentPixels.documentNumbers(colour(DocumentPixels.compositorColor($0.rgb, from: old)), in: profile)) }
+            doc.canvas.special = .indexed(t)
+        }
         let step = shift == nil ? nil : ColorReinterpretation(from: old, to: profile, absolute: true)
-        var cross = crossing ? GrayCrossing(toGray: profile.isGray, color: colour, package: package) : nil
+        var cross = crossing ? GrayCrossing(from: old, to: profile, color: colour, package: package) : nil
         func fix(_ l: inout DocLayer) throws {
             try l.generative?.rewriteAssets(rewrite)
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }
@@ -250,7 +275,20 @@ public enum DocumentColorProfile {
             if var s = doc.compLook { try cross?.comp(&s); doc.compLook = s }
         }
         doc.canvas.colorSpace = profile
+        package.inkProfile = profile.ink
         renderer.invalidate()
+    }
+
+    /// Strokes on some channels only (Red, or Lightness) mean nothing in a mode with other channels:
+    /// their layers become plain bitmaps, which convert as they look.
+    private static func settleChannelStrokes(_ doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        for l in doc.allLayers {
+            guard case .paint(let p) = l.content, p.items.contains(where: { if case .stroke(let s) = $0 { s.channels != nil } else { $0.channels != nil } }) else { continue }
+            let filters = l.filters, mask = l.filterMask
+            doc.update(l.id) { $0.filters = []; $0.filterMask = nil }
+            try LayerRasterize.bake(l.id, in: &doc, renderer: renderer)
+            doc.update(l.id) { $0.filters = filters; $0.filterMask = mask }
+        }
     }
 
     /// A linear image as a stored bitmap in `f`; 8-bit with `dither` goes through 16 bits and
@@ -269,7 +307,7 @@ public enum DocumentColorProfile {
         switch p {
         case .sRGB, .adobeRGB: (0.9505, 1, 1.0891)       // ICC v2, D65
         case .proPhotoRGB, .displayP3: d50               // D50 (Display P3 is ICC v4: always D50)
-        case .grayGamma22, .grayGamma18: d50
+        case .grayGamma22, .grayGamma18, .cmyk, .lab: d50
         }
     }
     static let d50 = (0.9642, 1.0, 0.8249)
@@ -330,18 +368,20 @@ public enum DocumentColorProfile {
     public static func assign(_ doc: inout PhotonDocument, to profile: DocColorSpace, package: DocumentPackage) throws {
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
-        guard profile.isGray == old.isGray else { throw WrongMode(profile: profile) }
+        guard profile.modeName == old.modeName else { throw WrongMode(profile: profile) }
         let step = ColorReinterpretation(from: old, to: profile)
         var retagged: [String: String] = [:]
         func retag(_ id: String) throws -> String {
             if let hit = retagged[id] { return hit }
+            if package.inkBitmap(id) != nil { return id }
             guard let cg = package.bitmap(id),
                   let out = reinterpret(cg, from: old, as: profile, bits: doc.canvas.bitDepth) else { return id }
             let new = try package.addAsset(image: out, format: DocPixelFormat(space: profile, bits: doc.canvas.bitDepth))
             retagged[id] = new
             return new
         }
-        let colour: (RGB) -> RGB = { reinterpret($0, from: old, as: profile) }
+        // the inks stay as they are; only their look is another
+        let colour: (RGB) -> RGB = { c in old.ink.flatMap { a in profile.ink.map { $0.color(a.ink(c)) } } ?? reinterpret(c, from: old, as: profile) }
         func fix(_ l: inout DocLayer) throws {
             try l.generative?.rewriteAssets(retag)
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }
@@ -373,13 +413,15 @@ public enum DocumentColorProfile {
         }
         for k in doc.layers.indices { try fix(&doc.layers[k]) }
         doc.canvas.colorSpace = profile
+        package.inkProfile = profile.ink
     }
 
     public struct WrongMode: LocalizedError {
         public let profile: DocColorSpace
         public var errorDescription: String? {
-            profile.isGray ? "\(profile.profileName) is a grey profile: only a Grayscale document can have it assigned."
-                : "\(profile.profileName) is an RGB profile: a Grayscale document can't have it assigned."
+            profile.isCMYK ? "\(profile.profileName) is a CMYK profile: only a CMYK document can have it assigned."
+                : profile.isGray ? "\(profile.profileName) is a grey profile: only a Grayscale document can have it assigned."
+                : "\(profile.profileName) is an RGB profile: only an RGB document can have it assigned."
         }
     }
 
@@ -417,10 +459,13 @@ public enum DocumentColorProfile {
         let tree = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
         func walk(_ x: Any) -> Any {
             if let d = x as? [String: Any] {
-                if d.count == 3, let r = (d["r"] as? NSNumber)?.doubleValue, let g = (d["g"] as? NSNumber)?.doubleValue,
+                if d.count == 3 || (d.count == 4 && d["ink"] != nil), let r = (d["r"] as? NSNumber)?.doubleValue, let g = (d["g"] as? NSNumber)?.doubleValue,
                    let b = (d["b"] as? NSNumber)?.doubleValue {
-                    let c = f(RGB(r, g, b))
-                    return ["r": c.r, "g": c.g, "b": c.b]
+                    let own = (d["ink"] as? [NSNumber]).flatMap { $0.count == 4 ? Ink($0[0].doubleValue, $0[1].doubleValue, $0[2].doubleValue, $0[3].doubleValue) : nil }
+                    let c = f(RGB(RGB(r, g, b), ink: own))
+                    var out: [String: Any] = ["r": c.r, "g": c.g, "b": c.b]
+                    if let i = c.ink { out["ink"] = i.values }
+                    return out
                 }
                 return d.mapValues(walk)
             }

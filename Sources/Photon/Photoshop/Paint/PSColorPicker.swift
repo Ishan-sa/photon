@@ -16,18 +16,33 @@ struct PSColorPickerSheet: View {
     @State private var h: Double = 0
     @State private var s: Double = 0
     @State private var b: Double = 0
+    /// Inks typed, or the colour's own in a CMYK document: kept as they are until something else is changed.
+    @State private var inks: Ink?
     @State private var original = RGB.black
     /// Hue, saturation and brightness as the picker opened (⌥ Reset; the hue of a grey too).
-    @State private var opening = (h: 0.0, s: 0.0, b: 0.0)
+    @State private var opening = (h: 0.0, s: 0.0, b: 0.0, inks: Ink?.none)
     @State private var hexText = ""
     @State private var loaded = false
 
     /// The numbers the picker shows and edits: the active document's (its profile, as Photoshop's
     /// Color Picker shows them; a Grayscale document takes their grey, which K tells); colours are kept as the compositor's numbers (DocumentPixels).
     private var current: RGB { PSColorMath.rgb(h: h, s: s, b: b) }
-    private var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
+    private var space: DocColorSpace { session.active?.canvas.colorSpace ?? .sRGB }
     /// `current` as a colour layers keep.
-    private var currentColour: RGB { DocumentPixels.compositorColor(current, from: space) }
+    private var currentColour: RGB {
+        if let inks { return DocumentPixels.compositorColor(numbers(inks), from: space) }
+        return DocumentPixels.compositorColor(current, from: space)
+    }
+    /// The inks a colour is separated into: the document's profile's, or the working one's.
+    private var profile: InkProfile { space.isCMYK ? space.ink ?? .working : .working }
+    private var currentInks: Ink { inks.flatMap { $0.isLab ? nil : $0 } ?? profile.ink(currentColour.plain) }
+    private var currentLab: LabColor { inks?.lab ?? LabColor(currentColour.plain) }
+    /// Inks (or a Lab colour) as the document's numbers (holding them, in CMYK; Lab ones in Lab).
+    private func numbers(_ i: Ink) -> RGB {
+        if let l = i.lab { return ColorSliders.lab.numbers([l.l, l.a, l.b], in: space) }
+        let c = profile.color(i)
+        return space.isCMYK ? c : DocumentPixels.documentNumbers(c.plain, in: space)
+    }
     private let field: CGFloat = 256
 
     var body: some View {
@@ -110,6 +125,14 @@ struct PSColorPickerSheet: View {
             .overlay(Rectangle().stroke(Color.white.opacity(0.3), lineWidth: 1))
             Text("current").font(.system(size: 10)).foregroundStyle(.secondary)
         }
+        .overlay(alignment: .topTrailing) {
+            if !space.isGray, inks.map(\.isLab) ?? true, !profile.holds(currentColour.plain) {
+                Button { setInks(currentInks) } label: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.system(size: 13)) }
+                    .buttonStyle(.plain).offset(x: 20, y: 16).suiteSpot("Out of gamut for printing")
+                    .help("Warning: out of gamut for printing. Click to select the closest colour \(profile.name) can print.")
+                    .accessibilityLabel("Out of gamut for printing")
+            }
+        }
     }
 
     /// A colour layers keep (outside sRGB too) as a swatch.
@@ -137,8 +160,26 @@ struct PSColorPickerSheet: View {
                 label("#")
                 TextField("", text: $hexText)
                     .textFieldStyle(.roundedBorder).font(.system(size: 12).monospaced()).frame(width: 80)
-                    .onSubmit { if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
+                    .onSubmit { if hexText == PSColorMath.hex(current) { return }; if let c = PSColorMath.rgb(hex: hexText) { setNumbers(c) } else { syncHex() } }
                     .gridCellColumns(3)
+            }
+            if !space.isGray {
+                GridRow {
+                    label("L:"); number(labBinding(\.l, 0...100))
+                    label("a:"); number(labBinding(\.a, -128...127))
+                }
+                GridRow {
+                    Text(""); Text(""); Text("")
+                    label("b:"); number(labBinding(\.b, -128...127))
+                }
+                GridRow {
+                    label("C:"); number(inkBinding(\.c)); unit("%")
+                    label("Y:"); number(inkBinding(\.y)); unit("%")
+                }
+                GridRow {
+                    label("M:"); number(inkBinding(\.m)); unit("%")
+                    label("K:"); number(inkBinding(\.k)); unit("%")
+                }
             }
             if space.isGray {
                 GridRow {
@@ -172,7 +213,8 @@ struct PSColorPickerSheet: View {
     private func unit(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).frame(width: 14, alignment: .leading) }
 
     private func number(_ v: Binding<Int>) -> some View {
-        TextField("", value: v, format: .number)
+        // a field writes its value back when the cursor leaves it: unchanged, it must leave the inks alone
+        TextField("", value: Binding(get: { v.wrappedValue }, set: { if $0 != v.wrappedValue { v.wrappedValue = $0 } }), format: .number)
             .textFieldStyle(.roundedBorder).frame(width: 52).multilineTextAlignment(.trailing)
     }
 
@@ -184,19 +226,45 @@ struct PSColorPickerSheet: View {
         })
     }
 
+    private func inkBinding(_ kp: WritableKeyPath<Ink, Double>) -> Binding<Int> {
+        Binding(get: { Int((currentInks[keyPath: kp] * 100).rounded()) }, set: { v in
+            var i = currentInks
+            // the others as they read, so what is shown is what the colour holds
+            i = Ink((i.c * 100).rounded() / 100, (i.m * 100).rounded() / 100, (i.y * 100).rounded() / 100, (i.k * 100).rounded() / 100)
+            i[keyPath: kp] = Double(min(max(v, 0), 100)) / 100
+            setInks(i)
+        })
+    }
+
+    private func labBinding(_ kp: WritableKeyPath<LabColor, Double>, _ r: ClosedRange<Double>) -> Binding<Int> {
+        Binding(get: { Int(currentLab[keyPath: kp].rounded()) }, set: { v in
+            var c = currentLab
+            c = LabColor(l: c.l.rounded(), a: c.a.rounded(), b: c.b.rounded())
+            c[keyPath: kp] = min(max(Double(v), r.lowerBound), r.upperBound)
+            setInks(Ink(lab: c))
+        })
+    }
+
     // MARK: State
+
+    /// Shows these inks and keeps them.
+    private func setInks(_ i: Ink) {
+        setNumbers(numbers(i).plain)
+        inks = i
+    }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
         original = foreground ? session.foreground : session.background
         set(original)
-        opening = (h, s, b)
+        opening = (h, s, b, inks)
     }
 
     private func reset() {
         h = opening.h; s = opening.s; b = opening.b
         syncHex()
+        inks = opening.inks
     }
 
     /// Shows colour `c` (the compositor's numbers) as the document's numbers.
@@ -204,12 +272,15 @@ struct PSColorPickerSheet: View {
 
     /// Shows the document's numbers `n`.
     private func setNumbers(_ n: RGB) {
-        let x = PSColorMath.hsb(n, keepHue: h)
+        func u(_ v: Double) -> Double { min(max(v, 0), 1) }                    // a Lab colour can lie outside sRGB
+        let x = PSColorMath.hsb(space.isLab ? RGB(u(n.r), u(n.g), u(n.b)) : n, keepHue: h)
         h = x.h; s = x.s; b = x.b
         syncHex()
+        inks = space.hasPlanes ? n.ink : nil
     }
 
-    private func syncHex() { hexText = PSColorMath.hex(current) }
+    /// What was changed is the look: its inks are worked out again.
+    private func syncHex() { inks = nil; hexText = PSColorMath.hex(current) }
 
     private func commit() {
         let c = currentColour

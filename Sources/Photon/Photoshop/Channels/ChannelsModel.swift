@@ -33,8 +33,8 @@ extension DocumentModel {
 
     /// The panel's rows, as Photoshop orders them: the picture's channels, the temporary ones, the alphas.
     var channelRows: [ChannelRow] {
-        var r: [ChannelRow] = [.composite]
-        if !document.canvas.isGray { r += ColorChannels.each.map { .color($0) } }
+        var r: [ChannelRow] = document.canvas.isMultichannel ? [] : [.composite]              // no picture of its own
+        if !document.canvas.isIndexed { r += ColorChannels.each(in: document.canvas.colorSpace).map { .color($0) } }
         if let l = activeLayer, l.mask != nil { r.append(.layerMask(l.id)) }
         if quickMask { r.append(.quickMask) }
         return r + document.savedSelections.map { .alpha($0.id) }
@@ -42,8 +42,8 @@ extension DocumentModel {
 
     func channelName(_ r: ChannelRow) -> String {
         switch r {
-        case .composite: document.canvas.isGray ? "Gray" : "RGB"
-        case .color(let c): c.label
+        case .composite: document.canvas.modeName
+        case .color(let c): c.label(in: document.canvas.colorSpace)
         case .layerMask(let id): "\(document.layer(id)?.name ?? "Layer") Mask"
         case .quickMask: "Quick Mask"
         case .alpha(let id): document.alpha(id)?.name ?? ""
@@ -128,11 +128,19 @@ extension DocumentModel {
         return v.grey == nil ? v.colors : .all
     }
 
+    /// The spot channels the canvas prints over the picture, and the edit under way on one of them.
+    var shownSpots: [NamedSelection] { document.spots.isEmpty || maskToolState.viewMaskOnly ? [] : channels.view(in: document).spots }
+    var liveSpots: ChannelPreview? {
+        guard !channels.spots.isEmpty else { return nil }
+        let p = ChannelPreview.shared
+        return p.docID == id && p.live != nil && !channels.spots.isDisjoint(with: p.ids) ? p : nil
+    }
+
     /// The Eyedropper on an alpha channel shown alone: its grey.
     func channelGrey(at p: CGPoint) -> RGB? {
         guard !channels.isDefault, let s = channels.view(in: document).grey else { return nil }
         var v = DocumentSelection.value(s.mask, at: p, canvas: document.size, rasters: selectionRasters)
-        if s.shown.indicates == .selected { v = 1 - v }
+        if s.shown.indicates != .masked { v = 1 - v }
         v = (v * 255).rounded() / 255
         return RGB(v, v, v)
     }
@@ -162,11 +170,14 @@ extension DocumentModel {
         case .quickMask: return
         case .layerMask(let id): loadAsSelection(id, part: .mask, op: op); return
         case .composite: c = .rgb
-        case .color(let x): c = x == .red ? .red : x == .green ? .green : .blue
+        case .color(let x): c = Self.source(x)
         case .alpha(let id): c = .saved(id)
         }
         do { setSelection(try DocumentChannels.selection(c, in: document, renderer: renderer), op: op, label: "Load Selection", faint: true) } catch { channelFailed(error) }
     }
+
+    /// One colour channel, to read.
+    private static func source(_ c: ColorChannels) -> ApplyImage.Channel { c == .black ? .black : c == .red ? .red : c == .green ? .green : .blue }
 
     /// The rows the panel's buttons act on.
     var selectedChannels: [ChannelRow] { channelRows.filter(channelSelected) }
@@ -204,6 +215,31 @@ extension DocumentModel {
         return id
     }
 
+    /// New Spot Channel: its ink where the selection is.
+    @discardableResult
+    func newSpotChannel(name: String? = nil, color: RGB, solidity: Double) -> UUID? {
+        var id: UUID?
+        let sel = selection
+        change(label: "New Spot Channel") { id = SpotChannels.add(sel, name: name, color: color, solidity: solidity, in: &$0) }
+        if sel != nil { setSelection(nil, label: "Deselect") }
+        selectAlpha(id)
+        return id
+    }
+
+    /// The spot channels that are selected.
+    var selectedSpots: Set<UUID> { targetsAlpha ? channels.spots.intersection(channels.alphas) : [] }
+
+    func mergeSpots() {
+        let ids = selectedSpots, r = renderer
+        guard !ids.isEmpty else { NSSound.beep(); return }
+        var d = document
+        do { try SpotChannels.merge(ids, in: &d, renderer: r) } catch { channelFailed(error); return }
+        let made = d
+        change(label: "Merge Spot Channel") { $0 = made }
+        if let l = document.layers.first { select([l.id]) }
+        clickChannel(.composite)
+    }
+
     /// Duplicate Channel: any row as a new alpha channel.
     @discardableResult
     func duplicateChannel(_ r: ChannelRow, name: String? = nil, invert: Bool = false) -> UUID? {
@@ -227,7 +263,7 @@ extension DocumentModel {
         func values(_ c: ApplyImage.Channel) throws -> Mask { try DocumentChannels.selection(c, in: document, renderer: renderer) }
         switch r {
         case .composite: return try values(.rgb)
-        case .color(let c): return try values(c == .red ? .red : c == .green ? .green : .blue)
+        case .color(let c): return try values(Self.source(c))
         case .alpha(let id): return try values(.saved(id))
         case .quickMask: return selection ?? Mask(base: 0)
         case .layerMask(let id):
@@ -312,7 +348,7 @@ extension DocumentModel {
     }
 
     /// Whether a filter can run now: on the layer, or on the selected alpha channels.
-    func canRunFilter(_ k: SmartFilterKind) -> Bool { targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
+    func canRunFilter(_ k: SmartFilterKind) -> Bool { !targetsAlpha && !k.available(in: canvas.colorSpace) ? false : targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
 
     func filterAlphas(_ f: SmartFilter) {
         let sel = selection
@@ -349,7 +385,7 @@ extension DocumentModel {
     func channelRefusal(_ what: String, moves: Bool = false) -> String? {
         if targetsAlpha { return "Could not use \(what) because an alpha channel is selected. Photon paints, moves, fills, filters and adjusts alpha channels; for anything else, select the \(channelName(.composite)) channel first." }
         if mixesChannels { return Self.mixedChannels }
-        if let c = partialColors { return "Could not use \(what) because only \(c.label) \(c.count == 1 ? "is" : "are") selected in the Channels panel. Photon \(moves ? "moves" : "changes") all the colour channels together here: select RGB first." }
+        if let c = partialColors { return "Could not use \(what) because only \(c.label(in: document.canvas.colorSpace)) \(c.count == 1 ? "is" : "are") selected in the Channels panel. Photon \(moves ? "moves" : "changes") all the colour channels together here: select \(channelName(.composite)) first." }
         return nil
     }
 

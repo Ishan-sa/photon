@@ -69,7 +69,7 @@ extension DocumentRenderer {
             guard let bent = t.settingCorners(corners.map(map), content: r.size) else { return nil }
             t = bent
         }
-        guard let cut = cg.cropping(to: r) else { return nil }
+        guard let cut = cg.keepingInk({ $0.cropping(to: r) }) else { return nil }
         let asset = try package.addAsset(image: cut, format: doc.canvas.pixelFormat)
         var out = l
         out.content = .paint(PaintContent(width: Int(r.width), height: Int(r.height), transform: t, bitmapAssetID: asset))

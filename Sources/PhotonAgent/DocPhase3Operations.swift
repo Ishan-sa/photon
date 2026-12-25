@@ -333,7 +333,7 @@ extension DocOperations {
         let locked = l.locks.transparency
         let action = try a.string("action").lowercased()
         let words = try a.strings("data")
-        func shade(_ c: RGB) -> RGB { channels?.paintColor(c) ?? c }                    // one channel takes a colour's grey
+        func shade(_ c: RGB) -> RGB { channels?.paintColor(c, in: d.doc.canvas.colorSpace) ?? c }                    // one channel takes a colour's grey
         let c = shade(try a.optString("color").map(color) ?? .black)
         let bg = shade(try a.optString("background").map(color) ?? .white)
         let space = DocumentMaskSpace(layer: l, in: d.doc, linked: true)
@@ -374,7 +374,7 @@ extension DocOperations {
                     guard let b = BlendMode.parse(m) else {
                         throw AgentError.badArgument("Unknown brush mode “\(m)”. Use behind or a blend mode (doc blend-modes lists them).")
                     }
-                    mode = b
+                    mode = try DocOperations.has(b, in: d.doc)
                 }
             }
             if behind, alpha != nil || channels != nil { throw AgentError.badArgument("Behind isn't available on a channel: it has no transparent pixels.") }
@@ -431,10 +431,10 @@ extension DocOperations {
             }
             var g = choice.painted(foreground: c, background: bg, style: style, reverse: try a.bool("reverse"),
                                    transparency: try a.has("transparency") ? a.bool("transparency") : true, in: d.doc.canvas.colorSpace)
-            if let channels { g = channels.paintGradient(g) }
+            if let channels { g = channels.paintGradient(g, in: d.doc.canvas.colorSpace) }
             var drag = PaintOps.gradient(g, from: CGPoint(x: n[0], y: n[1]), to: CGPoint(x: n[2], y: n[3]), layer: l, in: d.doc,
                                          opacity: try unit("opacity", 1), area: nil)
-            drag.how = try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil)
+            drag.how = try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil, in: d.doc)
             if drag.how == .clear { throw AgentError.badArgument("A gradient has no Clear mode; fill has.") }
             item = .gradient(drag)
         case "fill", "bucket":
@@ -469,7 +469,7 @@ extension DocOperations {
             let area = all ? Mask(base: 1, items: items.filter { $0.op == .subtract }) : Mask(items)
             let keep = try a.bool("preserve_transparency")
             item = .fill(PaintFill(color: c, area: area, opacity: try unit("opacity", 1), preserveAlpha: locked || keep,
-                                   how: try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil)))
+                                   how: try DocAreaTools.fillMode(a, layer: l, channel: alpha != nil || channels != nil, in: d.doc)))
         default:
             throw AgentError.badArgument("paint does stroke x1,y1,x2,y2,…, erase x1,y1,…, gradient x1,y1,x2,y2 or fill <area>.")
         }

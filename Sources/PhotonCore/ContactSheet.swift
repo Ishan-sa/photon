@@ -198,7 +198,7 @@ public struct ContactSheet: Codable, Equatable, Sendable {
             let p = source.open?.package ?? DocumentPackage(directory: url)
             let doc = try source.open?.document ?? p.read()
             turn = turned(doc.size)
-            img = DocumentRenderer(package: p).render(doc, scale: scale(doc.size))
+            img = DocumentRenderer(package: p).picture(doc, scale: scale(doc.size))
         } else {
             let src = try DocumentFactory.loadSource(VirtualCopy.master(of: url))
             let s = (try Sidecar.loadOrXMP(for: url) ?? EditSettings()).resolved(src)

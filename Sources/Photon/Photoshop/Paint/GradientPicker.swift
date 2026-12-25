@@ -13,7 +13,7 @@ struct ToolGradientPicker: View {
 
     private func shown(_ c: GradientChoice) -> GradientFill {
         let g = c.gradient(foreground: session.foreground, background: session.background)
-        return doc.map { g.shown(in: $0.document.canvas.colorSpace) } ?? g
+        return doc.map { g.shown(in: $0.canvas.colorSpace) } ?? g
     }
 
     var body: some View {

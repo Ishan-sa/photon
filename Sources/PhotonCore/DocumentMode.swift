@@ -18,11 +18,18 @@ public enum DocumentMode {
     public static func setBitDepth(_ doc: inout PhotonDocument, to bits: Int, dither: Bool = true, package: DocumentPackage) throws {
         let b = DocCanvas.validDepth(bits)
         guard b != doc.canvas.bitDepth else { return }
+        if let s = doc.canvas.special { throw SpecialModeError.option("\(s.kind.command) documents have 8 bits a channel in Photon.") }
         if b == 8 {
             let format = DocPixelFormat(space: doc.canvas.colorSpace, bits: 8)
             var done: [String: String] = [:]
             func rewrite(_ id: String) throws -> String {
                 if let hit = done[id] { return hit }
+                if let b = package.inkBitmap(id) {
+                    guard b.cmy.bitsPerComponent > 8, let eight = b.eightBit(dither: dither) else { done[id] = id; return id }
+                    let new = try package.addAsset(ink: eight)
+                    done[id] = new
+                    return new
+                }
                 guard let cg = package.bitmap(id), cg.bitsPerComponent > 8,
                       let eight = DocumentPixels.eightBit(cg, space: format.space, dither: dither) else { done[id] = id; return id }
                 let new = try package.addAsset(image: eight, format: format)

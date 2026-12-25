@@ -57,7 +57,7 @@ struct DocAdjustmentsPanel: View {
                     }
                 }
             }
-            .disabled(session.active == nil)
+            .disabled(session.active == nil || session.active?.canvas.isFlat == true)
         }
     }
 }

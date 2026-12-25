@@ -468,10 +468,11 @@ public enum DocumentLayerOps {
         var img = ids.map { renderer.render(doc, layers: $0, scale: 1) } ?? renderer.render(doc, scale: 1)
         let rect = CGRect(x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height)
         if let bg = background {
-            let colour = CIImage(color: CIColor(red: bg.r, green: bg.g, blue: bg.b)).cropped(to: rect)
-            img = img.composited(over: colour)
+            let colour = doc.canvas.hasPlanes ? CIImage.flat(bg, rect, in: doc.canvas.colorSpace)
+                : CIImage(color: CIColor(red: bg.r, green: bg.g, blue: bg.b)).cropped(to: rect)
+            img = img.keepingInk(with: colour) { $0.composited(over: $1) }
         }
-        img = img.cropped(to: rect)
+        img = img.keepingInk { $0.cropped(to: rect) }
         guard let cg = renderer.cgImage(img, format: doc.canvas.pixelFormat) else {
             throw DocumentError.unreadable(renderer.package.directory, "couldn't render the merged layers")
         }

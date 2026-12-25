@@ -62,9 +62,9 @@ extension DocumentSession {
         p.canChooseDirectories = true           // `.photon` documents are folders until the bundle registers them
         p.treatsFilePackagesAsDirectories = false
         p.allowsMultipleSelection = true
-        p.allowedContentTypes = [.image, .rawImage, DocumentPackage.contentType]
+        p.allowedContentTypes = [.image, .rawImage, DocumentPackage.contentType, DocumentSession.psdType, DocumentSession.psbType]
         p.prompt = "Place"
-        p.message = "Choose photos or Photon documents to place as linked layers (they stay where they are)"
+        p.message = "Choose photos, PSDs or Photon documents to place as linked layers (they stay where they are)"
         p.directoryURL = defaultDirectory(for: doc)
         guard p.runModal() == .OK else { return }
         placeLinked(p.urls, into: doc)
@@ -167,7 +167,7 @@ extension DocumentModel {
         p.canChooseFiles = true
         p.canChooseDirectories = true
         p.treatsFilePackagesAsDirectories = false
-        p.allowedContentTypes = [.image, .rawImage, DocumentPackage.contentType]
+        p.allowedContentTypes = [.image, .rawImage, DocumentPackage.contentType, DocumentSession.psdType, DocumentSession.psbType]
         p.prompt = "Relink"
         p.message = "Choose the file “\(l.name)” should show"
         if let path = i.linkedPath { p.directoryURL = URL(fileURLWithPath: path).deletingLastPathComponent() }
@@ -222,7 +222,7 @@ extension DocumentModel {
             DocumentSession.shared.alert = "The file of “\(l.name)” is missing. Use Relink to File… to find it."
             return
         }
-        if LinkedAssets.isDocument(u) {
+        if LinkedAssets.hasLayers(u) {
             DocumentSession.shared.open(u)
         } else if i.linkedPath != nil {
             Self.openInLightroom(u)

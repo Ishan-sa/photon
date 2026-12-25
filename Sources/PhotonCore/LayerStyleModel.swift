@@ -544,6 +544,10 @@ public struct BlendIfRange: Codable, Equatable, Hashable, Sendable {
 
 public enum BlendIfChannel: String, Codable, CaseIterable, Sendable, Identifiable {
     case gray, red, green, blue
+    /// A CMYK document's fourth (red, green and blue are then Cyan, Magenta and Yellow).
+    case black
+    public static let allCases: [BlendIfChannel] = [.gray, .red, .green, .blue]
+    public static let inkCases: [BlendIfChannel] = allCases + [.black]
     public var id: String { rawValue }
     public var label: String {
         switch self {
@@ -551,6 +555,19 @@ public enum BlendIfChannel: String, Codable, CaseIterable, Sendable, Identifiabl
         case .red: "Red"
         case .green: "Green"
         case .blue: "Blue"
+        case .black: "Black"
+        }
+    }
+    /// Its name in a CMYK document.
+    /// A Lab document's names (it has no Gray).
+    public var labLabel: String { switch self { case .green: "a"; case .blue: "b"; default: "Lightness" } }
+    public var inkLabel: String {
+        switch self {
+        case .gray: "Gray"
+        case .red: "Cyan"
+        case .green: "Magenta"
+        case .blue: "Yellow"
+        case .black: "Black"
         }
     }
 }
@@ -562,6 +579,12 @@ public struct BlendIf: Codable, Equatable, Hashable, Sendable {
     public var red = Pair()
     public var green = Pair()
     public var blue = Pair()
+    private var blackPair: Pair?
+    public var black: Pair {
+        get { blackPair ?? Pair() }
+        set { blackPair = newValue.isDefault ? nil : newValue }
+    }
+    enum CodingKeys: String, CodingKey { case gray, red, green, blue, blackPair = "black" }
 
     public struct Pair: Codable, Equatable, Hashable, Sendable {
         public var this = BlendIfRange()
@@ -582,6 +605,7 @@ public struct BlendIf: Codable, Equatable, Hashable, Sendable {
         red = c.lenient(.red, Pair())
         green = c.lenient(.green, Pair())
         blue = c.lenient(.blue, Pair())
+        blackPair = c.lenient(.blackPair, Pair?.none)
     }
 
     public subscript(_ ch: BlendIfChannel) -> Pair {
@@ -591,6 +615,7 @@ public struct BlendIf: Codable, Equatable, Hashable, Sendable {
             case .red: red
             case .green: green
             case .blue: blue
+            case .black: black
             }
         }
         set {
@@ -599,11 +624,12 @@ public struct BlendIf: Codable, Equatable, Hashable, Sendable {
             case .red: red = newValue
             case .green: green = newValue
             case .blue: blue = newValue
+            case .black: black = newValue
             }
         }
     }
 
-    public var isDefault: Bool { BlendIfChannel.allCases.allSatisfy { self[$0].isDefault } }
+    public var isDefault: Bool { BlendIfChannel.inkCases.allSatisfy { self[$0].isDefault } }
 
     /// The weight of one pixel (0…255 sRGB numbers of this layer and of what is below).
     public func weight(this t: (Double, Double, Double), underlying u: (Double, Double, Double)) -> Double {

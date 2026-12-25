@@ -73,7 +73,7 @@ enum DocAreaTools {
                 "horizontal": prop(["array", "string"], "Horizontal guides at these y positions, canvas px (or 50% of the height). move: from,to.", ["items": ["type": ["number", "string"]]]),
              ], required: ["doc"], positionals: ["doc", "action"], aliases: [:], run: guides),
         Tool(name: "photon_doc_sample_color", command: "doc sample-color",
-             summary: "The colour at points of the composite, as the Eyedropper, Color Sampler and Info panel read it: hex, RGB 0–255 in the document's colour space, HSB, Lab and opacity, and K (0–100% ink) in a Grayscale document.",
+             summary: "The colour at points of the composite, as the Eyedropper, Color Sampler and Info panel read it: hex, RGB 0–255 in the document's colour space, HSB, Lab and opacity, K (0–100% ink) in a Grayscale document, the four inks (cmyk, percent) and totalInk in a CMYK one. printable: whether the working CMYK profile can show the colour (Gamut Warning).",
              properties: [
                 "doc": DocTools.doc, "at": prop(["array", "string"], "x,y or x1,y1,x2,y2,… canvas px (up to 100 points).", ["items": ["type": "number"]]),
                 "size": prop("integer", "Sample Size: 1 (default, one pixel), 3, 5, 11, 31, 51 or 101 px square, averaged.", ["enum": [1, 3, 5, 11, 31, 51, 101]]),
@@ -137,7 +137,7 @@ enum DocAreaTools {
         var opacity = try a.optDouble("opacity") ?? 1
         if opacity > 1 { opacity /= 100 }
         try Operations.checkRange("opacity", opacity, 0...1)
-        let how = try fillMode(a, layer: l, channel: alpha != nil)
+        let how = try fillMode(a, layer: l, channel: alpha != nil, in: d.doc)
         var target: UUID? = l.id
         var o: [String: JSON] = ["done": .string(action)]
         if how != .normal, let m = try a.optString("mode") { o["mode"] = .string(BlendMode.parse(m)?.rawValue ?? m.lowercased()) }
@@ -195,9 +195,10 @@ enum DocAreaTools {
     }
 
     /// Fill and Stroke's Mode.
-    static func fillMode(_ a: Arguments, layer l: DocLayer, channel: Bool) throws -> FillMode {
+    static func fillMode(_ a: Arguments, layer l: DocLayer, channel: Bool, in d: PhotonDocument) throws -> FillMode {
         guard let m = try a.optString("mode") else { return .normal }
         guard let how = FillMode.parse(m) else { throw AgentError.badArgument("Unknown mode “\(m)”. Use behind, clear or a blend mode (doc blend-modes lists them).") }
+        if case .blend(let b) = how, !channel { try DocOperations.has(b, in: d) }
         guard how.needsTransparency else { return how }
         if channel { throw AgentError.badArgument("Behind and Clear aren't available on a channel: it has no transparent pixels.") }
         guard case .paint = l.content else { throw AgentError.badArgument("Behind and Clear are for pixel layers; “\(l.name)” is a \(l.kindLabel.lowercased()).") }
@@ -519,7 +520,7 @@ enum DocAreaTools {
         var d = try DocOperations.open(a)
         guard let kind = PSAutoLevels.Kind(rawValue: try a.string("kind").lowercased()) else { throw AgentError.badArgument("“kind” is tone, contrast or color.") }
         let l = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0) } ?? d.doc.layers.last
-        if kind == .color, d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor(kind.label).localizedDescription) }
+        if kind == .color, !d.doc.canvas.isRGB { throw AgentError.badArgument(NeedsColor(kind.label, in: d.doc.canvas.colorSpace).localizedDescription) }
         guard let l, let h = PSAutoLevels.histograms(of: d.doc, renderer: DocumentRenderer(package: d.package)) else { throw AgentError.badArgument("The document has no layers.") }
         let id = DocumentLayerOps.insertClippedAdjustment(.levels(PSAutoLevels.levels(kind, h, gray: d.doc.canvas.isGray)), kind: .levels, name: kind.label, active: l.id, in: &d.doc)
         try DocOperations.save(d)
@@ -585,6 +586,13 @@ enum DocAreaTools {
             o["rgb"] = [.number(Double(c.r)), .number(Double(c.g)), .number(Double(c.b))]
             o["hsb"] = [.number(Double(hsb.h)), .number(Double(hsb.s)), .number(Double(hsb.b))]
             o["lab"] = [.number(Double(lab.l)), .number(Double(lab.a)), .number(Double(lab.b))]
+            if let l = s.ink?.lab {
+                o["lab"] = [DocOperations.r2(l.l), DocOperations.r2(l.a), DocOperations.r2(l.b)]
+            } else if let i = s.ink {
+                o["cmyk"] = .array(i.values.map { DocOperations.r2($0 * 100) })
+                o["totalInk"] = DocOperations.r2(i.values.reduce(0, +) * 100)
+            }
+            if d.doc.canvas.isRGB { o["printable"] = .bool(InkProfile.working.holds(DocumentPixels.compositorColor(s.rgb, from: d.doc.canvas.colorSpace))) }
             if d.doc.canvas.isGray { o["k"] = .number(Double(DocumentPixels.inkPercent(number: s.r))) }
             o["opacity"] = DocOperations.r2(s.alpha)
             return .object(o)

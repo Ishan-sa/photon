@@ -11,7 +11,7 @@ final class ColorPanelModel {
     static let shared = ColorPanelModel()
 
     enum Kind: String, CaseIterable {
-        case hueCube, brightnessCube, wheel, gray, rgb, hsb, lab, web
+        case hueCube, brightnessCube, wheel, gray, rgb, hsb, cmyk, lab, web
 
         var title: String {
             switch self {
@@ -21,6 +21,7 @@ final class ColorPanelModel {
             case .gray: "Grayscale Slider"
             case .rgb: "RGB Sliders"
             case .hsb: "HSB Sliders"
+            case .cmyk: "CMYK Sliders"
             case .lab: "Lab Sliders"
             case .web: "Web Color Sliders"
             }
@@ -31,6 +32,7 @@ final class ColorPanelModel {
             case .hueCube, .brightnessCube, .wheel, .hsb: .hsb
             case .gray: .gray
             case .rgb: .rgb
+            case .cmyk: .cmyk
             case .lab: .lab
             case .web: .web
             }
@@ -47,7 +49,7 @@ final class ColorPanelModel {
     var isForeground = true
 
     @ObservationIgnored private let session = DocumentSession.shared
-    var space: DocColorSpace { session.active?.document.canvas.colorSpace ?? .sRGB }
+    var space: DocColorSpace { session.active?.canvas.colorSpace ?? .sRGB }
     /// A Grayscale document has only greys: K.
     var kind: Kind { space.isGray ? .gray : chosen }
 

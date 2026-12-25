@@ -11,7 +11,7 @@ import Foundation
 ///   'tsly'  Transparency Shapes Layer: 1 byte + 3 padding
 ///   'lmgm'  Layer Mask as Global Mask (Layer Mask Hides Effects): 1 byte + 3 padding
 ///   'vmgm'  Vector Mask as Global Mask (Vector Mask Hides Effects): 1 byte + 3 padding
-///   'brst'  Channel Blending Restrictions: one 4-byte channel number (0 R, 1 G, 2 B) per channel
+///   'brst'  Channel Blending Restrictions: one 4-byte channel number (0 R, 1 G, 2 B; C, M, Y, K are 0…3) per channel
 ///           left out of the blend
 ///
 /// and Blend If as the record's blending ranges: composite grey then each channel, a source
@@ -31,7 +31,7 @@ enum PSDBlending {
                    flagBlock("vmgm", b.vectorMaskHidesEffects ? 1 : 0)]
         if !b.allChannels {
             var d = PSDBytes()
-            for (i, on) in [b.red, b.green, b.blue].enumerated() where !on { d.u32(UInt32(i)) }
+            for (i, on) in [b.red, b.green, b.blue, b.black ?? true].enumerated() where !on { d.u32(UInt32(i)) }
             out.append(PSDFile.Block(key: "brst", data: d.data))
         }
         return out
@@ -54,6 +54,7 @@ enum PSDBlending {
                 case 0: b.red = false
                 case 1: b.green = false
                 case 2: b.blue = false
+                case 3: b.black = false
                 default: break
                 }
             }
@@ -65,21 +66,21 @@ enum PSDBlending {
 
     /// The blending ranges data (without its length) for Blend If; everything blends when nil.
     /// `gray`: a Grayscale file's, the composite and its one channel.
-    static func ranges(_ b: BlendIf?, gray: Bool = false) -> Data {
+    static func ranges(_ b: BlendIf?, gray: Bool = false, ink: Bool = false) -> Data {
         var d = PSDBytes()
         func put(_ r: BlendIfRange) {
             func byte(_ v: Double) -> UInt8 { UInt8(min(max(v, 0), 255).rounded()) }
             d.bytes([byte(r.blackLow), byte(r.blackHigh), byte(r.whiteLow), byte(r.whiteHigh)])
         }
         let b = b ?? BlendIf()
-        for ch in gray ? [.gray, .red] : BlendIfChannel.allCases {          // grey (composite), red, green, blue
+        for ch in gray ? [.gray, .red] : ink ? BlendIfChannel.inkCases : BlendIfChannel.allCases {          // grey (composite), red, green, blue
             put(b[ch].this); put(b[ch].underlying)
         }
         return d.data
     }
 
     /// Blend If from a record's blending ranges; nil when everything blends.
-    static func blendIf(_ d: Data?, gray: Bool = false) -> BlendIf? {
+    static func blendIf(_ d: Data?, gray: Bool = false, ink: Bool = false) -> BlendIf? {
         guard let d, d.count >= 8 else { return nil }
         var c = PSDCursor(d)
         func range() -> BlendIfRange? {
@@ -87,7 +88,7 @@ enum PSDBlending {
             return BlendIfRange(Double(a), Double(max(a, b)), Double(min(w0, w1)), Double(w1))
         }
         var out = BlendIf()
-        for ch in BlendIfChannel.allCases {
+        for ch in ink ? BlendIfChannel.inkCases : BlendIfChannel.allCases {
             guard let t = range(), let u = range() else { break }
             out[ch].this = t; out[ch].underlying = u
         }

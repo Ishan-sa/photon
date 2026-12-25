@@ -75,6 +75,23 @@ import Testing
         #expect(level(d, renderer(light)) == level(d, renderer(nil)))
     }
 
+    /// Inks and Lab's numbers are no light: neither switch changes them, however the half comes about, nor type.
+    @Test func printNumbersMixAsTheyDid() throws {
+        var run = TextRun("I"); run.size = 50; run.font = "HelveticaNeue-Bold"; run.color = black
+        var type = DocLayer(.text(TextContent(runs: [run], transform: LayerTransform(x: 30, y: 30)))); type.opacity = 0.5
+        for space in [DocColorSpace.workingCMYK, .lab] {
+            for (n, d) in halves + [("type", document([solid(white), type]))] {
+                var d = d; d.canvas.colorSpace = space
+                func inks(_ b: ColorBlending) throws -> [[UInt16]] {
+                    let made = try #require(renderer(b).ink(d).bitmap(bits: 16))
+                    return try [made.cmy, made.k].map { try #require(InkBitmap.words($0)) }
+                }
+                let off = try inks(ColorBlending(blendsText: false))
+                #expect(try inks(light) == off && inks(.photoshop) == off, "\(n) in \(space.modeName)")
+            }
+        }
+    }
+
     /// Black text at half strength on white, in the middle of a stem.
     @Test func textGamma() {
         var run = TextRun("I"); run.size = 50; run.font = "HelveticaNeue-Bold"; run.color = black

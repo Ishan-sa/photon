@@ -79,7 +79,7 @@ extension PaintRaster {
     /// A fill or a gradient that isn't plain Normal paint: in another Mode, or (`replacing`) from an
     /// earlier picture, whose transparency comes back too. `paint` draws what it paints with over the
     /// whole context, at full strength. `area` nil = everywhere; `atop`: the layer's alpha stays.
-    static func fill(_ how: FillMode, opacity o: Double, atop: Bool, replacing: Bool = false, area m: CGImage?, in ctx: CGContext, full: CGRect,
+    static func fill(_ how: FillMode, opacity o: Double, atop: Bool, replacing: Bool = false, area m: CGImage?, in ctx: CGContext, full: CGRect, lab: Bool = false,
                      paint: (CGContext) -> Void) {
         let opacity = CGFloat(min(max(o, 0), 1))
         if atop, how.needsTransparency { return }                   // nothing there can change
@@ -113,10 +113,10 @@ extension PaintRaster {
             if replacing { takeAway(); layer(ctx, .plusLighter) } else { layer(ctx, .normal) }
         case .blend(let mode):
             func body() {
-                if let cg = cgMode(mode) { layer(ctx, cg); return }
+                if !lab, let cg = cgMode(mode) { layer(ctx, cg); return }
                 guard let dst = WorkingPixels(ctx), let c = LayerRaster.rgbaContext(ctx.width, ctx.height, wide: dst.half), let src = WorkingPixels(c) else { return }
                 layer(c, .normal)
-                BlendMath.composite(src, w: ctx.width, h: ctx.height, onto: dst, x0: 0, y0: 0, mode: mode, seed: 0)
+                BlendMath.composite(src, w: ctx.width, h: ctx.height, onto: dst, x0: 0, y0: 0, mode: mode, seed: 0, lab: lab)
             }
             if atop { preservingAlpha(ctx, in: full, body) } else { body() }
         }

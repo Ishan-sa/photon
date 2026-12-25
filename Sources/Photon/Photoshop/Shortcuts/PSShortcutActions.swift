@@ -84,7 +84,15 @@ import SwiftUI
 
     // MARK: Actions
 
+    /// What a command does; nil when it has no action. In a Bitmap, Indexed or Multichannel document the
+    /// ones that need layers or a full picture are off (SpecialModes.swift).
     static func action(_ id: String) -> Action? {
+        guard let a = plainAction(id) else { return nil }
+        guard let c = doc?.canvas, c.special != nil else { return a }
+        return Action(enabled: { SpecialModes.allows(id, in: c, onChannels: doc?.targetsAlpha == true) && a.enabled() }, run: a.run)
+    }
+
+    private static func plainAction(_ id: String) -> Action? {
         let hasDoc: () -> Bool = { doc != nil }
         let hasLayer: () -> Bool = { doc?.activeLayer != nil }
         let hasSelection: () -> Bool = { doc?.selection != nil }
@@ -148,7 +156,7 @@ import SwiftUI
             return Action(enabled: { doc?.canAdjust(.hueSaturation) == true }, run: d { $0.addClippedAdjustment(.hueSaturation(h), kind: .hueSaturation, name: "Desaturate") })
         case "image.autoTone": return Action(enabled: { doc?.canAdjust(.levels) == true }, run: d { $0.addAutoLevels(.tone) })
         case "image.autoContrast": return Action(enabled: { hasLayer() && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.contrast) })
-        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.document.canvas.isGray == false && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
+        case "image.autoColor": return Action(enabled: { hasLayer() && doc?.canvas.isRGB == true && doc?.editsWholePicture == true }, run: d { $0.addAutoLevels(.color) })
         case "image.imageSize": return Action(enabled: hasDoc) { _ in session.sheet = .imageSize }
         case "image.canvasSize": return Action(enabled: hasDoc) { _ in session.sheet = .canvasSize }
         // Layer
@@ -179,7 +187,7 @@ import SwiftUI
         case "layer.blendNext", "layer.blendPrevious":
             let step = id == "layer.blendNext" ? 1 : -1
             return Action(enabled: { brushing() || doc?.blendableSelection.isEmpty == false }) { _ in
-                if brushing() { PaintSettings.shared[mode: session.tool] = PaintSettings.shared[mode: session.tool].step(step, for: session.tool) } else { doc?.cycleBlend(by: step) }
+                if brushing() { PaintSettings.shared[mode: session.tool] = PaintSettings.shared[mode: session.tool].stepAvailable(step, for: session.tool) } else { doc?.cycleBlend(by: step) }
             }
         case "layer.blendExtra":
             return Action(enabled: brushing) { c in PaintSettings.shared[mode: session.tool] = c == PSKeyCombo("shift+opt+r") ? .clear : .behind }

@@ -117,7 +117,7 @@ struct DocLayerProperties: View {
         let label = "Modify \(a.kind.label) Layer"
         let id = layer.id
         AdjustmentEditor(adjustment: Binding(get: { a }, set: { v in doc.updateLayer(id, label: label) { $0.content = .adjustment(v) } }),
-                         gesture: doc.editGesture(label), gray: doc.document.canvas.isGray)
+                         gesture: doc.editGesture(label), gray: doc.document.canvas.isGray, ink: doc.document.canvas.isCMYK, lab: doc.document.canvas.isLab)
             .environment(\.hueEyedropperTarget, HueEyedropperTarget(doc: doc, layer: id))
             .id(layer.id)
     }
@@ -126,7 +126,7 @@ struct DocLayerProperties: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The Background is locked: it can't move, be transparent, or go anywhere but the bottom.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Convert to Layer") { doc.convertBackground() }.controlSize(.small)
+            Button("Convert to Layer") { doc.convertBackground() }.controlSize(.small).disabled(doc.document.canvas.isFlat)
         }
     }
 }

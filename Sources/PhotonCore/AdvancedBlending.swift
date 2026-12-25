@@ -42,6 +42,8 @@ public struct AdvancedBlending: Codable, Equatable, Hashable, Sendable {
     public var red = true
     public var green = true
     public var blue = true
+    /// A CMYK document's fourth channel (red, green and blue are then Cyan, Magenta and Yellow); nil = checked.
+    public var black: Bool?
     public var knockout: Knockout = .none
     public var blendInteriorAsGroup = false
     public var blendClippedAsGroup = true
@@ -57,6 +59,7 @@ public struct AdvancedBlending: Codable, Equatable, Hashable, Sendable {
         red = lenient(.red, true)
         green = lenient(.green, true)
         blue = lenient(.blue, true)
+        black = lenient(.black, Bool?.none)
         knockout = lenient(.knockout, Knockout.none)
         blendInteriorAsGroup = lenient(.blendInteriorAsGroup, false)
         blendClippedAsGroup = lenient(.blendClippedAsGroup, true)
@@ -67,18 +70,24 @@ public struct AdvancedBlending: Codable, Equatable, Hashable, Sendable {
 
     /// Photoshop's defaults.
     public var isDefault: Bool { self == AdvancedBlending() }
-    public var allChannels: Bool { red && green && blue }
+    public var allChannels: Bool { red && green && blue && black != false }
 
     /// "rgb", "rg", "b"… (the checked channels).
     public var channelLetters: String {
         (red ? "r" : "") + (green ? "g" : "") + (blue ? "b" : "")
     }
+    /// "cmyk", "k"… in a CMYK document.
+    public var inkLetters: String { (red ? "c" : "") + (green ? "m" : "") + (blue ? "y" : "") + (black != false ? "k" : "") }
 
-    /// Sets the channels from letters ("rgb", "gb", "none"…); nil when they aren't r/g/b.
+    /// Sets the channels from letters ("rgb", "gb", "none"…, or "cmyk", "k"); false when they aren't.
     public mutating func setChannels(_ s: String) -> Bool {
         let t = s.lowercased().replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "")
         if t == "none" || t.isEmpty { red = false; green = false; blue = false; return true }
-        if t == "all" { red = true; green = true; blue = true; return true }
+        if t == "all" { red = true; green = true; blue = true; black = nil; return true }
+        if t.allSatisfy({ "cmyk".contains($0) }) {
+            red = t.contains("c"); green = t.contains("m"); blue = t.contains("y"); black = t.contains("k") ? nil : false
+            return true
+        }
         guard t.allSatisfy({ "rgb".contains($0) }) else { return false }
         red = t.contains("r"); green = t.contains("g"); blue = t.contains("b")
         return true

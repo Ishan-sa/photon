@@ -252,7 +252,7 @@ extension DocumentRenderPass {
                 out = DocKernels.blendText(st.image, onto: out, opacity: st.opacity * k, mask: nil, gamma: blending.textGamma, extent: canvas)
                 continue
             }
-            out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, extent: canvas)
+            out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, lab: isLab, extent: canvas)
         }
         return out
     }
@@ -260,6 +260,10 @@ extension DocumentRenderPass {
     /// Blend If's weight for a layer's content over `below` (grey, canvas extent), nil when off.
     func blendIfMask(_ l: DocLayer, _ content: CIImage, below: CIImage) -> CIImage? {
         guard let b = l.blendIf, !b.isDefault else { return nil }
+        return plane != nil ? inkBlendIf(l, b, content, below) : blendIfWeight(b, content, below: below)
+    }
+
+    func blendIfWeight(_ b: BlendIf, _ content: CIImage, below: CIImage) -> CIImage? {
         func v(_ r: BlendIfRange) -> CIVector {
             CIVector(x: r.blackLow / 255, y: r.blackHigh / 255, z: r.whiteLow / 255, w: r.whiteHigh / 255)
         }
@@ -479,7 +483,8 @@ extension DocumentRenderPass {
     /// A pattern tiled over `roi`, starting at the layer box's top-left when linked (else the
     /// canvas's), plus its offset, as `PatternTiles.image` lays it.
     func patternImage(_ p: PatternFill, box: CGRect, roi: CGRect) -> CIImage? {
-        guard let tile = PatternTiles.tile(p, assets: r.package.assetsDirectory) else { return nil }
+        let own = ownTile(p)
+        guard let tile = own ?? PatternTiles.tile(p, assets: r.package.assetsDirectory) else { return nil }
         let origin = p.linked ? box : canvas
         let th = CGFloat(tile.height)
         let q = CGFloat(p.scale / 100) * s
@@ -491,8 +496,8 @@ extension DocumentRenderPass {
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.minX, ty: origin.maxY))
         let t = NSAffineTransform()
         t.transformStruct = NSAffineTransformStruct(m11: M.a, m12: M.b, m21: M.c, m22: M.d, tX: M.tx, tY: M.ty)
-        return fromDrawn(PatternTiles.encoded(tile)
-            .applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi))
+        let tiled = PatternTiles.encoded(tile).applyingFilter("CIAffineTile", parameters: [kCIInputTransformKey: t]).cropped(to: roi)
+        return own == nil ? fromDrawn(tiled) : tiled
     }
 
     /// `m` through a contour (unchanged for Linear).

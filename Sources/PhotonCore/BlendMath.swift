@@ -57,7 +57,7 @@ public enum BlendMath {
     /// `src` (w×h, rows top first) blended onto `dst` at (x0, y0) (rows top first), both
     /// premultiplied working rasters (8-bit or half-float, `WorkingPixels`).
     static func composite(_ src: WorkingPixels, w: Int, h: Int, onto dst: WorkingPixels, x0: Int, y0: Int,
-                          mode m: BlendMode, seed: UInt32) {
+                          mode m: BlendMode, seed: UInt32, lab: Bool = false) {
         let clamp = !dst.half
         // every row on its own: on all cores when there are many
         nonisolated(unsafe) let src = src, dst = dst
@@ -78,7 +78,7 @@ public enum BlendMath {
                 }
                 let ab = dst.get(dx, dy, 3)
                 let b = ab > 0 ? (dst.get(dx, dy, 0) / ab, dst.get(dx, dy, 1) / ab, dst.get(dx, dy, 2) / ab) : (0, 0, 0)
-                let B = rgb(b, s, m)
+                let B = lab ? self.lab(b, s, m) : rgb(b, s, m)
                 func out(_ cs: Double, _ cb: Double, _ bl: Double) -> Double {
                     let v = sa * (1 - ab) * cs + ab * (1 - sa) * cb + sa * ab * bl
                     return clamp ? min(max(v, 0), 1) : v

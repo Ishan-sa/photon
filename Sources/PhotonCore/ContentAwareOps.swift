@@ -55,7 +55,7 @@ public struct ContentAwareFrame: Sendable, Equatable {
 
     /// The canvas picture's box at work size.
     public func picture(_ composite: CIImage, format: DocPixelFormat = .legacy) -> CAImage {
-        CAImage(ciImage: scaled(composite.clampedToExtent()), rect: CGRect(x: 0, y: 0, width: width, height: height), format: format)
+        CAImage(ciImage: composite.keepingInk { scaled($0.clampedToExtent()) }, rect: CGRect(x: 0, y: 0, width: width, height: height), format: format)
     }
 
     /// A grey canvas-sized image (value in red, extent (0, 0, W, H)) at work size, 0…1.
@@ -218,6 +218,10 @@ public enum ContentAwareFillOp {
             back.rgb[i * 3] = img.rgb[i * 3]; back.rgb[i * 3 + 1] = img.rgb[i * 3 + 1]; back.rgb[i * 3 + 2] = img.rgb[i * 3 + 2]
         }
         back.alpha = img.alpha
+        if img.ink != nil {                                     // new pixels in the hole; the picture's own inks everywhere else
+            back.ink = img.ink
+            back.inksFromLook(hole.map { $0 ? 1 : 0 })
+        }
         return back
     }
 }
@@ -263,9 +267,7 @@ public enum ContentAwarePatchOp {
         let reach = CAMask.dilate(region, width: w, height: h, radius: 2.5)
         var pasted = img
         for y in 0..<h { for x in 0..<w where reach[y * w + x] {
-            let s = img.sample(Float(x) + delta.0, Float(y) + delta.1)
-            let i = y * w + x
-            pasted.rgb[i * 3] = s.0; pasted.rgb[i * 3 + 1] = s.1; pasted.rgb[i * 3 + 2] = s.2
+            pasted.paste(y * w + x, from: img, Float(x) + delta.0, Float(y) + delta.1)
         } }
         var out = CABlend.seamless(patch: pasted, base: img, region: region)
         if o.contentAware {
@@ -279,6 +281,10 @@ public enum ContentAwarePatchOp {
             let keep = Float(max(1, min(7, o.structure)) - 1) / 6
             for i in 0..<(w * h) where region[i] {
                 for c in 0..<3 { out.rgb[i * 3 + c] = keep * out.rgb[i * 3 + c] + (1 - keep) * synth.rgb[i * 3 + c] }
+            }
+            if let k = synth.ink, var own = out.ink {
+                for i in 0..<(w * h) where region[i] { for c in (i * 4)..<(i * 4 + 4) { own.px[c] = keep * own.px[c] + (1 - keep) * k.px[c] } }
+                out.ink = own
             }
         }
         // the edge: the selection's own softness, plus Diffusion
@@ -348,9 +354,7 @@ public enum ContentAwareMoveOp {
         let reach = CAMask.dilate(dest, width: w, height: h, radius: 2.5)
         var pasted = base
         for y in 0..<h { for x in 0..<w where reach[y * w + x] {
-            let s = img.sample(Float(x) - dx, Float(y) - dy)
-            let i = y * w + x
-            pasted.rgb[i * 3] = s.0; pasted.rgb[i * 3 + 1] = s.1; pasted.rgb[i * 3 + 2] = s.2
+            pasted.paste(y * w + x, from: img, Float(x) - dx, Float(y) - dy)
         } }
         let amount = 0.3 + 0.07 * Float(max(0, min(10, o.color)))
         var out = CABlend.seamless(patch: pasted, base: base, region: dest, amount: amount)
@@ -441,6 +445,7 @@ public enum ContentAwareRedEye {
             out.rgb[i * 3 + 1] = g * (1 - m) + v.1 * k * m
             out.rgb[i * 3 + 2] = b * (1 - m) + v.2 * k * m
         }
+        if img.ink != nil { out.inksFromLook(mask.map { $0 > 0 ? 1 : 0 }) }        // a new colour, in the pupil alone
         return out
     }
 

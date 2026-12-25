@@ -39,8 +39,10 @@ import Testing
         _ = try await Sandbox.call("photon_doc_assign_profile", ["doc": .string(url.path), "profile": "sRGB"])
         #expect(try read(url).canvas.colorSpace == .sRGB)
 
-        await #expect(throws: AgentError.self) { try await cli(["doc", "convert-profile", url.path, "cmyk"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "convert-profile", url.path, "no such profile"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "convert-profile", url.path, "sRGB", "--intent", "vivid"]) }
+        r = try await cli(["doc", "convert-profile", url.path, "cmyk"])
+        #expect(try read(url).canvas.isCMYK && r["after"]?["name"]?.string == InkProfile.working.name, "the working CMYK profile")
     }
 
     @Test func newDocumentsTakeTheNewProfiles() async throws {

@@ -275,6 +275,14 @@ import Testing
 
     // MARK: Documents
 
+    @Test func theyWorkOnLightOnly() {
+        for s in DocColorSpace.allCases + DocColorSpace.grays { #expect(PlugInLibrary.refusal(for: s) == nil, "\(s.label)") }
+        for s in [DocColorSpace.workingCMYK, .lab] {
+            #expect(PlugInLibrary.refusal(for: s)?.contains("RGB and Grayscale") == true, "\(s.label)")
+            #expect(NeuralEngine.refusal([], in: s) as? NeuralError == .mode)
+        }
+    }
+
     @Test func aDocumentKeepsTheFilterAndItsLastPictureWithoutThePlugIn() throws {
         try PlugInLibrary.$override.withValue(library) {
             var (d, p) = try document(80, 60)

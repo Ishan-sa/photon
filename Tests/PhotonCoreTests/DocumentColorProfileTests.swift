@@ -39,7 +39,7 @@ struct DocumentColorProfileTests {
         #expect(DocColorSpace.allCases.map(\.profileName) == ["sRGB IEC61966-2.1", "Display P3", "Adobe RGB (1998)", "ProPhoto RGB"])
         #expect(DocColorSpace.parse("p3") == .displayP3 && DocColorSpace.parse("Adobe RGB (1998)") == .adobeRGB)
         #expect(DocColorSpace.parse("prophoto") == .proPhotoRGB && DocColorSpace.parse("sRGB IEC61966-2.1") == .sRGB)
-        #expect(DocColorSpace.parse("cmyk") == nil)
+        #expect(DocColorSpace.parse("cmyk") == .workingCMYK && DocColorSpace.parse("multitone") == nil)
         for p in DocColorSpace.allCases {
             #expect(DocColorSpace.matching(p.cgSpace) == p)
             #expect(DocColorSpace.matching(icc: p.cgSpace.copyICCData()! as Data) == p)

@@ -31,8 +31,8 @@ struct TimelinePanel: View {
     private var start: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Button("Create Video Timeline") { doc.createVideoTimeline() }
-                Button("Create Frame Animation") { doc.createFrameAnimation() }
+                Button("Create Video Timeline") { doc.createVideoTimeline() }.disabled(doc.canvas.isFlat)
+                Button("Create Frame Animation") { doc.createFrameAnimation() }.disabled(doc.canvas.isFlat)
             }
             .disabled(doc.document.layers.isEmpty)
             Text("A video timeline has a bar for each layer, with keyframes, clips and sound. A frame animation has frames, for a GIF.").font(.caption).foregroundStyle(.secondary)

@@ -100,7 +100,7 @@ extension DocumentChannels {
             return renderer.cgImage(i.composited(over: CIImage(color: .white).cropped(to: ext)), colorSpace: .sRGB)
         }
         out.composite = picture(.all)
-        if !doc.canvas.isGray { out.colors = ColorChannels.each.map(picture) }
+        out.colors = ColorChannels.each(in: doc.canvas.colorSpace).map(picture)
         for s in doc.savedSelections {
             out.alphas[s.id] = bitmap(DocumentChannels.picture(s, width: r.width, height: r.height, package: renderer.package), r.width, r.height)
         }
@@ -142,6 +142,23 @@ extension DocumentChannels {
     /// Edit ▸ Copy with some colour channels selected: one as grey, two in their colours.
     public static func only(_ c: ColorChannels, of cg: CGImage) -> CGImage? {
         guard c != .all, !c.isEmpty else { return cg }
+        if let ink = cg.carriedInk {
+            let on = c.inks, ext = CGRect(x: 0, y: 0, width: cg.width, height: cg.height), p = ink.picture(ink.profile ?? .working)
+            func made(_ q: InkPicture) -> CGImage? { q.bitmap(bits: ink.cmy.bitsPerComponent)?.look(q.profile) }
+            if c.count == 1, c != .withoutBlack {                                       // its grey, on every channel
+                let v = c == .black ? CIVector(x: 1, y: 0, z: 0, w: 0) : CIVector(x: c.vector.x, y: c.vector.y, z: c.vector.z, w: 0)
+                let one = ApplyImage.pick(c == .black ? p.k : p.cmy, v)
+                return made(InkPicture(cmy: one, k: one, profile: p.profile))
+            }
+            if p.profile.isLab {
+                let k = LabKernels.color("labKeep").apply(extent: ext, arguments: [p.cmy, c.vector]) ?? p.cmy
+                return made(InkPicture(cmy: k, k: k, profile: p.profile))
+            }
+            func kept(_ j: CIImage, _ a: Bool, _ b: Bool, _ c: Bool) -> CIImage {
+                InkMixKernels.color("inkKeep").apply(extent: ext, arguments: [j, CIVector(x: a ? 1 : 0, y: b ? 1 : 0, z: c ? 1 : 0)]) ?? j
+            }
+            return made(InkPicture(cmy: kept(p.cmy, on.c, on.m, on.y), k: kept(p.k, on.k, on.k, on.k), profile: p.profile))
+        }
         let i = CIImage(cgImage: cg, options: [.colorSpace: NSNull()]), v = c.vector
         let one = CIVector(x: v.x, y: v.y, z: v.z, w: 0), none = CIVector(x: 0, y: 0, z: 0, w: 0)
         let out = i.applyingFilter("CIColorMatrix", parameters: c.count == 1 ? ["inputRVector": one, "inputGVector": one, "inputBVector": one] : [

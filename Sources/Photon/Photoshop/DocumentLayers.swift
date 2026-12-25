@@ -21,10 +21,11 @@ extension DocumentModel {
     /// Makes `ids` the selection with `active` last (the one Properties shows and tools act on).
     func select(_ ids: [UUID], active: UUID? = nil) {
         var s = ids.filter { document.layer($0) != nil }
+        if s.isEmpty, document.canvas.isFlat { s = document.layers.suffix(1).map(\.id) }       // what was made went into the one layer
         if let a = active ?? s.last { s.removeAll { $0 == a }; s.append(a) }
         let changed = s.last != activeLayerID
         selectedLayerIDs = s
-        channels.selectPicture()                    // a layer was picked: edits go to it again
+        if !document.canvas.isMultichannel { channels.selectPicture() }     // a layer was picked: edits go to it again
         if changed {
             targetsMask = defaultTargetsMask
             maskToolState.viewMaskOnly = false

@@ -6,14 +6,17 @@ import QuartzCore
 /// Real mouse events go to the canvas 120 times a second, as a fast mouse or trackpad sends them;
 /// each one is timed until the window is drawn, and the canvas's own renders are counted.
 /// --perf-brush-only a,b: only those phases.
+/// --perf-brush-gray, --perf-brush-cmyk, --perf-brush-lab: in a document of that mode instead of RGB.
 @MainActor enum PerfBrush {
     static func run(_ s: DocumentSession, spec: String?, photos: [URL]) async {
         // a hidden window's app is put to sleep between events: not what's measured
         let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "timing")
         defer { ProcessInfo.processInfo.endActivity(awake) }
         let dims = (spec ?? "").split(separator: "x").compactMap { Int($0) }
+        func has(_ mode: String) -> Bool { CommandLine.arguments.contains("--perf-brush-\(mode)") }
+        let space: DocColorSpace = has("gray") ? .grayGamma22 : has("cmyk") ? .workingCMYK : has("lab") ? .lab : .sRGB
         s.newDocument(width: dims.first ?? 6000, height: dims.count > 1 ? dims[1] : 4000, ppi: 300, background: .white, color: RGB(1, 1, 1),
-                      colorSpace: .sRGB, bitDepth: 8)
+                      colorSpace: space, bitDepth: 8)
         guard let d = s.active else { return }
         if let p = photos.first { s.place([p], into: d, at: nil) }
         d.newAdjustmentLayer(.curves)

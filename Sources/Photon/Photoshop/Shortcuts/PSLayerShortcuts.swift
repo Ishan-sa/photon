@@ -11,7 +11,7 @@ extension DocumentModel {
 
     /// ⇧⌥N, ⇧⌥M…: the mode on every selected layer that takes one.
     func setBlendFromKeys(_ mode: PhotonCore.BlendMode) {
-        guard !blendableSelection.isEmpty else { NSSound.beep(); return }
+        guard !blendableSelection.isEmpty, mode.available(in: document.canvas.colorSpace) else { NSSound.beep(); return }
         setBlend(mode)
     }
 
@@ -22,7 +22,9 @@ extension DocumentModel {
             if case .group(let g) = l.content, g.passThrough { return nil }
             return l.blend
         }()
-        setBlend(PSBlendCycle.next(current, by: step, group: l.isGroup))
+        var next = PSBlendCycle.next(current, by: step, group: l.isGroup)
+        for _ in PSBlendCycle.order where next?.available(in: document.canvas.colorSpace) == false { next = PSBlendCycle.next(next, by: step, group: l.isGroup) }
+        setBlend(next)
     }
 
     // MARK: Layer selection (⌥] ⌥[ ⇧⌥] ⇧⌥[ ⌥. ⌥,)
@@ -118,9 +120,9 @@ extension DocumentModel {
         var newID: UUID?
         change(label: "New \(name ?? kind.label) Layer") { d in
             newID = DocumentLayerOps.insertClippedAdjustment(adjustment, kind: kind, name: name, active: active.id, in: &d)
-            if let partial, let newID { d.update(newID) { $0.blend(only: partial) } }
+            if let partial, let newID { d.update(newID) { $0.blend(only: partial, in: document.canvas.colorSpace) } }
         }
-        guard let newID else { return }
+        guard let newID, document.layer(newID) != nil else { return }        // (a Bitmap document has taken it in)
         FadeCommand.imageAdjustments[id] = newID          // Edit ▸ Fade can fade it, as Photoshop fades an adjustment
         select([newID])
         targetsMask = true

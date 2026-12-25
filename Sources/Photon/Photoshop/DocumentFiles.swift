@@ -252,9 +252,9 @@ extension DocumentSession {
     nonisolated static func previewImage(_ d: PhotonDocument, renderer: DocumentRenderer) -> CGImage? {
         let c = d.canvas
         let scale = min(1, 1600 / CGFloat(max(c.width, c.height)))
-        let img = renderer.render(d, scale: scale)
+        let img = renderer.picture(d, scale: scale)
         let white = CIImage(color: .white).cropped(to: img.extent)
-        return renderer.cgImage(img.composited(over: white), colorSpace: c.colorSpace)
+        return renderer.cgImage(img.composited(over: white), colorSpace: c.lookSpace)
     }
 
     /// Renders the package's preview off the main thread and writes it in, unless a save
@@ -337,7 +337,7 @@ extension DocumentSession {
         p.canChooseFiles = true
         p.canChooseDirectories = false
         p.allowsMultipleSelection = true
-        p.allowedContentTypes = [.image, .rawImage]
+        p.allowedContentTypes = [.image, .rawImage, Self.psdType, Self.psbType]
         p.prompt = "Place"
         p.message = "Choose images to place as layers"
         p.directoryURL = defaultDirectory(for: doc)
@@ -349,8 +349,6 @@ extension DocumentSession {
     /// or centred on `point` in canvas px); the last one is selected and starts in Free Transform.
     /// Filmstrip drags pass photo ids: a virtual copy places its master with the copy's settings.
     func place(_ files: [URL], into doc: DocumentModel, at point: CGPoint?) {
-        for f in files where Self.isPSD(f) { openPSD(f) }   // a dropped .psd opens as its own document
-        let files = files.filter { !Self.isPSD($0) }
         guard !files.isEmpty else { return }
         var layers: [DocLayer] = []
         var failed: [String] = []
@@ -375,10 +373,10 @@ extension DocumentSession {
     func paste(into doc: DocumentModel) {
         let pb = NSPasteboard.general
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
-            let photos = urls.filter(DocumentFactory.isPhoto)
+            let photos = urls.filter { DocumentFactory.isPhoto($0) || Self.isPSD($0) }
             if !photos.isEmpty { place(photos, into: doc, at: nil); return }
         }
-        guard let cg = Self.pasteboardImage(pb) else { NSSound.beep(); return }
+        guard let cg = (doc.document.canvas.hasPlanes ? PSClipboard.own(pb) : nil) ?? Self.pasteboardImage(pb) else { NSSound.beep(); return }
         do {
             let l = try DocumentFactory.imageLayer(for: cg, name: doc.document.nextLayerName(), canvas: doc.document.canvas, into: doc.package)
             insertPlaced([l], into: doc, label: "Paste", transform: false, frame: doc.activeLayer.flatMap { $0.isEmptyFrame ? $0.id : nil })

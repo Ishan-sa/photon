@@ -63,6 +63,7 @@ import PhotonCore
         await pixels(a, session: s)                    // profiles, moving selected pixels, Transform Selection, Fade (Color/PixelsHarness.swift)
         await ChannelsSuite.run(a)                     // Window ▸ Channels (Channels/ChannelsHarness.swift)
         await GrayscaleSuite.run(a)                    // Image ▸ Mode ▸ Grayscale (Color/GrayscaleHarness.swift)
+        await ModesSuite.run(a)                        // CMYK Color and the other print modes (Color/ModesHarness.swift)
         await AdjustmentsSuite.run(a)                  // Hue/Saturation's sliders, Use Legacy (Adjust/AdjustmentsSuite.swift)
         await GenerativeSuite.run(a)                   // Generative Fill, Expand, Generate Image (Generative/GenerativeHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)

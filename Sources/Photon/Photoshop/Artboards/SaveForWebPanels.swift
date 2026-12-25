@@ -119,6 +119,7 @@ struct SaveForWebPane: View {
                         ProgressView().controlSize(.small).padding(6)
                     }
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)       // not the picture's size, which may be more
                 .clipped()
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 2).onChanged { g in

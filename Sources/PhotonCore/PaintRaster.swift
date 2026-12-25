@@ -140,7 +140,7 @@ public enum PaintRaster {
             let before = item.fade != nil || item.channels != nil ? ctx.makeImage() : nil
             defer {
                 if let before {
-                    if let f = item.fade { DocumentFade.fade(ctx, before: before, f) }
+                    if let f = item.fade { DocumentFade.fade(ctx, before: before, f, lab: space.isLab) }
                     if let c = item.channels { keep(c, in: ctx, before: before, space: space) }
                 }
             }
@@ -150,7 +150,7 @@ public enum PaintRaster {
                 if f.how != .normal || f.sourceAssetID != nil {           // a Mode, or History (FillMode.swift)
                     var picture: CGImage?
                     if let id = f.sourceAssetID { picture = source(id); if picture == nil { continue } }      // a missing raster paints nothing
-                    fill(f.how, opacity: f.opacity, atop: f.preserveAlpha == true, replacing: picture != nil, area: m, in: ctx, full: full) { c in
+                    fill(f.how, opacity: f.opacity, atop: f.preserveAlpha == true, replacing: picture != nil, area: m, in: ctx, full: full, lab: space.isLab) { c in
                         if let picture { c.interpolationQuality = .high; c.draw(picture, in: full) }
                         else if let pt = f.pattern { if let tile = pattern(pt) { PatternTiles.draw(pt, tile: tile, in: c, rect: full, k: patternScale) } }
                         else { c.setFillColor(LayerRaster.color(f.color)); c.fill(full) }
@@ -180,11 +180,11 @@ public enum PaintRaster {
                 let atop = s.preserveAlpha == true
                 // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
                 if atop, s.erase || s.behind == true { continue }
-                if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) {
+                if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) || (space.isLab && m != .normal) {
                     if atop {
-                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, mask: mask) }
+                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask) }
                     } else {
-                        blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, mask: mask)
+                        blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask)
                     }
                     continue
                 }
@@ -353,7 +353,7 @@ public enum PaintRaster {
 
     /// A stroke in `mode` onto the layer's pixels in `ctx` (8-bit premultiplied RGBA): the dabs in
     /// the stroke's colour go into a scratch bitmap the size of `box`, then blend in one by one.
-    static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, colour: CGImage? = nil, box: CGRect, in ctx: CGContext, full: CGRect,
+    static func blendStroke(_ s: PaintStroke, mode: BlendMode, dab: CGImage, colour: CGImage? = nil, box: CGRect, in ctx: CGContext, full: CGRect, lab: Bool = false,
                             mask: (Mask) -> CGImage?) {
         let bw = Int(box.width), bh = Int(box.height)
         guard bw > 0, bh > 0, let dst = WorkingPixels(ctx),
@@ -368,7 +368,7 @@ public enum PaintRaster {
         // rows top first in memory: the box's top row is the context's row (height − box.maxY)
         let seed = UInt32(truncatingIfNeeded: s.stroke.points.first.map { Int($0.x * 65_521 + $0.y * 7_919) } ?? 0)
         guard let sp = WorkingPixels(src) else { return }
-        BlendMath.composite(sp, w: bw, h: bh, onto: dst, x0: Int(box.minX), y0: ctx.height - Int(box.maxY), mode: mode, seed: seed)
+        BlendMath.composite(sp, w: bw, h: bh, onto: dst, x0: Int(box.minX), y0: ctx.height - Int(box.maxY), mode: mode, seed: seed, lab: lab)
     }
 
     // MARK: Gradients

@@ -61,8 +61,8 @@ import Testing
         #expect(try read(url).canvas == DocCanvas(width: 32, height: 16, ppi: try read(url).canvas.ppi, colorSpace: .grayGamma22, bitDepth: 16))
         #expect(try await cli(["doc", "info", url.path])["canvas"]?["mode"] == "Gray/16")
         for bad in [["doc", "new", url.path, "--width", "4", "--height", "4", "--mode", "grayscale", "--color-space", "sRGB", "--replace"],
-                    ["doc", "new", url.path, "--width", "4", "--height", "4", "--mode", "cmyk", "--replace"],
-                    ["doc", "mode", url.path, "--mode", "lab"], ["doc", "mode", url.path, "--flatten"],
+                    ["doc", "new", url.path, "--width", "4", "--height", "4", "--mode", "multitone", "--replace"],
+                    ["doc", "mode", url.path, "--mode", "nothing"], ["doc", "mode", url.path, "--flatten"],
                     ["doc", "add-layer", url.path, "--adjustment", "hueSaturation"],
                     ["doc", "assign-profile", url.path, "sRGB"]] {
             await #expect(throws: AgentError.self, "\(bad)") { try await cli(bad) }

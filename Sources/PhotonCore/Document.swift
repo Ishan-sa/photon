@@ -92,6 +92,10 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     /// Image ▸ Mode's bits per channel: 8 or 16. Pixel layers' bitmaps are stored at this depth in
     /// `colorSpace` (DocumentPixels.swift). Documents from before it are 8.
     public var bitDepth: Int = 8
+    /// Bitmap, Indexed Color, Duotone or Multichannel (SpecialModes.swift); nil in every other document.
+    public var special: SpecialMode?
+    /// The bitmap a Bitmap or Indexed document's pixels were last settled in (`SpecialModes.settle`).
+    public var settled: String?
     public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) {
         self.width = max(1, width); self.height = max(1, height); self.ppi = ppi; self.colorSpace = colorSpace
         self.bitDepth = DocCanvas.validDepth(bitDepth)
@@ -103,13 +107,19 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
         ppi = min(max((try? c.decodeIfPresent(Double.self, forKey: .ppi)) ?? 300, 1), 30_000)
         colorSpace = (try? c.decodeIfPresent(DocColorSpace.self, forKey: .colorSpace)) ?? .sRGB
         bitDepth = DocCanvas.validDepth((try? c.decodeIfPresent(Int.self, forKey: .bitDepth)) ?? 8)
+        special = try? c.decodeIfPresent(SpecialMode.self, forKey: .special)
+        settled = try? c.decodeIfPresent(String.self, forKey: .settled)
     }
     /// 16 for 16 (and anything above), else 8.
     public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
     /// Image ▸ Mode ▸ Grayscale: the document has one Gray channel (DocumentGrayscale.swift).
     public var isGray: Bool { colorSpace.isGray }
     /// Photoshop's mode label for the tab title and status bar: "RGB/8", "Gray/16".
-    public var modeLabel: String { "\(isGray ? "Gray" : "RGB")/\(bitDepth)" }
+    /// "Index" and "Bitmap" have no depth to tell.
+    public var modeLabel: String { isBitmap || isIndexed ? modeName : "\(modeName)/\(bitDepth)" }
+    /// Image ▸ Mode ▸ CMYK Color: Cyan, Magenta, Yellow and Black (InkDocument.swift).
+    public var isCMYK: Bool { colorSpace.isCMYK }
+    public var isRGB: Bool { colorSpace.isRGB }
 }
 
 /// A document's profile (Photoshop's document profile): an RGB one, or a grey one, which makes it a
@@ -117,10 +127,46 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
 /// absolute (Core Image's working space), so the profile is what the document's numbers are
 /// written in: export, PSD, the Info panel, the status bar. See DocumentColorProfile.swift for
 /// Edit ▸ Convert to Profile / Assign Profile.
-public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
+public enum DocColorSpace: RawRepresentable, Codable, Hashable, CaseIterable, Sendable {
     case sRGB, displayP3, adobeRGB, proPhotoRGB
     /// Grayscale documents' profiles (DocumentGrayscale.swift).
     case grayGamma22, grayGamma18
+    /// A CMYK document's, by its profile's id (InkProfile.swift).
+    case cmyk(String)
+    /// Lab Color documents (LabDocument.swift).
+    case lab
+
+    public init?(rawValue: String) {
+        if rawValue.hasPrefix(Self.cmykPrefix) { self = .cmyk(String(rawValue.dropFirst(Self.cmykPrefix.count))); return }
+        guard let hit = (Self.allCases + Self.grays + [.lab]).first(where: { $0.rawValue == rawValue }) else { return nil }
+        self = hit
+    }
+    private static let cmykPrefix = "cmyk:"
+    public var rawValue: String {
+        switch self {
+        case .sRGB: "sRGB"
+        case .displayP3: "displayP3"
+        case .adobeRGB: "adobeRGB"
+        case .proPhotoRGB: "proPhotoRGB"
+        case .grayGamma22: "grayGamma22"
+        case .grayGamma18: "grayGamma18"
+        case .cmyk(let id): Self.cmykPrefix + id
+        case .lab: "lab"
+        }
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer(), s = try c.decode(String.self)
+        guard let v = DocColorSpace(rawValue: s) else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "no profile \(s)") }
+        self = v
+    }
+    public func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
+
+    /// The mode a document with this profile is in, as the title bar shows it.
+    public var modeName: String { isCMYK ? "CMYK" : isLab ? "Lab" : isGray ? "Gray" : "RGB" }
+    /// As sentences name it: "Grayscale", "CMYK", "RGB".
+    public var modeTitle: String { isGray ? "Grayscale" : modeName }
+    /// Its command in Image ▸ Mode, and the History step.
+    public var modeCommand: String { isGray ? "Grayscale" : modeName + " Color" }
     /// The RGB profiles; `grays` are the others.
     public static let allCases: [DocColorSpace] = [.sRGB, .displayP3, .adobeRGB, .proPhotoRGB]
     public static let grays: [DocColorSpace] = [.grayGamma22, .grayGamma18]
@@ -133,6 +179,8 @@ public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
         case .proPhotoRGB: "ProPhoto RGB"
         case .grayGamma22: "Gray Gamma 2.2"
         case .grayGamma18: "Gray Gamma 1.8"
+        case .cmyk: ink?.name ?? "CMYK"
+        case .lab: "Lab Color"
         }
     }
     /// The profile's name as Photoshop's profile menus show it.
@@ -142,11 +190,12 @@ public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
         case .proPhotoRGB: "ProPhoto RGB"
-        case .grayGamma22, .grayGamma18: label
+        case .grayGamma22, .grayGamma18, .cmyk, .lab: label
         }
     }
     /// What the document's numbers are in. A grey profile's is an RGB space with its tone curve, so
-    /// equal numbers are that grey; files get `grayCGSpace`.
+    /// equal numbers are that grey; files get `fileSpace`. A CMYK or Lab document's is sRGB: the numbers of
+    /// how it looks (its inks are kept apart, InkDocument.swift).
     public var cgSpace: CGColorSpace {
         switch self {
         case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)!
@@ -155,6 +204,7 @@ public enum DocColorSpace: String, Codable, CaseIterable, Sendable {
         case .proPhotoRGB: CGColorSpace(name: CGColorSpace.rommrgb)!     // ProPhoto RGB is ROMM RGB
         case .grayGamma22: GrayProfile.gamma22.rgb
         case .grayGamma18: GrayProfile.gamma18.rgb
+        case .cmyk, .lab: CGColorSpace(name: CGColorSpace.sRGB)!
         }
     }
 }

@@ -86,7 +86,7 @@ enum DocPixelBrushTools {
             guard let bm = BlendMode.parse(m), PixelBrush.modes.contains(bm) else {
                 throw AgentError.badArgument("mode: " + PixelBrush.modes.map { $0.label.lowercased() }.joined(separator: ", ") + ".")
             }
-            job.mode = bm
+            job.mode = try DocOperations.has(bm, in: d.doc)
         }
         if try a.bool("finger") { job.finger = color }
         var preset = PixelBrush.Mixer(wet: 0.5, load: 0.5, mix: 0.5, flow: 1)

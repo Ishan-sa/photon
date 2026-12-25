@@ -73,6 +73,7 @@ public enum LayerStyleParams {
 
     public static func color(_ v: String) throws -> RGB {
         var s = v.trimmingCharacters(in: .whitespaces)
+        do { if let own = try InkProfile.color(text: s) { return own } } catch { throw BadValue(error.localizedDescription) }
         switch s.lowercased() {
         case "black": return .black
         case "white": return .white
@@ -81,7 +82,7 @@ public enum LayerStyleParams {
         }
         if s.hasPrefix("#") { s.removeFirst() }
         if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
-        guard s.count == 6, let n = UInt32(s, radix: 16) else { throw BadValue("“\(v)”: colours are #rrggbb") }
+        guard s.count == 6, let n = UInt32(s, radix: 16) else { throw BadValue("“\(v)”: colours are #rrggbb (or cmyk(c/m/y/k), lab(L/a/b))") }
         return RGB(Double((n >> 16) & 0xff) / 255, Double((n >> 8) & 0xff) / 255, Double(n & 0xff) / 255)
     }
 

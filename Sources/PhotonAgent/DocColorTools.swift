@@ -187,7 +187,7 @@ enum DocColorTools {
             d.doc.update(e) { $0.content = .adjustment(.colorLookup(p)) }
             id = e
         } else {
-            if d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor(Adjustment.Kind.colorLookup.label).localizedDescription) }
+            if !Adjustment.Kind.colorLookup.available(in: d.doc.canvas) { throw AgentError.badArgument(NeedsColor(Adjustment.Kind.colorLookup.label, in: d.doc.canvas.colorSpace).localizedDescription) }
             var l = DocumentLayerOps.makeAdjustmentLayer(.colorLookup, in: d.doc)
             l.content = .adjustment(.colorLookup(p))
             if let n = try a.optString("name") { l.name = n }
@@ -493,7 +493,7 @@ enum DocColorTools {
 
     static func skyReplace(_ a: Arguments) throws -> ToolOutput {
         var d = try DocOperations.open(a)
-        if d.doc.canvas.isGray { throw AgentError.badArgument(NeedsColor("Sky Replacement").localizedDescription) }
+        if !d.doc.canvas.isRGB { throw AgentError.badArgument(NeedsColor("Sky Replacement", in: d.doc.canvas.colorSpace).localizedDescription) }
         let W = Double(d.doc.canvas.width)
         let layer = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0).id } ?? d.doc.layers.last?.id
         var s = SkySettings()

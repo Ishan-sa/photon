@@ -52,6 +52,13 @@ enum BrushMode: Hashable {
         return all[((i + by) % all.count + all.count) % all.count]
     }
 
+    /// `step`, past the modes the front document hasn't got.
+    @MainActor func stepAvailable(_ by: Int, for tool: PSTool = .brush) -> BrushMode {
+        var m = step(by, for: tool)
+        for _ in 0..<BlendMode.allCases.count where !BlendMenu.has(m.blend) { m = m.step(by, for: tool) }
+        return m
+    }
+
     /// Behind and Clear change transparency, so a layer with Lock Transparent Pixels paints them as Normal.
     var worksWithLockedTransparency: Bool { if case .blend = self { true } else { false } }
 
@@ -69,7 +76,7 @@ struct BrushModeItems: View {
         ForEach(Array(BrushMode.menu(for: tool).enumerated()), id: \.offset) { i, g in
             if i > 0 { Divider() }
             ForEach(g, id: \.self) { m in
-                Text(m.label).tag(m).disabled(transparencyLocked && !m.worksWithLockedTransparency)
+                Text(m.label).tag(m).disabled((transparencyLocked && !m.worksWithLockedTransparency) || !BlendMenu.has(m.blend))
             }
         }
     }

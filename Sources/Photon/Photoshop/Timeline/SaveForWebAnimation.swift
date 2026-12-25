@@ -16,7 +16,7 @@ import SwiftUI
             key = k
             let document = doc.document, renderer = doc.renderer
             task = Task.detached(priority: .userInitiated) {
-                Result { try WebAnimation.of(document, renderer: renderer, colorSpace: convert ? .sRGB : document.canvas.colorSpace, percent: percent, resample: resample, progress: { _, _ in !Task.isCancelled }) }
+                Result { try WebAnimation.of(document, renderer: renderer, colorSpace: convert ? .sRGB : document.canvas.lookSpace, percent: percent, resample: resample, progress: { _, _ in !Task.isCancelled }) }
             }
         }
         return await task!.value.map { a in var a = a; a?.loops = loops; return a }

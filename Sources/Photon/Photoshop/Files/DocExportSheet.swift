@@ -47,7 +47,7 @@ struct DocExportSheet: View {
                         psd = v == "psd"
                         if let f = ExportOptions.Format(rawValue: v) { options.format = f }
                     })) {
-                        ForEach(ExportOptions.Format.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                        ForEach(ExportOptions.Format.documentCases, id: \.self) { Text($0.label).tag($0.rawValue) }
                         Text("PSD").tag("psd")
                     }
                     .pickerStyle(.segmented)
@@ -76,6 +76,14 @@ struct DocExportSheet: View {
                     }
                     if doc.document.canvas.isGray, !psd {
                         LabeledContent("Colour") { Text(doc.document.canvas.colorSpace.profileName).foregroundStyle(.secondary) }      // one channel
+                    } else if doc.document.canvas.isCMYK, options.format.holdsInk, !psd {
+                        Picker("Colour", selection: Binding(get: { options.convertsInk == true ? options.colorProfile.rawValue : "" }, set: { v in
+                            options.convertsInk = v.isEmpty ? nil : true
+                            if let p = ExportOptions.ColorProfile(rawValue: v) { options.colorProfile = p }
+                        })) {
+                            Text(doc.document.canvas.colorSpace.profileName).tag("")                                                        // the inks as they are
+                            ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text("Convert to \($0.label)").tag($0.rawValue) }
+                        }
                     } else if !psd {
                         Picker("Colour", selection: $options.colorProfile) {
                             ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }

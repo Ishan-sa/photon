@@ -134,6 +134,12 @@ public enum LayerRasterize {
     /// canvas and what the layer has past it. Everything else about the layer stays.
     public static func content(_ id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id), hasContentToRasterize(l) || !l.filters.isEmpty else { return }
+        try bake(id, in: &doc, renderer: renderer)
+    }
+
+    /// The same for a layer of any kind, a pixel layer's strokes too.
+    static func bake(_ id: UUID, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
+        guard let l = doc.layer(id) else { return }
         let solo = l.ownPixels(filters: true)
         let frame = LayerBaking.frame(of: [solo], in: doc)
         let asset = try LayerBaking.asset(doc.holding([solo]), frame: frame, renderer: renderer)

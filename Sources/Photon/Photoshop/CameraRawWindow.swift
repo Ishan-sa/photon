@@ -45,7 +45,7 @@ import SwiftUI
         guard let l = doc.document.layer(layer), case .image(let content) = l.content else { NSSound.beep(); return }
         var url = LinkedAssets.url(content, package: doc.package)
         // a smart object made of layers: its flattened picture
-        if LinkedAssets.isDocument(url) {
+        if LinkedAssets.hasLayers(url) {
             guard let flat = doc.renderer.flattened(url) else { NSSound.beep(); return }
             url = flat
         }

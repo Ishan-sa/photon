@@ -10,10 +10,10 @@ import ImageIO
 /// Opacity, Fill, visibility and clipping carry over; user masks become frozen raster masks,
 /// vector masks `VectorMask`s; the adjustment kinds Photon has become real adjustment layers and
 /// Solid Color fills fill layers (a solid shape without a stroke keeps its vector mask). Unknown
-/// blocks are skipped; a Grayscale file opens as a Grayscale document (its grey numbers converted
+/// blocks are skipped; a CMYK file opens as a CMYK document with its inks as they are; a Grayscale file opens as a Grayscale document (its grey numbers converted
 /// when its profile isn't one Photon has); a 16-bit file opens as a 16 Bits/Channel document with its pixels at 16 bits;
 /// 32-bit channels come in as 8-bit. Files Photon can't take apart
-/// (CMYK, Lab, no layers) open as their merged image on a Background.
+/// (Lab, no layers) open as their merged image on a Background.
 public enum PSDImport {
     public struct Result: Sendable {
         public var document: PhotonDocument
@@ -30,14 +30,17 @@ public enum PSDImport {
     }
 
     public static func read(data: Data, into package: DocumentPackage, fallbackURL: URL? = nil) throws -> Result {
-        let file: PSDFile
+        var file: PSDFile
         do {
             file = try PSDFile.parse(data)
         } catch PSDError.unsupported(let why) {
             return try composite(of: data, url: fallbackURL, into: package, reason: why)
         }
-        guard [1, 3].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
-            return try composite(of: data, url: fallbackURL, into: package, reason: "only RGB and greyscale documents keep their layers")
+        if [0, 2, 7].contains(file.colorMode), let r = try PSDSpecial.read(file, into: package) { return r }
+        let duotone = file.colorMode == 8 && file.depth == 8 ? PSDDuotone.read(file.modeData) : nil
+        if duotone != nil { file.colorMode = 1 }                       // its one channel is a Grayscale document's
+        guard [1, 3, 4, 9].contains(file.colorMode), [1, 8, 16, 32].contains(file.depth) else {
+            return try composite(of: data, url: fallbackURL, into: package, reason: "only RGB, CMYK and greyscale documents keep their layers")
         }
         var b = Builder(file, package)
         try b.build()
@@ -46,6 +49,7 @@ public enum PSDImport {
             else { return try composite(of: data, url: fallbackURL, into: package, reason: "it has no layers") }
         }
         var doc = PhotonDocument(canvas: b.canvas, layers: b.top)
+        if let duotone { doc.canvas.special = .duotone(duotone) }
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
@@ -123,9 +127,9 @@ public enum PSDImport {
                     ppi = Double(fixed) / 65536 * (unit == 2 ? 2.54 : 1)
                 }
             }
-            let icc = file.resource(0x040F), grey = file.colorMode == 1
-            let own = icc.flatMap(DocColorSpace.matching(icc:)).flatMap { $0.isGray == grey ? $0 : nil }
-            let profile = own ?? (grey ? .workingGray : .sRGB)
+            let icc = file.resource(0x040F), grey = file.colorMode == 1, cmyk = file.colorMode == 4
+            let own = icc.flatMap(DocColorSpace.matching(icc:)).flatMap { $0.isGray == grey && $0.isCMYK == cmyk ? $0 : nil }
+            let profile = file.colorMode == 9 ? .lab : own ?? (grey ? .workingGray : cmyk ? .workingCMYK : .sRGB)
             // a grey profile Photon hasn't got (Dot Gain 20%…): the numbers are converted, the look stays
             if grey, own == nil, let icc, let cs = CGColorSpace(iccData: icc as CFData) { table = profile.gray?.table(from: cs) }
             canvas = DocCanvas(width: file.width, height: file.height, ppi: ppi, colorSpace: profile, bitDepth: file.depth == 16 ? 16 : 8)
@@ -289,7 +293,7 @@ public enum PSDImport {
                     return nil
                 }
             }
-            if let a = PSDAdjustments.adjustment(rec) {
+            if let a = PSDAdjustments.adjustment(rec, ink: canvas.isCMYK) {
                 var l = DocLayer(.adjustment((canvas.isGray ? a.fileChannel.singleChannel : a).recoloured(color)), name: name)
                 try common(rec, &l, content: nil)
                 return l
@@ -348,14 +352,14 @@ public enum PSDImport {
                 if var t = (same.first { $0.name == rec.displayName } ?? same.first)?.text { t.psd = nil; return t }
             }
             guard let d = rec.block(PSDType.key), let b = try? PSDType.read(d), let raw = PSDType.content(b, ppi: canvas.ppi, frames: typeFrames),
-                  let cg = try image(rec) else { return nil }
+                  let shown = try pixels(rec) else { return nil }
             var t = colours(raw)
             let r = rec.rect
             if let p = t.canvasPath {                           // read by names nobody documents: only if it is where the letters are
                 let far = (t.runs.map(\.size).max() ?? 0) * canvas.ppi / 72 * 3
                 guard p.bounds.insetBy(dx: -far, dy: -far).intersects(CGRect(x: r.left, y: r.top, width: r.width, height: r.height)) else { return nil }
             }
-            t.psd = PSDTypeSource(asset: try package.addAsset(image: cg, format: canvas.pixelFormat), x: Double(r.left), y: Double(r.top), width: r.width, height: r.height,
+            t.psd = PSDTypeSource(asset: shown, x: Double(r.left), y: Double(r.top), width: r.width, height: r.height,
                                   transform: t.transform, digest: "", block: try package.addAsset(data: d, pathExtension: "tysh"))
             let digest = t.psdDigest
             t.psd?.digest = digest
@@ -380,8 +384,8 @@ public enum PSDImport {
                 shape.transform = LayerTransform(x: Double(box.midX), y: Double(box.midY))
             }
             let r = rec.rect
-            if !r.isEmpty, let cg = try image(rec) {
-                shape.psd = PSDShapeSource(asset: try package.addAsset(image: cg, format: canvas.pixelFormat), x: Double(r.left), y: Double(r.top),
+            if !r.isEmpty, let shown = try pixels(rec) {
+                shape.psd = PSDShapeSource(asset: shown, x: Double(r.left), y: Double(r.top),
                                            width: r.width, height: r.height, transform: shape.transform, digest: shape.psdDigest)
             }
             return DocLayer(.shape(shape), name: name)
@@ -397,12 +401,27 @@ public enum PSDImport {
         mutating func pixelLayer(_ rec: PSDLayerRecord, name: String) throws -> DocLayer {
             let r = rec.rect
             let cw = canvas.width, ch = canvas.height
-            guard !r.isEmpty, let cg = try image(rec) else {
+            guard !r.isEmpty, let id = try pixels(rec) else {
                 return DocLayer(.paint(PaintContent(width: cw, height: ch, transform: .centred(in: canvas))), name: name)
             }
-            let id = try package.addAsset(image: cg, format: canvas.pixelFormat)
             let t = LayerTransform(x: Double(r.left) + Double(r.width) / 2, y: Double(r.top) + Double(r.height) / 2)
             return DocLayer(.paint(PaintContent(width: r.width, height: r.height, transform: t, bitmapAssetID: id)), name: name)
+        }
+
+        /// The record's pixels, stored.
+        private func pixels(_ rec: PSDLayerRecord) throws -> String? {
+            guard canvas.hasPlanes else { return try image(rec).map { try package.addAsset(image: $0, format: canvas.pixelFormat) } }
+            let w = rec.rect.width, h = rec.rect.height
+            func plane(_ id: Int) throws -> [UInt16]? { try rec.channel(id).map { try file.decode16($0, width: w, height: h) } }
+            guard let c = try plane(0) else { return nil }
+            return try inks(w, h, [c] + (1..<(canvas.isLab ? 3 : 4)).map { try plane($0) ?? [UInt16](repeating: canvas.isLab ? 32896 : 65535, count: w * h) }, try plane(-1))
+        }
+
+        /// A CMYK file's channels (all the ink is 0) or a Lab one's as a stored bitmap, untouched by any profile.
+        private func inks(_ w: Int, _ h: Int, _ p: [[UInt16]], _ alpha: [UInt16]?) throws -> String? {
+            guard p.count >= (canvas.isLab ? 3 : 4), p.allSatisfy({ $0.count >= w * h }), alpha.map({ $0.count >= w * h }) ?? true else { return nil }
+            let b = InkBitmap.make(w, h, bits: canvas.bitDepth, ink: { i, c in 65535 - Int(p[c][i]) }, alpha: alpha.map { a in { Int(a[$0]) } }, lab: canvas.isLab)
+            return try b.map(package.addAsset(ink:))
         }
 
         /// A grey plane in the document's profile (see `table`).
@@ -483,7 +502,7 @@ public enum PSDImport {
             if let f = rec.block("iOpa"), let v = f.first { l.fill = Double(v) / 255 }
             l.visible = !rec.hidden
             l.clipped = rec.clipping != 0
-            l.blendIf = PSDBlending.blendIf(rec.blendingRanges, gray: canvas.isGray)           // Blend If
+            l.blendIf = PSDBlending.blendIf(rec.blendingRanges, gray: canvas.isGray, ink: canvas.isCMYK)           // Blend If
             l.advancedBlending = PSDBlending.read(rec)                    // knockout, channels, the checkboxes
             PSDExtras.read(rec, into: &l)                                 // locks, colour label
             let region = content ?? canvasRect
@@ -554,6 +573,11 @@ public enum PSDImport {
 
         /// The merged image as a Background, for files whose layers say nothing.
         func compositeLayer() throws -> DocLayer? {
+            if canvas.hasPlanes {
+                guard let planes = try file.decodeComposite16(), planes.count >= file.colorCount,
+                      let id = try inks(file.width, file.height, Array(planes.prefix(file.colorCount)), nil) else { return nil }
+                return background(id)
+            }
             let grey = file.colorMode == 1
             let cg: CGImage?
             if file.depth == 16 {
@@ -566,7 +590,10 @@ public enum PSDImport {
                 cg = Self.rgba(file.width, file.height, r, g, b, nil, space: grey ? canvas.colorSpace.cgSpace : space)
             }
             guard let cg else { return nil }
-            let id = try package.addAsset(image: cg, format: canvas.pixelFormat)
+            return background(try package.addAsset(image: cg, format: canvas.pixelFormat))
+        }
+
+        private func background(_ id: String) -> DocLayer {
             var l = DocLayer(.paint(PaintContent(width: file.width, height: file.height, transform: .centred(in: canvas), bitmapAssetID: id)),
                              name: DocumentFactory.backgroundName)
             DocumentFactory.lockAsBackground(&l)

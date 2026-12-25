@@ -120,7 +120,7 @@ public enum DocumentFade {
     /// `ctx` (holding a paint item just drawn over `before`) becomes the item faded: Normal mixes
     /// the two at the opacity; any other mode blends the result onto `before` at the opacity.
     /// Works on the bitmap's own (gamma-encoded, premultiplied) numbers, as the compositor does.
-    static func fade(_ ctx: CGContext, before: CGImage, _ f: PaintFade) {
+    static func fade(_ ctx: CGContext, before: CGImage, _ f: PaintFade, lab: Bool = false) {
         guard let after = ctx.makeImage() else { return }
         let w = ctx.width, h = ctx.height
         let ext = CGRect(x: 0, y: 0, width: w, height: h)
@@ -128,7 +128,7 @@ public enum DocumentFade {
         let a = CIImage(cgImage: after, options: [.colorSpace: NSNull()])
         let o = min(max(f.opacity, 0), 1)
         write(f.mode == .normal ? DocKernels.mix(b, a, mask: nil, opacity: o, extent: ext)
-            : DocKernels.blend(a, onto: b, mode: f.mode, opacity: o, extent: ext), into: ctx)
+            : DocKernels.blend(a, onto: b, mode: f.mode, opacity: o, lab: lab, extent: ext), into: ctx)
     }
 
     /// `out` (numbers, premultiplied) as `ctx`'s pixels.

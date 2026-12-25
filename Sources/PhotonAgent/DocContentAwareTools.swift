@@ -84,7 +84,7 @@ enum DocContentAwareTools {
         var mode = BlendMode.normal
         if let m = try a.optString("mode") {
             guard case .blend(let named)? = FillMode.parse(m) else { throw AgentError.badArgument("“\(m)” isn't a mode for Content-Aware Fill: use a blend mode (doc blend-modes lists them).") }
-            mode = named
+            mode = try DocOperations.has(named, in: d.doc)
         }
         let opacity = try a.optDouble("opacity") ?? 1
         try Operations.checkRange("opacity", opacity, 0...1)

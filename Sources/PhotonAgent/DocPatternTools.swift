@@ -82,7 +82,7 @@ enum DocPatternTools {
         guard let tile = PatternTiles.load(url) else { throw AgentError.badArgument("\(url.lastPathComponent) isn't an image.") }
         let id = UUID().uuidString
         let asset: String
-        do { asset = try package.addAsset(image: tile, format: .asGiven) } catch { throw AgentError.badArgument(error.localizedDescription) }
+        do { asset = tile.carriedInk == nil ? try package.addAsset(image: tile, format: .asGiven) : try package.addPattern(tile: tile, id: id) } catch { throw AgentError.badArgument(error.localizedDescription) }
         return PatternFill(patternID: id, name: url.deletingPathExtension().lastPathComponent, assetID: asset)
     }
 
@@ -106,7 +106,7 @@ enum DocPatternTools {
             if DocumentPackage.isDocument(url) {
                 let p = DocumentPackage(directory: url)
                 let d = try p.read()
-                image = DocOperations.preview(p, d, maxEdge: nil, flatten: false)
+                image = DocOperations.picture(p, d)
             } else {
                 image = PatternTiles.load(url)
             }
@@ -114,7 +114,8 @@ enum DocPatternTools {
             if a.has("rect") {
                 let r = try a.numbers(a.raw["rect"]!, "rect")
                 guard r.count == 4, r[2] >= 1, r[3] >= 1 else { throw AgentError.badArgument("rect is x,y,w,h in px.") }
-                guard let c = img.cropping(to: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]).integral) else {
+                let box = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]).integral
+                guard let c = img.keepingInk({ $0.cropping(to: box) }) else {
                     throw AgentError.badArgument("rect is outside the image.")
                 }
                 img = c

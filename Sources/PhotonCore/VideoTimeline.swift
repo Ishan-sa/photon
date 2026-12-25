@@ -203,12 +203,13 @@ enum VideoLayerFrame {
 }
 
 public enum VideoTimelineError: Error, LocalizedError, Equatable {
-    case none, exists, noLayers, noTrack(String), noTransform(String), playheadOutside(String), hasClips, tooManyFrames(Int), group(String), noKeyframe
+    case none, exists, noLayers, mode(String), noTrack(String), noTransform(String), playheadOutside(String), hasClips, tooManyFrames(Int), group(String), noKeyframe
     public var errorDescription: String? {
         switch self {
         case .none: "The document has no video timeline. Create one in the Timeline panel first."
         case .exists: "The document has a timeline already."
         case .noLayers: "The document needs layers to make a timeline from."
+        case .mode(let m): "\(m) documents have one layer and no timeline. Change the mode in Image ▸ Mode first."
         case .noTrack(let n): "“\(n)” isn't on the timeline."
         case .noTransform(let n): "“\(n)” has no position to animate."
         case .playheadOutside(let n): "The playhead isn't over “\(n)”."
@@ -225,6 +226,7 @@ extension PhotonDocument {
 
     /// Create Video Timeline: every layer gets a bar of five seconds, as Photoshop gives a still.
     public mutating func createVideoTimeline(seconds: Double = 5) throws {
+        if canvas.isFlat { throw VideoTimelineError.mode(canvas.modeName) }
         guard video == nil, animation == nil else { throw VideoTimelineError.exists }
         guard !layers.isEmpty else { throw VideoTimelineError.noLayers }
         video = VideoTimeline(tracks: allLayers.map { .init(id: $0.id, start: 0, end: seconds) })

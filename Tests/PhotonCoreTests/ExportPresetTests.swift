@@ -38,7 +38,7 @@ import Testing
         var o = ExportOptions()
         o.format = .tiff; o.quality = 61; o.resize = .dimensions; o.resizeValue = 1234; o.resizeHeight = 987; o.megapixels = 3.5; o.percentage = 42; o.enlarge = true
         o.resolution = 240; o.sharpening = OutputSharpening(.matte, .low); o.maxKB = 777; o.colorProfile = .proPhotoRGB; o.bitDepth = 8
-        o.hdr = HDRExport(maximizeCompatibility: false)
+        o.hdr = HDRExport(maximizeCompatibility: false); o.convertsInk = true
         o.metadata = .copyrightAndContact; o.stripLocation = true; o.removePeople = true
         var w = WatermarkStyle(imagePath: "/w.png"); w.size = 0.3; w.margin = 0.05; w.opacity = 0.4; w.corner = .center
         o.watermark = w; o.suffix = "-x"; o.naming = FileNameTemplate("{text}-{seq:2}", text: "T", start: 5); o.uppercaseExtension = true; o.existing = .skip

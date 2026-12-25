@@ -205,7 +205,7 @@ struct ImageSizeSheet: View {
 /// Photoshop's image size: 3 channels (Grayscale 1) at the document's bits per channel.
 func megabytes(_ w: Int, _ h: Int, _ canvas: DocCanvas) -> String {
     let bits = canvas.bitDepth
-    let bytes = Double(w) * Double(h) * (canvas.isGray ? 1 : 3) * Double(max(bits, 8) / 8)
+    let bytes = Double(w) * Double(h) * (canvas.isGray ? 1 : canvas.isCMYK ? 4 : 3) * Double(max(bits, 8) / 8)
     return bytes >= 1_048_576 ? String(format: "%.1fM", bytes / 1_048_576) : String(format: "%.0fK", bytes / 1024)
 }
 

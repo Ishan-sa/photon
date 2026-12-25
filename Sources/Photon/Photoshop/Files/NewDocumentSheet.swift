@@ -75,9 +75,8 @@ struct NewDocumentSheet: View {
                 }
                 LabeledContent("Color Mode") {
                     HStack {
-                        Picker("", selection: Binding(get: { colorSpace.isGray }, set: { colorSpace = $0 ? .workingGray : .workingRGB })) {
-                            Text("Grayscale").tag(true)
-                            Text("RGB Color").tag(false)
+                        Picker("", selection: Binding(get: { colorSpace.workingSibling }, set: { colorSpace = $0 })) {
+                            ForEach([DocColorSpace.workingGray, .workingRGB, .workingCMYK, .lab], id: \.self) { Text($0.modeCommand).tag($0) }
                         }
                         .labelsHidden().fixedSize()
                         Picker("", selection: $bitDepth) {
@@ -94,7 +93,7 @@ struct NewDocumentSheet: View {
                     ColorPicker("Colour", selection: $color, supportsOpacity: false)
                 }
                 Picker("Colour space", selection: $colorSpace) {
-                    ForEach(colorSpace.isGray ? DocColorSpace.grays : DocColorSpace.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(colorSpace.siblings, id: \.self) { Text($0.label).tag($0) }
                 }
             }
             .formStyle(.grouped)

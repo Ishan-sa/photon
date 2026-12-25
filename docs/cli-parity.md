@@ -66,11 +66,12 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Match Color… · Load Statistics… · Save Statistics… | `photon_doc_match_color` | `load_statistics`, `save_statistics` |
 | Equalize | `photon_doc_equalize` | |
 | Apply Image… | `photon_doc_apply_image` | `target` mask when the layer's mask is what's targeted |
-| New Channel… · Duplicate Channel… · Delete Channel · Channel Options… · Split Channels · Merge Channels… · `channel.load` · Load Channel as Selection | `photon_doc_channels` | The Channels panel's list; `split` and `merge` leave the documents they read as they are. Loading one is `channel:<name>` or `mask:<layer>` in any `selection`. Painting, filling and filtering one is `channel:<name>` or `mask:<layer>` as the layer of `photon_doc_paint`, `photon_doc_area` and `photon_doc_filter`, which also take `channels` for some of a layer's colour channels |
+| New Channel… · New Spot Channel… · Merge Spot Channel · Duplicate Channel… · Delete Channel · Channel Options… · Split Channels · Merge Channels… · `channel.load` · Load Channel as Selection | `photon_doc_channels` | The Channels panel's list; `split` and `merge` leave the documents they read as they are. Loading one is `channel:<name>` or `mask:<layer>` in any `selection`. Painting, filling and filtering one is `channel:<name>` or `mask:<layer>` as the layer of `photon_doc_paint`, `photon_doc_area` and `photon_doc_filter`, which also take `channels` for some of a layer's colour channels |
 | Calculations… | `photon_doc_calculations` | A new channel, or `out` for New Document. Result ▸ Selection is the app's own: a saved selection does that job here |
 | `image.autoTone` · `image.autoContrast` · `image.autoColor` | `photon_doc_auto` | |
 | `image.imageSize` · `image.canvasSize` · 180° · 90° Clockwise · 90° Counter Clockwise · Arbitrary… · Flip Canvas Horizontal · Flip Canvas Vertical | `photon_doc_canvas` | Arbitrary: `direction` in degrees |
-| Grayscale · RGB Color · 8 Bits/Channel · 16 Bits/Channel | `photon_doc_mode` | `mode`, `bits`; `flatten` answers the question about adjustment layers, and the colour goes without asking |
+| Bitmap… · Grayscale · Duotone… · Indexed Color… · RGB Color · CMYK Color · Lab Color · Multichannel · 8 Bits/Channel · 16 Bits/Channel | `photon_doc_mode` | `mode`, `bits`; `flatten` answers the question about adjustment layers, and the colour goes without asking. Bitmap, Indexed Color and Multichannel flatten without asking; their dialogs' settings are arguments |
+| Color Table… | `photon_doc_color_table` | `set`, `preset`, `load`, `save` |
 | Duplicate… | `photon_doc_save_as` | `merged` = Duplicate Merged Layers Only |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Trim Away is `trim_sides`. Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |

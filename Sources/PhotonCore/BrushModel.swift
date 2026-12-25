@@ -391,9 +391,25 @@ public final class BrushMark: Codable, Hashable, Sendable {
     public let seed: UInt32
     /// Color Dynamics' other colour.
     public let background: RGB?
+    /// Set while a CMYK or Lab document's plane is drawn: Color Dynamics changes the stroke's own
+    /// colour, and what comes out is given in the plane's numbers. Never written.
+    struct Numbers: Hashable, Sendable { var own: RGB, space: DocColorSpace, plane: InkPlane }
+    let numbers: Numbers?
 
-    public init(_ settings: BrushSettings, seed: UInt32 = .random(in: 1...UInt32.max), background: RGB? = nil) {
-        self.settings = settings; self.seed = seed; self.background = background
+    public convenience init(_ settings: BrushSettings, seed: UInt32 = .random(in: 1...UInt32.max), background: RGB? = nil) {
+        self.init(settings, seed: seed, background: background, numbers: nil)
+    }
+    init(_ settings: BrushSettings, seed: UInt32, background: RGB?, numbers: Numbers?) {
+        self.settings = settings; self.seed = seed; self.background = background; self.numbers = numbers
+    }
+    /// This brush for a stroke of colour `own` on one plane; itself when it has no colours to change.
+    func on(_ plane: InkPlane, _ space: DocColorSpace, own: RGB) -> BrushMark {
+        settings.color == nil ? self : BrushMark(settings, seed: seed, background: background, numbers: Numbers(own: own, space: space, plane: plane))
+    }
+    /// Color Dynamics on the stroke's colour `c`, in the numbers `c` is in.
+    func dynamic(_ d: ColorDynamics, _ c: RGB, amount: Double, _ r: inout PatternRNG) -> RGB {
+        guard let n = numbers else { return d.color(c, background ?? .white, amount: amount, &r) }
+        return DocNumberCache.shared.numbers(d.color(n.own, background ?? .white, amount: amount, &r), n.space, n.plane)
     }
     private enum CodingKeys: String, CodingKey { case settings, seed, background }
     public init(from d: Decoder) throws {
@@ -401,9 +417,10 @@ public final class BrushMark: Codable, Hashable, Sendable {
         settings = try c.decode(BrushSettings.self, forKey: .settings)
         seed = c.or(.seed, 1)
         background = try? c.decodeIfPresent(RGB.self, forKey: .background)
+        numbers = nil
     }
     public static func == (a: BrushMark, b: BrushMark) -> Bool {
-        a === b || a.seed == b.seed && a.settings == b.settings && a.background == b.background
+        a === b || a.seed == b.seed && a.settings == b.settings && a.background == b.background && a.numbers == b.numbers
     }
     public func hash(into h: inout Hasher) { h.combine(seed); h.combine(settings.tip) }
 
@@ -413,7 +430,7 @@ public final class BrushMark: Codable, Hashable, Sendable {
     public func strokeColor(_ c: RGB) -> RGB {
         guard let d = settings.color, !d.perTip else { return c }
         var r = PatternRNG(seed: UInt64(seed) &* 0x9E37_79B9)
-        return d.color(c, background ?? .white, amount: 1, &r)
+        return dynamic(d, c, amount: 1, &r)
     }
 }
 
@@ -422,6 +439,7 @@ extension ColorDynamics {
     func color(_ fg: RGB, _ bg: RGB, amount: Double, _ r: inout PatternRNG) -> RGB {
         let mix = min(max(1 - amount + r.unit() * foregroundBackground.jitter, 0), 1)
         let h0 = r.unit() - 0.5, s0 = r.unit() * 2 - 1, b0 = r.unit() * 2 - 1
+        if mix == 0, hue == 0, saturation == 0, brightness == 0, purity == 0 { return fg }        // with the inks it was given in
         var c = RGB(fg.r + (bg.r - fg.r) * mix, fg.g + (bg.g - fg.g) * mix, fg.b + (bg.b - fg.b) * mix)
         guard hue != 0 || saturation != 0 || brightness != 0 || purity != 0 else { return c }
         var (h, s, b) = PSColorMath.hsb(c)

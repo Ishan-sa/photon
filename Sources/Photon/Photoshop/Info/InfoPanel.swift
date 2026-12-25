@@ -109,7 +109,7 @@ struct InfoPanelBody: View {
         let c = doc.document.canvas
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 0) {
-                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: c.isGray ? "" : "8-bit")
+                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: c.isGray ? "" : c.isCMYK ? totalInk(s) : "8-bit")
                 Divider().frame(height: 52).padding(.horizontal, 8)
                 InfoBlock(symbol: "eyedropper.halffull", rows: hsbRows(s), footer: labLine(s))
             }
@@ -183,9 +183,22 @@ struct InfoPanelBody: View {
 
     private func rgbRows(_ s: DocInfo.Sample?) -> [(String, String)] {
         if doc.document.canvas.isGray { return [("K", s.flatMap { $0.alpha > 0 ? "\(DocumentPixels.inkPercent(number: $0.r))%" : nil } ?? "")] }
+        if doc.document.canvas.isLab {
+            let l = s?.ink?.lab
+            return [("L", l.map { "\(Int($0.l.rounded()))" } ?? ""), ("a", l.map { "\(Int($0.a.rounded()))" } ?? ""), ("b", l.map { "\(Int($0.b.rounded()))" } ?? "")]
+        }
+        if doc.document.canvas.isCMYK {
+            let v = s?.ink?.values.map { "\(Int(($0 * 100).rounded()))%" } ?? ["", "", "", ""]
+            return Array(zip(["C", "M", "Y", "K"], v))
+        }
         guard let s, s.alpha > 0 else { return [("R", ""), ("G", ""), ("B", "")] }
         let e = s.eightBit
         return [("R", "\(e.r)"), ("G", "\(e.g)"), ("B", "\(e.b)")]
+    }
+
+    /// How much ink lies there in all (a press takes about 300 %).
+    private func totalInk(_ s: DocInfo.Sample?) -> String {
+        s?.ink.map { "Total Ink \(Int(($0.values.reduce(0, +) * 100).rounded()))%" } ?? "Total Ink"
     }
 
     private func hsbRows(_ s: DocInfo.Sample?) -> [(String, String)] {
@@ -196,7 +209,7 @@ struct InfoPanelBody: View {
 
     private func labLine(_ s: DocInfo.Sample?) -> String {
         guard let s, s.alpha > 0 else { return "Lab" }
-        let l = DocInfo.lab(s.rgb)
+        let l = s.ink?.lab.map { (l: Int($0.l.rounded()), a: Int($0.a.rounded()), b: Int($0.b.rounded())) } ?? DocInfo.lab(s.rgb)
         return "L \(l.l)  a \(l.a)  b \(l.b)"
     }
 

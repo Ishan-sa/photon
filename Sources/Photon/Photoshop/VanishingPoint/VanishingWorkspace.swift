@@ -130,7 +130,7 @@ import SwiftUI
         if mods.contains(.command) {
             switch ch {
             case "z": if shift { m.redo() } else { m.undo() }
-            case "v": if let img = DocumentSession.pasteboardImage(PSClipboard.pasteboard) { m.paste(img) } else { NSSound.beep() }
+            case "v": if let img = PSClipboard.own(PSClipboard.pasteboard) ?? DocumentSession.pasteboardImage(PSClipboard.pasteboard) { m.paste(img) } else { NSSound.beep() }
             case "d": m.deselect()
             case "h": m.showEdges.toggle()
             case "=", "+": m.zoomStep(1)

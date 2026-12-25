@@ -18,6 +18,8 @@ public struct PixelPatch: Equatable, Sendable {
     public var px: [Float]
     /// Made from (and made back into) a half-float working image.
     public var wide = false
+    /// A CMYK document's numbers for the same pixels, C, M and Y then K (`px` is how they look); else empty.
+    public var inks: [PixelPatch] = []
 
     public init(width: Int, height: Int, px: [Float]) {
         precondition(px.count == width * height * 4)
@@ -31,6 +33,18 @@ public struct PixelPatch: Equatable, Sendable {
             px[i * 4] = Float(color.r) * alpha; px[i * 4 + 1] = Float(color.g) * alpha; px[i * 4 + 2] = Float(color.b) * alpha
             px[i * 4 + 3] = alpha
         }
+        if let ink = color.ink { inks = InkPlane.allCases.map { PixelPatch(width: width, height: height, color: $0.numbers(ink), alpha: alpha) } }
+    }
+
+    /// A plane's numbers: its own, or worked out from how the pixels look.
+    func plane(_ p: InkPlane, _ profile: InkProfile) -> PixelPatch {
+        if inks.count == 2 { return inks[p == .cmy ? 0 : 1] }
+        var out = self
+        for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 0 {
+            let a = Double(px[i + 3]), n = p.numbers(profile.separate(RGB(Double(px[i]) / a, Double(px[i + 1]) / a, Double(px[i + 2]) / a)))
+            out.px[i] = Float(n.r * a); out.px[i + 1] = Float(n.g * a); out.px[i + 2] = Float(n.b * a)
+        }
+        return out
     }
 
     /// The image's pixels (the compositor's numbers), drawn at its size. A half-float image
@@ -41,6 +55,7 @@ public struct PixelPatch: Equatable, Sendable {
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
         self.init(width: w, height: h, px: DocumentPixels.floats(ctx))
         self.wide = wide
+        if let i = img.carriedInk { inks = InkPlane.allCases.compactMap { PixelPatch(cgImage: i[$0]) } }
     }
 
     public func cgImage() -> CGImage? { cgImage(CGRect(x: 0, y: 0, width: width, height: height)) }
@@ -298,6 +313,12 @@ public enum PixelBrush {
     /// The patch under a brush of `radius` at `c` (⌥-click: load the brush from the canvas), or its
     /// average colour (Load Solid Colors Only).
     public static func sample(_ p: PixelPatch, at c: CGPoint, radius: CGFloat, solid: Bool) -> PixelPatch {
+        if p.inks.count == 2 {
+            var look = p; look.inks = []
+            var out = sample(look, at: c, radius: radius, solid: solid)
+            out.inks = p.inks.map { sample($0, at: c, radius: radius, solid: solid) }
+            return out
+        }
         let r = max(1, Int(ceil(radius))), side = 2 * r + 1
         var out = [Float](repeating: 0, count: side * side * 4)
         var sum = [Float](repeating: 0, count: 4)
@@ -558,6 +579,7 @@ extension PixelBrush {
     /// Works a stroke out on the canvas-sized `source`: the changed patch and where it goes
     /// (canvas px, top-left). `brush` is the Mixer Brush's load (updated).
     public static func work(_ job: Job, source src: CGImage, brush: inout MixerBrushLoad) -> (image: CGImage, rect: CGRect)? {
+        if let inks = src.carriedInk { return work(job, inks: inks, brush: &brush) }
         guard !job.points.isEmpty else { return nil }
         let canvasRect = CGRect(x: 0, y: 0, width: src.width, height: src.height)
         let margin = job.isFocus ? focusMargin(strength: job.strength) : 0
@@ -591,6 +613,34 @@ extension PixelBrush {
         return result.map { ($0, inner) }
     }
 
+    /// The same in a CMYK document: each plane's numbers on their own, so inks smear and blur as they
+    /// are and black stays black ink.
+    private static func work(_ job: Job, inks: InkBitmap, brush: inout MixerBrushLoad) -> (image: CGImage, rect: CGRect)? {
+        let profile = inks.profile ?? .working
+        var used: [MixerBrushLoad] = [], done: [CGImage] = [], rect = CGRect.zero
+        for p in profile.isLab ? [.cmy] : InkPlane.allCases {
+            var j = job, b = brush
+            j.finger = job.finger.map { p.numbers(profile.ink($0)) }
+            b.reservoir = brush.reservoir?.plane(p, profile); b.pickup = brush.pickup?.plane(p, profile)
+            guard let (img, r) = work(j, source: inks[p], brush: &b) else { return nil }
+            used.append(b); done.append(img); rect = r
+        }
+        func both(_ k: KeyPath<MixerBrushLoad, PixelPatch?>) -> PixelPatch? {
+            guard let c = used[0][keyPath: k], let k = used[used.count - 1][keyPath: k] else { return nil }
+            var out = c
+            out.inks = profile.isLab ? [c] : [c, k]
+            for i in stride(from: 0, to: out.px.count, by: 4) where c.px[i + 3] > 0 {
+                let a = Double(c.px[i + 3]), look = profile.color(Ink(1 - Double(c.px[i]) / a, 1 - Double(c.px[i + 1]) / a, 1 - Double(c.px[i + 2]) / a, profile.isLab ? -1 : 1 - Double(k.px[i]) / a))
+                out.px[i] = Float(look.r * a); out.px[i + 1] = Float(look.g * a); out.px[i + 2] = Float(look.b * a)
+            }
+            return out
+        }
+        brush.amount = used[0].amount; brush.pickupQuantity = used[0].pickupQuantity
+        if job.kind == .mixer { brush.reservoir = both(\.reservoir); brush.pickup = both(\.pickup) }
+        guard let look = InkBitmap(cmy: done[0], k: done[done.count - 1]).look(profile) else { return nil }
+        return (look, rect)
+    }
+
     /// The paint-layer stroke that paints a worked-out patch (asset `asset`, at canvas `rect`) back
     /// into `layer` (a pixel layer covering the canvas), through `clip` (the selection).
     public static func stroke(_ job: Job, asset: String, rect: CGRect, layer: DocLayer, in d: PhotonDocument, clip: Mask?) -> PaintStroke {
@@ -617,6 +667,7 @@ extension PixelBrush {
     public static func source(_ d: PhotonDocument, layer: UUID?, sampleAll: Bool, renderer r: DocumentRenderer) -> CGImage? {
         let rect = CGRect(x: 0, y: 0, width: d.canvas.width, height: d.canvas.height)
         func image(_ img: CIImage) -> CGImage? {
+            if d.canvas.hasPlanes { return DocumentPixels.cgImage(img, d.canvas.pixelFormat) }
             guard d.canvas.pixelFormat.wide else { return r.cgImage(img, colorSpace: d.canvas.colorSpace) }
             return DocumentRenderer.context.createCGImage(img, from: img.extent.integral, format: .RGBAh, colorSpace: DocumentPixels.extendedSRGB)
         }
@@ -624,9 +675,9 @@ extension PixelBrush {
             if coversCanvas(l, d) { return DocHistoryBrush.layerRaster(id, in: d, width: d.canvas.width, height: d.canvas.height, renderer: r) }
             switch l.content {
             case .adjustment, .fill, .group: break                  // their look is the whole picture's
-            default: return image(r.render(d, layers: [id], scale: 1).cropped(to: rect))
+            default: return image(r.render(d, layers: [id], scale: 1).keepingInk { $0.cropped(to: rect) })
             }
         }
-        return image(r.render(d, scale: 1).cropped(to: rect))
+        return image(r.render(d, scale: 1).keepingInk { $0.cropped(to: rect) })
     }
 }

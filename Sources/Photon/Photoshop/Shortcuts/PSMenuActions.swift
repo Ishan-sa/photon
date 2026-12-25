@@ -17,6 +17,9 @@ import SwiftUI
         let hasSelection: () -> Bool = { doc?.selection != nil }
         func d(_ body: @escaping (DocumentModel) -> Void) -> (PSKeyCombo?) -> Void { { _ in if let x = doc { body(x) } } }
         func on(_ body: @escaping (DocumentModel) -> Void) -> Action { Action(enabled: hasDoc, run: d(body)) }
+        func special(_ k: SpecialMode.Kind) -> Action {
+            Action(enabled: { doc.map { SpecialModes.available(k, for: $0.canvas) } ?? false }, run: d { SpecialModeDialogs.present(k, $0) })
+        }
 
         let dot = id.firstIndex(of: ".") ?? id.endIndex
         let family = String(id[..<dot]), name = String(id[dot...].dropFirst())
@@ -59,7 +62,7 @@ import SwiftUI
             return Action(enabled: { hasSelection() && doc?.editsWholePicture == true && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
         case "edit.generativeFill": return Action(enabled: { doc?.canGenerativeFill == true && !PSDialog.isOpen }) { _ in GenerativeFillDialog.present(doc) }
         case "edit.generateImage":
-            return Action(enabled: { !PSDialog.isOpen && doc.map { $0.editsWholePicture && GenerativeDocument.refusal($0.document.canvas) == nil } != false }) { _ in GenerateImageDialog.present(doc) }
+            return Action(enabled: { !PSDialog.isOpen && doc.map { $0.editsWholePicture && GenerativeDocument.refusal($0.canvas) == nil } != false }) { _ in GenerateImageDialog.present(doc) }
         case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
         case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
         case "edit.defineBrush": return on { DefineBrushDialog.run($0) }
@@ -81,6 +84,13 @@ import SwiftUI
         // Image
         case "image.grayscale": return on { ColorModeCommand.run($0, gray: true) }
         case "image.rgbColor": return on { ColorModeCommand.run($0, gray: false) }
+        case "image.cmykColor": return on { ColorModeCommand.run($0, to: .workingCMYK) }
+        case "image.labColor": return on { ColorModeCommand.run($0, to: .lab) }
+        case "image.bitmap": return special(.bitmap)
+        case "image.duotone": return special(.duotone)
+        case "image.indexed": return special(.indexed)
+        case "image.multichannel": return special(.multichannel)
+        case "image.colorTable": return Action(enabled: { doc?.canvas.isIndexed == true }, run: d { SpecialModeDialogs.presentTable($0) })
         case "image.bits8": return on { $0.setBitDepth(8) }
         case "image.bits16": return on { $0.setBitDepth(16) }
         case "image.colorLookup":
@@ -89,8 +99,8 @@ import SwiftUI
             return Action(enabled: { doc?.canRunFilter(.shadowsHighlights) == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
-        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.match, doc) }
-        case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.document.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
+        case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isRGB == true }) { _ in PixelAdjustCommands.present(.match, doc) }
+        case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }
         case "image.rotate180": return on { $0.rotateCanvas(quarterTurns: 2) }
         case "image.rotate90CW": return on { $0.rotateCanvas(quarterTurns: 1) }
@@ -122,6 +132,8 @@ import SwiftUI
         case "layer.flatten": return on { $0.flatten() }
         // Window ▸ Channels' panel menu
         case "channel.new": return on { ChannelOptionsView.present($0, .new) }
+        case "channel.newSpot": return on { SpotChannelView.present($0) }
+        case "channel.mergeSpot": return Action(enabled: { doc?.selectedSpots.isEmpty == false }, run: d { $0.mergeSpots() })
         case "channel.duplicate": return Action(enabled: { doc?.selectedChannels.count == 1 }, run: d { x in if let r = x.selectedChannels.first { DuplicateChannelView.present(x, r) } })
         case "channel.delete": return Action(enabled: { doc?.canDeleteChannel == true }, run: d { $0.deleteSelectedChannels() })
         case "channel.options": return Action(enabled: { doc?.targetsAlpha == true && doc?.channels.alpha != nil }, run: d { x in if let i = x.channels.alpha { ChannelOptionsView.present(x, .edit(i)) } })

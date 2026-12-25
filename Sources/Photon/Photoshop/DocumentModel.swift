@@ -26,14 +26,21 @@ final class DocumentModel: Identifiable {
         get { access(keyPath: \.document); return storedDocument }
         set {
             let changed = newValue != storedDocument
-            withMutation(keyPath: \.document) { storedDocument = newValue }
+            if changed, newValue.canvas != storedDocument.canvas {
+                withMutation(keyPath: \.canvas) { withMutation(keyPath: \.document) { storedDocument = newValue } }
+            } else {
+                withMutation(keyPath: \.document) { storedDocument = newValue }
+            }
             guard changed else { return }
-            if !channels.isDefault { var c = channels; c.follow(newValue); if c != channels { channels = c } }
+            if !channels.fits(newValue) { var c = channels; c.follow(newValue); if c != channels { channels = c } }
             if !isDirty { isDirty = true }
             withMutation(keyPath: \.revision) { storedRevision &+= 1 }
         }
     }
     @ObservationIgnored private var storedDocument: PhotonDocument
+    /// The document's size, mode and depth. Views that need only these (menus, whole panels) read them here:
+    /// `document` changes with every stroke, and they would all be made again.
+    var canvas: DocCanvas { access(keyPath: \.canvas); return storedDocument.canvas }
     /// Bumped on every change, so views/caches can key on it cheaply.
     var revision: Int { access(keyPath: \.revision); return storedRevision }
     @ObservationIgnored private var storedRevision = 0
@@ -113,6 +120,7 @@ final class DocumentModel: Identifiable {
 
     init(document: PhotonDocument, package: DocumentPackage, fileURL: URL?) {
         self.storedDocument = document
+        self.channels = ChannelsState(document)
         self.package = package
         self.fileURL = fileURL
         self.renderer = DocumentRenderer(package: package)
@@ -144,11 +152,13 @@ final class DocumentModel: Identifiable {
         let act = activeLayerID
         var d = document
         body(&d)
+        if d.canvas.isFlat, gestureStart == nil { d = settled(d) }                    // SpecialModeDialogs.swift
         guard d != document else { return }
         let before = document
         d.followComps(from: before)                     // LayerComps.swift
         if gestureStart == nil { push(label: label, before: document, selection: selection) } else if gestureLabel == nil { gestureLabel = label }
         document = d
+        if d.canvas.isFlat { keepLayerSelected() }
         if gestureStart == nil { Self.stepObserver?(self, label, before, d, act) }
     }
 
@@ -235,6 +245,7 @@ final class DocumentModel: Identifiable {
         gestureStart = nil
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
+        if document.canvas.isFlat { let d = settled(document); if d != document { document = d }; keepLayerSelected() }
         if start != document {
             if document.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) {        // the Background made a layer
                 var d = document

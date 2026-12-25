@@ -29,12 +29,20 @@ final class DocumentRenderCache: @unchecked Sendable {
     /// (full-size exports), so the cache never holds several 24 MP float copies.
     static let maxMaterializedPixels = 4096 * 4096
 
-    let developed = WorkingSetCache<NSString, Box>(costLimit: 1_200_000_000, keepCount: 64, keepCost: 300_000_000)
+    let developed: WorkingSetCache<NSString, Box>
     let drawn = WorkingSetCache<NSString, Box>(costLimit: 600_000_000, keepCount: 512, keepCost: 200_000_000)
-    let files = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 8)
+    let files: WorkingSetCache<NSString, Box>
     let bitmaps = WorkingSetCache<NSString, CGBox>(countLimit: 32, keepCount: 2)
-    let sources = WorkingSetCache<NSString, Source>(countLimit: 12, keepCount: 2)
+    let sources: WorkingSetCache<NSString, Source>
     let prefixes = WorkingSetCache<NSNumber, Box>(countLimit: 4, costLimit: 400_000_000, keepCount: 1)
+
+    init() {
+        developed = .init(costLimit: 1_200_000_000, keepCount: 64, keepCost: 300_000_000)
+        files = .init(countLimit: 64, keepCount: 8)
+        sources = .init(countLimit: 12, keepCount: 2)
+    }
+    /// One plane of a CMYK document: photos and files are the document's, the rest its own.
+    init(sharing c: DocumentRenderCache) { developed = c.developed; files = c.files; sources = c.sources }
 
     private let lock = NSLock()
     /// How often a photo was developed and a render resumed from a cached prefix (for tests).

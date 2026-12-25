@@ -48,7 +48,7 @@ enum DocContactSheetTools {
         }
         s.width = try side("width", 8); s.height = try side("height", 10)
         if let c = try a.optString("color_space") {
-            guard let v = DocColorSpace.parse(c) else { throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB, proPhotoRGB, grayGamma22 or grayGamma18.") }
+            guard let v = DocColorSpace.parse(c) else { throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB, proPhotoRGB, grayGamma22, grayGamma18, lab, cmyk or an installed CMYK profile's name.") }
             s.colorSpace = v
         }
         if let b = try a.optInt("bits") {

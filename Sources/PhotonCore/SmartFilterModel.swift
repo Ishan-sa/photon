@@ -496,7 +496,9 @@ public enum SmartFilterParams {
                 continue
             case "foreground", "background":
                 guard f.kind.usesColors else { break }
-                guard let c = SmartFilter.color(hex: v) else { throw BadValue("“\(v)”: \(key) is a colour, #rrggbb") }
+                let own: RGB?
+                do { own = try InkProfile.color(text: v) } catch { throw BadValue(error.localizedDescription) }
+                guard let c = own ?? SmartFilter.color(hex: v) else { throw BadValue("“\(v)”: \(key) is a colour, #rrggbb (or cmyk(c/m/y/k), lab(L/a/b))") }
                 if key == "foreground" { f.foreground = c } else { f.background = c }
                 continue
             case "seed":

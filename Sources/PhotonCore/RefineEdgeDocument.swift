@@ -49,8 +49,7 @@ public enum RefineEdgeDocument {
         } else {
             img = renderer.render(doc, scale: s.scale)
         }
-        img = img.cropped(to: rect)
-        return img.composited(over: CIImage(color: .clear).cropped(to: rect))
+        return img.keepingInk { $0.cropped(to: rect).composited(over: CIImage(color: .clear).cropped(to: rect)) }
     }
 
     /// The selection (canvas-normalised; nil = nothing) as a `width × height` matte.

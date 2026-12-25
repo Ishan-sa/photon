@@ -98,7 +98,9 @@ public enum PSCommandTable {
     ]
 
     private static let image: [Item] = [
-        .menu("Mode", [p("image.grayscale", "Grayscale"), p("image.rgbColor", "RGB Color"), p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel")]),
+        .menu("Mode", [p("image.bitmap", "Bitmap…"), p("image.grayscale", "Grayscale"), p("image.duotone", "Duotone…"), p("image.indexed", "Indexed Color…"),
+                       p("image.rgbColor", "RGB Color"), p("image.cmykColor", "CMYK Color"), p("image.labColor", "Lab Color"), p("image.multichannel", "Multichannel"),
+                       p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel"), p("image.colorTable", "Color Table…")]),
         .menu("Adjustments", [
             k("image.levels"), k("image.curves"), k("image.hueSaturation"), k("image.colorBalance"), k("image.blackWhite"),
             p("image.colorLookup", "Color Lookup…"), k("image.invert"), p("image.shadowsHighlights", "Shadows/Highlights…"), k("image.desaturate"),
@@ -220,7 +222,7 @@ public enum PSCommandTable {
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"), p("window.timeline", "Timeline"),
         .menu("Channels Panel Menu", [
             p("channel.new", "New Channel…"), p("channel.duplicate", "Duplicate Channel…"), p("channel.delete", "Delete Channel"),
-            p("channel.options", "Channel Options…"), p("channel.split", "Split Channels"), p("channel.merge", "Merge Channels…"),
+            p("channel.newSpot", "New Spot Channel…"), p("channel.mergeSpot", "Merge Spot Channel"), p("channel.options", "Channel Options…"), p("channel.split", "Split Channels"), p("channel.merge", "Merge Channels…"),
         ]),
     ]
 

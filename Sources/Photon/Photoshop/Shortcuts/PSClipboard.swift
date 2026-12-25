@@ -34,7 +34,13 @@ import PhotonCore
         pb.clearContents()
         pb.setData(png, forType: .png)
         origin = (rect, pb.changeCount)
+        inks = cg.carriedInk == nil ? nil : cg
     }
+    /// The last copy out of a CMYK document, with its inks (the pasteboard gets how it looks).
+    private static var inks: CGImage?
+
+    /// What `pb` holds with its inks, when it is still the last copy out of a CMYK or Lab document.
+    static func own(_ pb: NSPasteboard) -> CGImage? { pb == pasteboard && origin?.changeCount == pb.changeCount ? inks : nil }
 
     static func cut(_ doc: DocumentModel) {
         guard doc.selection != nil else { NSSound.beep(); return }
@@ -77,9 +83,11 @@ import PhotonCore
         var failure: Error?
         doc.change(label: label) { d in
             do {
-                var l = try DocumentFactory.imageLayer(for: cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
+                // from a document with inks: the inks themselves, as pixels
+                let own = d.canvas.hasPlanes ? Self.own(pasteboard) : nil
+                var l = try DocumentFactory.imageLayer(for: own ?? cg, name: d.nextLayerName(), canvas: d.canvas, into: pkg, center: at)
                 if maskFromSelection, sel == nil { l.mask = LayerMask(Mask()) }
-                if let channels { l.blend(only: channels) }                    // pasted into Red: only Red changes
+                if let channels { l.blend(only: channels, in: d.canvas.colorSpace) }                    // pasted into Red: only Red changes
                 d.insert(l, above: above.flatMap { d.layer($0) != nil ? $0 : nil })
                 newID = l.id
                 if maskFromSelection, let sel { _ = try DocumentSelection.maskFromSelection(sel, hide: false, layer: l.id, in: &d, package: pkg) }

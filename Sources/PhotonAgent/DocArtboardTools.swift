@@ -286,7 +286,7 @@ enum DocArtboardTools {
             let picked = try a.bool("all") ? all : all.filter { !$0.isAuto }
             guard !picked.isEmpty else { throw AgentError.badArgument("The document has no user slices (all: true exports the auto slice).") }
             let r = DocumentRenderer(package: d.package)
-            guard let cg = r.cgImage(r.render(d.doc, scale: 1), colorSpace: .sRGB) else { throw AgentError.badArgument("The document couldn't be rendered.") }
+            guard let cg = r.cgImage(r.picture(d.doc, scale: 1), colorSpace: .sRGB) else { throw AgentError.badArgument("The document couldn't be rendered.") }
             let existing = try ExportArguments.existing(a)
             var skipped = 0
             let sent: (files: [URL?], skipped: [URL])

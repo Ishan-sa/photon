@@ -367,7 +367,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | \ | Mask overlay (rubylith) |
 | ⌘\ | Target the mask |
 | ⌘2 | Target the composite (RGB) |
-| ⌘3–⌘9 | Select a channel: Red, Green, Blue, then the alpha channels (in a Grayscale document ⌘3 is the first alpha channel) |
+| ⌘3–⌘9 | Select a channel: Red, Green, Blue, then the alpha channels (in a Grayscale document ⌘3 is the first alpha channel; in a CMYK one ⌘3–⌘6 are Cyan, Magenta, Yellow and Black; in a Lab one ⌘3–⌘5 are Lightness, a and b) |
 | ⌥⌘2–⌥⌘9 | Load a channel as a selection: ⌥⌘2 the composite's brightness, then ⌘3–⌘9's channels |
 | ⌥-click line between layers | Clipping mask |
 | ⌥-click eye | Show only this layer |
