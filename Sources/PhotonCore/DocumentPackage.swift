@@ -109,11 +109,12 @@ public final class DocumentPackage: @unchecked Sendable {
     public func read() throws -> PhotonDocument {
         do {
             let data = try Data(contentsOf: documentURL)
-            let (doc, whole) = try StackRoom.with(StackRoom.document) { try LibraryFile.decode(PhotonDocument.self, data) }
+            var (doc, whole) = try StackRoom.with(StackRoom.document) { try LibraryFile.decode(PhotonDocument.self, data) }
             partlyRead = !whole || doc.version > PhotonDocument.currentVersion
             if doc.canvas.isCMYK { loadProfiles() }
             inkProfile = doc.canvas.colorSpace.ink
             deepMasks = doc.canvas.deepMasks
+            DocumentPackaging.find(&doc, package: self)
             return doc
         } catch {
             throw DocumentError.unreadable(directory, error.localizedDescription)
