@@ -25,6 +25,7 @@ import SwiftUI
         case "adjustmentLayer": if let k = Adjustment.Kind(rawValue: name) { return Action(enabled: { doc?.has(k) == true }, run: d { $0.newAdjustmentLayer(k) }) }
         case "layerMask", "vectorMask": return mask(family, name)
         case "smartObject": return smartObject(name)
+        case "videoLayer": return Action(enabled: { doc != nil && doc?.document.animation == nil }) { _ in doc?.chooseVideoLayer() }
         case "rasterize": if let k = LayerRasterize.Kind(rawValue: name) { return Action(enabled: { doc?.canRasterize(k) == true }, run: d { $0.rasterize(k) }) }
         case "align", "distribute": return align(family, name)
         case "type": return type(name)
@@ -43,6 +44,7 @@ import SwiftUI
         case "file.placeEmbedded": return on { session.placeEmbedded(into: $0) }
         case "file.placeLinked": return on { session.placeLinked(into: $0) }
         case "file.quickExport": return on { session.quickExportPNG($0) }
+        case "file.renderVideo": return Action(enabled: { doc?.document.video != nil || doc?.document.animation != nil }, run: d { RenderVideoDialog.present($0) })
         case "file.artboardsToFiles": return Action(enabled: { doc?.document.hasArtboards == true }, run: d { ArtboardsToFilesDialog.present($0) })
         case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
         case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
@@ -293,6 +295,7 @@ import SwiftUI
         switch name {
         case "toolBar": return Action { _ in ws.update(animated: false) { $0.toolBarVisible.toggle() } }
         case "optionsBar": return Action { _ in ws.update(animated: false) { $0.optionsBarVisible.toggle() } }
+        case "timeline": return Action { _ in TimelineUI.toggle() }
         default: return PanelID.photoshop.contains(name) ? Action { _ in ws.toggle(name) } : nil
         }
     }

@@ -6,6 +6,10 @@ enum ParityTools {
         + DocChannelTools.all                            // the Channels panel
         + DocAreaTools.all                               // Layer via Copy / Cut, Fill, Stroke, Paint Bucket, Crop, Trim, merges, Auto Tone, guides, Info
         + DocContentAwareMoveTools.all                   // Patch, Content-Aware Move, Content-Aware Scale
+        + [DocHueRange.tool]                             // Hue/Saturation's eyedroppers
+        + [ColorSettingsTool.tool]                       // Edit ▸ Color Settings
+        + DocTimelineTools.all                           // Window ▸ Timeline
+        + DocVideoTimelineTools.all                      // its video timeline, Render Video
         + DocRetouchTools.all                            // healing, clone, remove, red eye; dodge, burn, sponge
         + DocTypeTools.all                               // the Type menu
         + DocTypeStyleTools.all                          // the Character Styles, Paragraph Styles and Glyphs panels

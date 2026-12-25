@@ -57,6 +57,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.artboardsToFiles")                              // artboards (Artboards/)
                 PSMenuItem(id: "file.compsToFiles")                                  // LayerComps/
                 PSMenuItem(id: "file.compsToPDF")
+                PSMenuItem(id: "file.renderVideo")                                   // Timeline/
             }
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
@@ -126,6 +127,7 @@ struct PSCommands: Commands {
             .disabled(doc == nil)
             Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
+            PSMenuItem(id: "edit.colorSettings")
             PSMenuItem(id: "edit.assignProfile")
             PSMenuItem(id: "edit.convertProfile")
             Divider()
@@ -230,6 +232,7 @@ struct PSMenus: Commands {
                 SmartObjectMenuItems()
             }
             .disabled(doc == nil)
+            Menu("Video Layers") { PSMenuItem(id: "videoLayer.fromFile") }.disabled(doc == nil)    // Timeline/
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
                 RasterizeMenuItems()                                               // track 3: Photoshop's whole submenu
@@ -301,6 +304,7 @@ struct PSMenus: Commands {
         CommandMenu("Filter") {
             SmartFilterMenuTop(doc: doc)                                   // smart filters agent: Last Filter (⌃⌘F)
             Divider()
+            PSMenuItem(id: "filter.adaptiveWideAngle")
             PSMenuItem(id: "filter.cameraRaw")
             PSMenuItem(id: "filter.lensCorrection")
             PSMenuItem(id: "filter.liquify")
@@ -383,6 +387,7 @@ struct PSMenus: Commands {
         if SkyReplacementDialog.current != nil, SkyReplacementDialog.handleKey(e, down: down) { return true }
         if let lq = LiquifyWorkspace.current { return lq.handleKey(e) }            // Liquify is modal: its keys while open
         if let vp = VanishingWorkspace.current { return vp.handleKey(e) }          // so is Vanishing Point
+        if let wa = WideAngleWorkspace.current { return wa.handleKey(e) }          // and Adaptive Wide Angle
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         if ContentAwareFillWorkspace.isOpen { return ContentAwareFillWorkspace.handleKey(e, down: down) }   // content-aware agent
         // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)

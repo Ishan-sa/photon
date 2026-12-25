@@ -419,7 +419,7 @@ public enum DocumentChannels {
 
     /// Whether a filter can run on one grey channel (the others need colours, the canvas or a layer).
     public static func canFilter(_ k: SmartFilterKind) -> Bool {
-        ![.liquify, .puppetWarp, .lensCorrection, .lensFlare].contains(k)
+        ![.liquify, .puppetWarp, .adaptiveWideAngle, .lensFlare].contains(k)
     }
 
     /// A filter that paints with colours (Clouds, Fibers) uses their greys on a channel.

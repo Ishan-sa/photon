@@ -302,6 +302,7 @@ struct ComposeZoo {
                 f.puppet = PuppetWarp(width: 48, height: 32, shape: .full(cols: 12, rows: 8))
                 f.puppet?.pins = [PuppetPin(at: CGPoint(x: 6, y: 16)), PuppetPin(at: CGPoint(x: 24, y: 16), to: CGPoint(x: 26, y: 22)), PuppetPin(at: CGPoint(x: 42, y: 16))]
             case .lensCorrection: f["distortion"] = 30; f["vignette"] = -40
+            case .adaptiveWideAngle: f["focal"] = 12; f.wideAngle = WideAngle(lines: [.init(.init(0.1, 0.1), .init(0.9, 0.12), .horizontal)])
             default: break
             }
             f.opacity = 0.9

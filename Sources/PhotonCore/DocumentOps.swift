@@ -107,7 +107,7 @@ public enum DocumentOps {
     public static func resizeImage(_ doc: PhotonDocument, width: Int, height: Int) -> PhotonDocument {
         let w = width.asPixelSize, h = height.asPixelSize
         guard w != doc.canvas.width || h != doc.canvas.height else { return doc }
-        if !doc.comps.isEmpty || doc.lastState != nil { return doc.carryingComps { resizeImage($0, width: width, height: height) } }     // LayerComps.swift
+        if doc.hasLooks { return doc.carryingComps { resizeImage($0, width: width, height: height) } }     // LayerComps.swift
         let sx = Double(w) / Double(doc.canvas.width), sy = Double(h) / Double(doc.canvas.height)
         let remap = CanvasRemap(map: CGAffineTransform(scaleX: sx, y: sy), oldSize: doc.size,
                                 newSize: CGSize(width: w, height: h))

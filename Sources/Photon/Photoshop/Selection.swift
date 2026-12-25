@@ -133,7 +133,7 @@ extension DocumentModel {
     /// from the selection); without one, Duplicate Layer.
     func layerViaCopy() { viaCopy(cut: false) }
 
-    /// ⇧⌘J: as ⌘J, and the area is hidden on the original (through its mask).
+    /// ⇧⌘J: as ⌘J, and the area is hidden on the original (through its mask; the Background takes the background colour).
     func layerViaCut() { viaCopy(cut: true) }
 
     private func viaCopy(cut: Bool) {
@@ -144,7 +144,7 @@ extension DocumentModel {
         guard let layer = activeForEdit(pixels: cut) else { return }
         var newID: UUID?
         let ok = edit(cut ? "Layer via Cut" : "Layer via Copy") { d in
-            newID = try DocumentSelection.layerVia(cut: cut, layer: layer.id, selection: sel, in: &d, package: package)
+            newID = try DocumentSelection.layerVia(cut: cut, layer: layer.id, selection: sel, in: &d, package: package, background: DocumentSession.shared.background)
         }
         if ok, let newID { selectedLayerIDs = [newID]; targetsMask = false }
     }
@@ -168,7 +168,7 @@ extension DocumentModel {
 
     /// Delete with a selection: hides the selected area of the active layer (its mask; on a
     /// targeted mask that is painting black).
-    /// An alpha channel, some colour channels, or a Background of pixels get the background colour, as in Photoshop.
+    /// An alpha channel, some colour channels, or the Background get the background colour, as in Photoshop.
     func clearSelectedArea() {
         if targetsAlpha { fillAlphas(DocumentSession.shared.background, label: "Clear"); return }
         guard let sel = selection, let layer = activeForEdit() else { return }
@@ -177,7 +177,9 @@ extension DocumentModel {
             paintFill(sel, color: DocumentSession.shared.background, opacity: 1, onto: layer, label: "Clear", preserve: true)
             return
         }
-        _ = edit("Clear") { d in try DocumentSelection.clear(sel, layer: layer.id, in: &d, package: package) }
+        // a photo that is the Background too
+        let hole: RGB? = targetsMask ? nil : DocumentSession.shared.background
+        _ = edit("Clear") { d in try DocumentSelection.clear(sel, layer: layer.id, in: &d, package: package, background: hole) }
     }
 
     /// Edit ▸ Fill: `color` at `opacity` into the selection (everything without one). A targeted

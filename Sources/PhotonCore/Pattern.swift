@@ -375,6 +375,8 @@ extension PhotonDocument {
             out += l.styles.flatMap(\.patterns)        // Pattern Overlay, pattern Stroke, Bevel texture
         }
         for c in comps + [lastState].compactMap({ $0 }) { out += c.layers.flatMap { $0.styles.flatMap(\.patterns) } }
+        for k in video?.tracks ?? [] { out += k.style.flatMap { $0.value.flatMap(\.patterns) } }
+        for f in animation?.frames ?? [] { out += f.layers.flatMap { $0.styles.flatMap(\.patterns) } }
         return out
     }
 

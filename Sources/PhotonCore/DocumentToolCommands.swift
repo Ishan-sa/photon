@@ -45,11 +45,12 @@ public enum ContentAwareTools {
                                                renderer: renderer)
     }
 
-    /// The Red Eye tool clicked at `point`.
-    public static func redEye(at point: CGPoint, pupilSize: Double, darken: Double, in d: PhotonDocument, active: UUID?,
+    /// The Red Eye tool clicked at `point`; with a selection, only the pixels in it change.
+    public static func redEye(at point: CGPoint, pupilSize: Double, darken: Double, in d: PhotonDocument, active: UUID?, selection: Mask? = nil,
                               renderer: DocumentRenderer) throws -> ContentAwarePatch {
         let comp = ContentAwareDocument.composite(d, upTo: active, renderer: renderer)
-        guard let p = ContentAwareRedEye.run(composite: comp, canvas: d.size, point: point, pupilSize: pupilSize, darken: darken, format: d.canvas.pixelFormat)
+        guard let p = ContentAwareRedEye.run(composite: comp, canvas: d.size, point: point, pupilSize: pupilSize, darken: darken,
+                                                selection: selection.map { ContentAwareDocument.selectionImage($0, doc: d, package: renderer.package) }, format: d.canvas.pixelFormat)
         else { throw ContentAwareError.noRedEye }
         return p
     }

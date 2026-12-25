@@ -129,6 +129,9 @@ public struct WebSettings: Codable, Equatable, Hashable, Sendable {
     /// The colour partly transparent pixels blend into (nil = None). JPEG, and every format with
     /// Transparency off, fill with it (white when None).
     public var matte: RGB?
+    /// PNG-24 of a document with frames: all of them, as an animated PNG (nil = off, as before there were any).
+    public var apng: Bool?
+    public var animated: Bool { get { apng ?? false } set { apng = newValue ? true : nil } }
 
     public init() {}
 
@@ -146,6 +149,7 @@ public struct WebSettings: Codable, Equatable, Hashable, Sendable {
         quality = v(.quality, d.quality); progressive = v(.progressive, d.progressive); optimized = v(.optimized, d.optimized)
         embedProfile = v(.embedProfile, d.embedProfile); blur = v(.blur, d.blur)
         matte = (try? c.decodeIfPresent(RGB.self, forKey: .matte)) ?? nil
+        apng = (try? c.decodeIfPresent(Bool.self, forKey: .apng)) ?? nil
     }
 
     /// The settings with everything the format doesn't use put back to the defaults (so two
@@ -158,7 +162,7 @@ public struct WebSettings: Codable, Equatable, Hashable, Sendable {
             s.quality = max(0, min(100, quality)); s.progressive = progressive; s.optimized = optimized
             s.embedProfile = embedProfile; s.blur = max(0, min(2, blur))
         case .png24:
-            s.transparency = transparency; s.interlaced = interlaced
+            s.transparency = transparency; s.interlaced = interlaced; s.animated = animated
         case .gif, .png8:
             s.reduction = reduction; s.colors = max(2, min(256, colors)); s.dither = dither
             s.ditherAmount = dither == .none ? WebSettings().ditherAmount : max(0, min(100, ditherAmount))

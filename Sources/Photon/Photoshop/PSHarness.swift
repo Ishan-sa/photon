@@ -41,6 +41,8 @@ import PhotonCore
         await FramesHarness.run(a, files: PSHarness.frameFiles(a))   // the Frame tool (Frames/)
         await FocusAreaHarness.run(a)                 // Select ▸ Focus Area (SmartSelection/)
         await VanishingHarness.run(a)                 // Filter ▸ Vanishing Point (VanishingPoint/)
+        await TimelineHarness.run(a)                  // Window ▸ Timeline (Timeline/)
+        await WideAngleHarness.run(a)                 // Filter ▸ Adaptive Wide Angle (WideAngle/)
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
         await FilterMenuHarness.run(a)

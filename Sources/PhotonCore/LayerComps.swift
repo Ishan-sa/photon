@@ -201,7 +201,7 @@ extension PhotonDocument {
     public func showing(_ comp: LayerComp) -> PhotonDocument {
         var d = self
         comp.put(on: &d)
-        d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil
+        d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil; d.animation = nil
         return d
     }
 
@@ -209,7 +209,7 @@ extension PhotonDocument {
     /// have the layers.
     func carryingComps(_ change: (PhotonDocument) -> PhotonDocument) -> PhotonDocument {
         var plain = self
-        plain.comps = []; plain.lastState = nil; plain.compLook = nil
+        plain.comps = []; plain.lastState = nil; plain.compLook = nil; plain.animation = nil; plain.video = nil
         var out = change(plain)
         func carried(_ c: LayerComp) -> LayerComp {
             var c = c, all = c
@@ -224,6 +224,15 @@ extension PhotonDocument {
         out.comps = comps.map(carried)
         out.lastState = lastState.map(carried)
         out.compLook = compLook.map(carried)
+        if var a = animation {                                                  // FrameAnimation.swift: each frame's own state, changed
+            for i in a.frames.indices {
+                var d = plain
+                LayerComp(states: a.frames[i].layers).put(on: &d)
+                a.frames[i].layers = change(d).layerStates
+            }
+            out.animation = a
+        }
+        out.video = carriedVideo(change)                                        // VideoTimeline.swift: its keyframes, changed
         return out
     }
 
@@ -231,26 +240,39 @@ extension PhotonDocument {
     /// pixels, edited text): the comps' positions are of the old content, so they're worked out again
     /// and the layer lands where the comp has it.
     public mutating func followComps(from old: PhotonDocument) {
+        followFrames(from: old)                                                 // FrameAnimation.swift
+        followVideo(from: old)                                                  // VideoTimeline.swift
         guard !comps.isEmpty || lastState != nil, comps == old.comps, canvas == old.canvas else { return }
-        var moves: [UUID: (CGAffineTransform, LayerTransform)] = [:]
+        let moves = contentMoves(from: old)
+        guard !moves.isEmpty else { return }
+        func follow(_ c: inout LayerComp) {
+            for i in c.layers.indices { if let m = moves[c.layers[i].id] { c.layers[i].transform = m.carry(c.layers[i].transform) } }
+        }
+        for i in comps.indices { follow(&comps[i]) }
+        if lastState != nil { follow(&lastState!) }
+        if compLook != nil { follow(&compLook!) }
+    }
+
+    /// How a layer's new content sits against its old, for the places it has in other states.
+    struct ContentMove {
+        var inverse: CGAffineTransform, now: LayerTransform
+        func carry(_ t: LayerTransform?) -> LayerTransform? {
+            t.map { t in now.applying(inverse.concatenating(t.linear).concatenating(CGAffineTransform(translationX: t.x, y: t.y))) }
+        }
+    }
+
+    /// The layers whose content changed size since `old`.
+    func contentMoves(from old: PhotonDocument) -> [UUID: ContentMove] {
+        var moves: [UUID: ContentMove] = [:]
         let before = Dictionary(old.allLayers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for l in allLayers {
             guard let b = before[l.id], b.content != l.content, let t = b.content.transform, let n = l.content.transform else { continue }
             guard DocumentRenderer.contentSize(of: b, in: old) != DocumentRenderer.contentSize(of: l, in: self) else { continue }
             let m = t.linear.concatenating(CGAffineTransform(translationX: t.x, y: t.y))
             guard abs(m.a * m.d - m.b * m.c) > 1e-9 else { continue }
-            moves[l.id] = (m.inverted(), n)
+            moves[l.id] = ContentMove(inverse: m.inverted(), now: n)
         }
-        guard !moves.isEmpty else { return }
-        func follow(_ c: inout LayerComp) {
-            for i in c.layers.indices {
-                guard let (inv, now) = moves[c.layers[i].id], let t = c.layers[i].transform else { continue }
-                c.layers[i].transform = now.applying(inv.concatenating(t.linear).concatenating(CGAffineTransform(translationX: t.x, y: t.y)))
-            }
-        }
-        for i in comps.indices { follow(&comps[i]) }
-        if lastState != nil { follow(&lastState!) }
-        if compLook != nil { follow(&compLook!) }
+        return moves
     }
 }
 

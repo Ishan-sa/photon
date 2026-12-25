@@ -78,6 +78,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
         if x.advancedBlending != y.advancedBlending { f.append("advancedBlending") }
         if x.filters != y.filters { f.append("filters") }
         if x.filterMask != y.filterMask { f.append("filterMask") }
+        if x.backgroundFills != y.backgroundFills { f.append("backgroundFills") }
         if x.content != y.content { f.append("content") }
         return f.isEmpty ? nil : DocLayerPatch(fields: f, layer: b)
     }
@@ -95,6 +96,7 @@ public struct DocLayerPatch: Codable, Equatable, Sendable {
             case "colorLabel": l.colorLabel = v.colorLabel
             case "clipped": l.clipped = v.clipped
             case "mask": l.mask = v.mask
+            case "backgroundFills": l.backgroundFills = v.backgroundFills
             case "vectorMask": l.vectorMask = v.vectorMask
             case "frame": l.frame = v.frame
             case "styles": l.styles = v.styles
@@ -168,7 +170,8 @@ public enum DocActionCommand: Codable, Equatable, Sendable {
     case setProperties(DocActionLayerRef, [String: String])
     /// Image ▸ Image Size; `height` nil keeps the aspect ratio.
     case imageSize(width: Int, height: Int?, ppi: Double?)
-    case canvasSize(width: Int, height: Int, anchor: CanvasAnchor)
+    /// Image ▸ Canvas Size; `color` is what the Background's new area takes (nil: nothing).
+    case canvasSize(width: Int, height: Int, anchor: CanvasAnchor, color: RGB? = nil)
     case rotateCanvas(quarterTurns: Int, flipHorizontal: Bool, flipVertical: Bool)
     case flatten
     case mergeVisible
@@ -193,7 +196,7 @@ public enum DocActionCommand: Codable, Equatable, Sendable {
         case .setProperties(let r, let kv): "Set \(r.label): " + kv.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         case .imageSize(let w, let h, let ppi):
             "Image Size \(w)" + (h.map { " × \($0)" } ?? " px wide") + (ppi.map { " at \(Int($0)) ppi" } ?? "")
-        case .canvasSize(let w, let h, let a): "Canvas Size \(w) × \(h) (\(a.rawValue))"
+        case .canvasSize(let w, let h, let a, _): "Canvas Size \(w) × \(h) (\(a.rawValue))"
         case .rotateCanvas(let q, let fh, let fv):
             fh ? "Flip Canvas Horizontal" : fv ? "Flip Canvas Vertical" : q == 2 ? "Rotate Canvas 180°" : q == 1 ? "Rotate Canvas 90° Clockwise" : "Rotate Canvas 90° Counter Clockwise"
         case .flatten: "Flatten Image"

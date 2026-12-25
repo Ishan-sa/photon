@@ -249,7 +249,7 @@ extension DocumentRenderPass {
         var out = a
         for st in list where st.opacity * k > 0 {
             if asText, st.blend == .normal {
-                out = DocKernels.blendText(st.image, onto: out, opacity: st.opacity * k, mask: nil, extent: canvas)
+                out = DocKernels.blendText(st.image, onto: out, opacity: st.opacity * k, mask: nil, gamma: blending.textGamma, extent: canvas)
                 continue
             }
             out = DocKernels.blend(st.image, onto: out, mode: st.blend, opacity: st.opacity * k, extent: canvas)

@@ -48,6 +48,12 @@ public enum PSDExport {
 
     /// The PSD's parts (each layer's channels and the composite encoded, not yet one file).
     static func file(_ doc: PhotonDocument, renderer: DocumentRenderer, large: Bool = false) throws -> (PSDFile, Report) {
+        if doc.video != nil {                                                       // VideoTimeline.swift: the moment under the playhead
+            let (f, made) = try file(doc.composed(), renderer: renderer, large: large)
+            var r = made
+            r.notes.append("The video timeline isn't saved in the PSD: its layers are as they are at \(doc.video!.timecode(doc.video!.time)), without keyframes, clips and sound.")
+            return (f, r)
+        }
         let c = doc.canvas
         let most = PSDFile.maxSide(large: large)
         guard c.width <= most, c.height <= most else { throw PSDError.tooLarge(c.width, c.height) }
@@ -61,6 +67,7 @@ public enum PSDExport {
         f.layers = b.records
         f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
+        if let a = PSDFrames.resource(doc) { f.resources.append((PSDFrames.resourceID, a)) }
         if let r = PSDType.resource(b.typeRecord(f)) {                               // PSDType.swift
             f.resources.append((PSDType.recordResource, r))
             f.resourceNames[PSDType.recordResource] = PSDType.recordName
@@ -86,6 +93,7 @@ public enum PSDExport {
         if !left.isEmpty { r.notes.append("A PSD has at most \(PSDChannels.most) channels: \(left.map(\.name).joined(separator: ", ")) left out.") }
         let looks = doc.comps.filter(\.appearance).map(\.name)
         if !looks.isEmpty { r.notes.append("The layer comps keep which layers show and where they are; their appearance (\(looks.joined(separator: ", "))) isn't saved in the PSD.") }
+        r.notes += PSDFrames.notes(doc)
         r.width = c.width; r.height = c.height
         return (f, r)
     }

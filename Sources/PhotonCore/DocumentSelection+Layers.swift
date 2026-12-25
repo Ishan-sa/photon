@@ -48,10 +48,10 @@ extension DocumentSelection {
     /// ⌘J / ⇧⌘J with a selection: a copy of `id` directly above it whose mask is the selection
     /// (Photoshop copies a layer's pixels, not its mask; adjustment, fill and group copies keep
     /// their own mask, limited to the selection). `cut` also hides the area on the original
-    /// through its mask. Returns the copy's id.
+    /// through its mask; on the Background it leaves `background` (the background colour) there. Returns the copy's id.
     @discardableResult
     public static func layerVia(cut: Bool, layer id: UUID, selection sel: Mask, in d: inout PhotonDocument,
-                                package: DocumentPackage) throws -> UUID? {
+                                package: DocumentPackage, background: RGB? = nil) throws -> UUID? {
         guard let layer = d.layer(id) else { return nil }
         let canvas = d.size
         guard !isEmpty(sel, canvas: canvas, package: package) else { throw DocumentError.nothingSelected }
@@ -71,7 +71,8 @@ extension DocumentSelection {
             copyMask = LayerMask(try mask(sel, in: linkedSpace(layer, in: d), canvas: canvas, package: package), linked: true)
         }
         var cutMask: LayerMask?
-        if cut {
+        let filled = cut && background != nil && layer.takesBackgroundColor
+        if cut, !filled {
             var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
             try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: canvas, package: package)
             cutMask = lm
@@ -80,6 +81,7 @@ extension DocumentSelection {
         c.name = d.nextLayerName()
         if c.isBackground { c.isBackground = false; c.locks = LayerLocks() }
         c.mask = copyMask
+        if filled, let background { try DocumentLayerOps.fillBackground(sel, color: background, layer: id, in: &d, package: package) }
         if let cutMask {
             makeMaskable(&d, id)
             d.update(id) { $0.mask = cutMask }
@@ -94,9 +96,11 @@ extension DocumentSelection {
         return bitmap(sel, width: s.width, height: s.height, rasters: rasters(package)).bounds() == nil
     }
 
-    /// Delete with a selection: the area hidden on `id` through its mask (made if needed).
-    public static func clear(_ sel: Mask, layer id: UUID, in d: inout PhotonDocument, package: DocumentPackage) throws {
+    /// Delete with a selection: the area hidden on `id` through its mask (made if needed). The Background gets
+    /// `background` (the background colour) there instead.
+    public static func clear(_ sel: Mask, layer id: UUID, in d: inout PhotonDocument, package: DocumentPackage, background: RGB? = nil) throws {
         guard let layer = d.layer(id), !isEmpty(sel, canvas: d.size, package: package) else { return }
+        if let background, try DocumentLayerOps.fillBackground(sel, color: background, layer: id, in: &d, package: package) { return }
         var lm = layer.mask ?? LayerMask(Mask(base: 1), linked: true)
         try paint(sel, .subtract, onto: &lm.mask, space: maskSpace(layer, in: d), canvas: d.size, package: package)
         makeMaskable(&d, id)

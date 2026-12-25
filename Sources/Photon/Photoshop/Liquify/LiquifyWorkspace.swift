@@ -32,7 +32,7 @@ final class LiquifyPanel: NSPanel {
 
     /// Filter ▸ Liquify…: a new Liquify on the active layer.
     static func canOpen(_ doc: DocumentModel?) -> Bool {
-        (doc?.canAddSmartFilter == true || doc?.greyTargets.isEmpty == false) && current == nil && VanishingWorkspace.current == nil && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
+        (doc?.canAddSmartFilter == true || doc?.greyTargets.isEmpty == false) && current == nil && VanishingWorkspace.current == nil && !WideAngleWorkspace.isOpen && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
     }
 
     static func open(in doc: DocumentModel?) {

@@ -21,6 +21,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Place Embedded… | `photon_doc_add_layer` | `image` |
 | Place Linked… | `photon_doc_place_linked` | |
 | Layer Comps to Files… · Layer Comps to PDF… · Apply Layer Comp · Update Layer Comp · Duplicate Layer Comp · Delete Layer Comp · Layer Comp Options… | `photon_doc_layer_comp` | `export` with a format, or `pdf` for one PDF; Last Document State is `restore` |
+| Create Frame Animation · New Frame · Delete Frame · Delete Animation · Copy Frame · Copy Frames · Paste Frame… · Paste Frames… · Tween… · Reverse Frames · Optimize Animation… · Make Frames From Layers · Flatten Frames Into Layers · Match Layer Across Frames… · No delay · Once · 3 times · Forever · Other… · First Frame · Last Frame · Next Frame · Previous Frame | `photon_doc_timeline` | A frame is shown with `select` (its number); copying and pasting is `copy`; delays with `set`, looping and Optimize Animation with `options`; `export` writes a GIF, an animated PNG or HEICS |
+| Create Video Timeline · Delete Timeline · Convert to Frame Animation · Convert to Video Timeline · Split at Playhead · Trim Start at Playhead · Trim End at Playhead · Move Layer In Point to Playhead · Move Layer End Point to Playhead · Fade… · Audio… · Add Media… · Add Audio… · Delete Audio Clip · Delete Keyframe · Set Start of Work Area · Set End of Work Area · Whole Timeline · Set Timeline Frame Rate… · New Video Layer from File… · Render Video… · Render… | `photon_doc_video_timeline` | the panel's moves and trims at the playhead are `set` with the times; Loop Playback and muting the playback are the app's alone |
 | Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
@@ -31,7 +33,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` | `photon_doc_copy` | One step, between documents or in one; the clipboard isn't touched |
-| `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` |
+| `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` (on the Background `--color` is the background colour) |
 | `edit.fill` · `edit.fillKey` · `edit.fillForeground` · `edit.fillBackground` · `edit.fillForegroundPreserve` · `edit.fillBackgroundPreserve` | `photon_doc_area` | `fill`, `preserve_transparency`, `mode`; `photon_doc_paint` `fill` on a pixel layer. Contents ▸ History needs the app's History, which a command has none of |
 | Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
 | `edit.fade` | `photon_doc_fade` | |
@@ -46,6 +48,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`…; an alpha channel: `photon_doc_channels` `transform` |
 | `transform.skew` · `transform.distort` · `transform.perspective` · Skew · Distort · Perspective · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
 | Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
+| `edit.colorSettings` | `photon_doc_color_settings` | |
 | Assign Profile… | `photon_doc_assign_profile` | |
 | Convert to Profile… | `photon_doc_convert_profile` | |
 | `edit.keyboardShortcuts` · Summarize… | `photon_shortcuts` | The dialog's buttons are its actions: `set` (Accept with `replace`), `add`, `remove`, `default`, `save`, `delete`, `summarize` |
@@ -56,7 +59,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100) |
+| `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100); Hue/Saturation's eyedroppers: `photon_doc_hue_range` |
 | Color Lookup… · Load 3D LUT… | `photon_doc_color_lookup` | |
 | Shadows/Highlights… | `photon_doc_shadows_highlights` | `photon_doc_filter` changes it later |
 | Replace Color… | `photon_doc_replace_color` | |
@@ -129,6 +132,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Randomize | `photon_doc_filter` | Fibers: `seed=0…65535`, as for every filter that comes out another way each time; `foreground=#rrggbb background=#rrggbb` stand in for the toolbox's colours |
 | Field Blur… · Iris Blur… · Tilt-Shift… · Path Blur… · Spin Blur… | `photon_doc_filter` | `add field-blur`, `iris-blur`, `tilt-shift`, `path-blur` or `spin-blur`; pins with `field=`, `iris=`, `tilt=`, `spin=`, `path=` (its last two numbers are Edit Blur Shapes) |
 | `filter.vanishingPoint` · Flip · Flop | `photon_doc_vanishing_point` | Planes, stamp, brush, copy, fill, paste, measure; `flip` and `flop` turn what is copied or pasted |
+| `filter.adaptiveWideAngle` | `photon_doc_filter` | `adaptive-wide-angle`; its window's constraints: `line=`, `polygon=`, `removeline=`, `removepolygon=`, `constraints=none`, `move=` |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
 | `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
 
@@ -186,7 +190,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
 | `edit.preferences` · Fit in Window · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` | — | Compose's proof is on screen only; for a photo, `render_preview` and `histogram` take `proof` |
-| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Character Panel · Paragraph Panel · Glyphs Panel · Character Styles Panel · Paragraph Styles Panel · Character Styles · Paragraph Styles · Glyphs · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
+| `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Timeline · Select All Frames · Character Panel · Paragraph Panel · Glyphs Panel · Character Styles Panel · Paragraph Styles Panel · Character Styles · Paragraph Styles · Glyphs · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear | — | Panels, and what they remember for the next stroke |
 | Copy Color as HTML · Copy Color's Hex Code | — | Puts the active colour on the clipboard; `photon_doc_sample_color` and `photon_swatches` return colours as hex |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |

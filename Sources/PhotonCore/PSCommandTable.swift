@@ -74,6 +74,7 @@ public enum PSCommandTable {
         .menu("Export", [
             p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"),
             p("file.compsToFiles", "Layer Comps to Files…"), p("file.compsToPDF", "Layer Comps to PDF…"),
+            p("file.renderVideo", "Render Video…"),
         ]),
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
@@ -93,7 +94,7 @@ public enum PSCommandTable {
             p("transform.perspective", "Perspective"), p("transform.warp", "Warp"), p("transform.rotate180", "Rotate 180°"), p("transform.rotateCW", "Rotate 90° Clockwise"),
             p("transform.rotateCCW", "Rotate 90° Counter Clockwise"), p("transform.flipH", "Flip Horizontal"), p("transform.flipV", "Flip Vertical"),
         ]),
-        p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
+        k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
     ]
 
     private static let image: [Item] = [
@@ -140,6 +141,7 @@ public enum PSCommandTable {
             p("smartObject.update", "Update Modified Content"), p("smartObject.edit", "Edit Contents"), p("smartObject.relink", "Relink to File…"),
             p("smartObject.reveal", "Reveal in Finder"),
         ]),
+        .menu("Video Layers", [p("videoLayer.fromFile", "New Video Layer from File…")]),
         .menu("Rasterize", LayerRasterize.Kind.allCases.map { p("rasterize.\($0.rawValue)", $0.label) }),
         k("layer.clip"), k("layer.group"), k("layer.ungroup"), k("layer.hide"),
         .menu("Arrange", [k("layer.front"), k("layer.forward"), k("layer.backward"), k("layer.back")]),
@@ -178,7 +180,7 @@ public enum PSCommandTable {
     ]
 
     private static let filter: [Item] = [
-        k("filter.last"), p("filter.convert", "Convert for Smart Filters"), k("filter.cameraRaw"), k("filter.lensCorrection"), k("filter.liquify"),
+        k("filter.last"), p("filter.convert", "Convert for Smart Filters"), k("filter.adaptiveWideAngle"), k("filter.cameraRaw"), k("filter.lensCorrection"), k("filter.liquify"),
         k("filter.vanishingPoint"),
     ] + SmartFilterKind.menus.flatMap { title, kinds -> [Item] in
         [.menu(title, kinds.map { p("filter.\($0.rawValue)", $0.label + ($0.hasDialog ? "…" : "")) })] + (title == "Blur" ? [blurGallery] : [])
@@ -215,7 +217,7 @@ public enum PSCommandTable {
         p("window.characterStyles", "Character Styles"), p("window.paragraphStyles", "Paragraph Styles"), p("window.glyphs", "Glyphs"),
         p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
-        k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"),
+        k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"), p("window.timeline", "Timeline"),
         .menu("Channels Panel Menu", [
             p("channel.new", "New Channel…"), p("channel.duplicate", "Duplicate Channel…"), p("channel.delete", "Delete Channel"),
             p("channel.options", "Channel Options…"), p("channel.split", "Split Channels"), p("channel.merge", "Merge Channels…"),

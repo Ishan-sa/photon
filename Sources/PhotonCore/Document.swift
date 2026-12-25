@@ -45,6 +45,10 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var typeStyles: TypeStyles?
     /// The text engine data of the PSD it came from (an asset), for the type that is still as it came (PSDType.swift).
     public var psdText: String?
+    /// The Timeline panel's frame animation (FrameAnimation.swift). nil = none.
+    public var animation: FrameAnimation?
+    /// Its video timeline (VideoTimeline.swift); a document has one or the other. nil = none.
+    public var video: VideoTimeline?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -73,6 +77,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         compLook = try? c.decodeIfPresent(LayerComp.self, forKey: .compLook)
         typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
         psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
+        animation = (try? c.decodeIfPresent(FrameAnimation.self, forKey: .animation)) ?? nil
+        video = (try? c.decodeIfPresent(VideoTimeline.self, forKey: .video)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -196,6 +202,9 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var clipped = false
     /// Photoshop's locked Background layer: no transparency, no moving, always at the bottom.
     public var isBackground = false
+    /// Colour over a Background that is a photo: holes cut in it, the canvas grown round it (canvas-normalised areas, in
+    /// order; BackgroundPixels.swift). nil = none.
+    public var backgroundFills: [PaintFill]?
     public var mask: LayerMask?
     public var vectorMask: VectorMask? { didSet { if vectorMask == nil { frame = nil } } }
     /// Set on a frame, whose outline is the vector mask (LayerFrames.swift).
@@ -236,6 +245,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         colorLabel = (try? c.decodeIfPresent(LayerColorLabel.self, forKey: .colorLabel)) ?? .none
         clipped = (try? c.decodeIfPresent(Bool.self, forKey: .clipped)) ?? false
         isBackground = (try? c.decodeIfPresent(Bool.self, forKey: .isBackground)) ?? false
+        backgroundFills = try? c.decodeIfPresent([PaintFill].self, forKey: .backgroundFills)
         mask = try? c.decodeIfPresent(LayerMask.self, forKey: .mask)
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         frame = try? c.decodeIfPresent(LayerFrame.self, forKey: .frame)

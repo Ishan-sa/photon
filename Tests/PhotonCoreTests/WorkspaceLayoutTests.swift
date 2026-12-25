@@ -296,4 +296,15 @@ struct WorkspaceStoreTests {
         s.layout = l
         #expect(s.layout.mode == .photoshop)
     }
+
+    @Test func theTimelineIsRememberedAndClosedInOldLayouts() throws {
+        var l = WorkspaceLayout.builtIn(.photoshop, "Essentials")!
+        #expect(!l.timelineVisible)
+        l.timelineVisible = true
+        let data = try JSONEncoder().encode(l)
+        #expect(try JSONDecoder().decode(WorkspaceLayout.self, from: data).timelineVisible)
+        var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["timelineVisible"] = nil
+        #expect(try !JSONDecoder().decode(WorkspaceLayout.self, from: JSONSerialization.data(withJSONObject: old)).timelineVisible)
+    }
 }

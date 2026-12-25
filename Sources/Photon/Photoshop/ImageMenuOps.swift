@@ -7,13 +7,19 @@ import SwiftUI
 
 extension DocumentModel {
     /// Runs a canvas change as one History step, converting the selection the same way.
-    private func remapCanvas(label: String, _ remap: CanvasRemap?) {
+    /// Where it grows past the Background, that takes `color` (the background colour).
+    private func remapCanvas(label: String, _ remap: CanvasRemap?, color: RGB? = nil) {
         guard let remap else { return }
         if transformState.isActive { commitTransform() }
         NudgeBurst.finish(self)
         cropState = PSCropState()
         perspectiveCrop = PSPerspectiveCrop()
-        changeCanvas(label: label, to: remap.apply(to: document), remap)
+        var new = remap.apply(to: document)
+        do { try DocumentLayerOps.extendBackground(in: &new, after: remap, color: color ?? DocumentSession.shared.background, renderer: renderer) } catch {
+            DocumentSession.shared.alert = "Couldn't fill the new area: \(error.localizedDescription)"
+            return
+        }
+        changeCanvas(label: label, to: new, remap)
         selection = selection.map { remap.apply(to: $0) }
     }
 
@@ -48,9 +54,10 @@ extension DocumentModel {
         remapCanvas(label: "Crop", DocumentOps.cropRemap(document, to: rect, angle: angle))
     }
 
-    func resizeCanvas(width: Int, height: Int, anchor: CanvasAnchor) {
+    /// `color`: Canvas extension color, for the Background's new area (nil: the background colour).
+    func resizeCanvas(width: Int, height: Int, anchor: CanvasAnchor, color: RGB? = nil) {
         guard width != document.canvas.width || height != document.canvas.height else { return }
-        remapCanvas(label: "Canvas Size", DocumentOps.canvasSizeRemap(document, width: width, height: height, anchor: anchor))
+        remapCanvas(label: "Canvas Size", DocumentOps.canvasSizeRemap(document, width: width, height: height, anchor: anchor), color: color)
     }
 
     /// Image Size: px (resampling every layer from its source) and/or ppi.
@@ -211,10 +218,14 @@ struct CanvasSizeSheet: View {
     @State private var height: Double = 0
     @State private var relative = false
     @State private var anchor: CanvasAnchor = .center
+    @State private var extensionColor = CanvasExtensionColor.background
+    @State private var otherColor = RGB.white
     @State private var loaded = false
 
     private var W: Int { doc.document.canvas.width }
     private var H: Int { doc.document.canvas.height }
+    private var hasBackground: Bool { doc.document.layers.first?.isBackground == true }
+    private var chosen: RGB { extensionColor.color ?? otherColor }
     private var newW: Int { relative ? W + Int(width.rounded()) : Int(width.rounded()) }
     private var newH: Int { relative ? H + Int(height.rounded()) : Int(height.rounded()) }
 
@@ -245,16 +256,24 @@ struct CanvasSizeSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("New areas are transparent; a filled Background grows with the canvas.")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Picker("Canvas extension color:", selection: $extensionColor) {
+                    ForEach(CanvasExtensionColor.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .fixedSize()
+                ColorPicker("Canvas extension color", selection: Binding(get: { chosen.layerSwatch }, set: { extensionColor = .other; otherColor = RGB(fxPicked: $0) }), supportsOpacity: false)
+                    .labelsHidden()
+            }
+            .disabled(!hasBackground)
+            if !hasBackground { Text("There's no Background layer: the new area is transparent.").font(.caption).foregroundStyle(.secondary) }
             HStack {
                 Spacer()
                 PSCancelButton(cancel: { dismiss() }, reset: {
-                    anchor = .center
+                    anchor = .center; extensionColor = .background
                     // turning Relative off adds the current size back (its onChange): start from 0 then
                     if relative { width = 0; height = 0; relative = false } else { width = Double(W); height = Double(H) }
                 })
-                Button("OK") { doc.resizeCanvas(width: newW, height: newH, anchor: anchor); dismiss() }
+                Button("OK") { doc.resizeCanvas(width: newW, height: newH, anchor: anchor, color: chosen); dismiss() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(newW < 1 || newH < 1 || newW > 60000 || newH > 60000)
             }
@@ -267,6 +286,22 @@ struct CanvasSizeSheet: View {
     private func field(_ v: Binding<Double>) -> some View {
         TextField("", value: v, format: .number.precision(.fractionLength(0)))
             .textFieldStyle(.roundedBorder).frame(width: 100).multilineTextAlignment(.trailing)
+    }
+}
+
+/// Canvas Size's Canvas extension color.
+enum CanvasExtensionColor: String, CaseIterable {
+    case foreground = "Foreground", background = "Background", white = "White", black = "Black", gray = "Gray", other = "Other…"
+    /// nil: the one picked in the box beside the menu.
+    @MainActor var color: RGB? {
+        switch self {
+        case .foreground: DocumentSession.shared.foreground
+        case .background: DocumentSession.shared.background
+        case .white: .white
+        case .black: .black
+        case .gray: RGB(0.5, 0.5, 0.5)
+        case .other: nil
+        }
     }
 }
 

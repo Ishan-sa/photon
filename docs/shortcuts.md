@@ -309,6 +309,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘T | Transform Again |
 | ⌥⇧⌘C | Content-Aware Scale |
 | ⌘K | Preferences |
+| ⇧⌘K | Color Settings |
 | ⌥⇧⌘K | Keyboard Shortcuts |
 
 ### Image
@@ -401,6 +402,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | Keys | Action |
 |---|---|
 | ⇧⌘A | Camera Raw Filter |
+| ⌥⇧⌘A | Adaptive Wide Angle (in its window: C constraint, Y polygon, M move, H hand, Z zoom, P preview, W constraints, E mesh) |
 | ⇧⌘X | Liquify |
 | ⇧⌘R | Lens Correction |
 | ⌥⌘V | Vanishing Point |

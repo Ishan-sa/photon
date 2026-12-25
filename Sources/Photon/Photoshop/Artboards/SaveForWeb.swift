@@ -31,9 +31,10 @@ import SwiftUI
 
     /// Optimizes the chosen slices (each with its settings) and writes them into `folder`.
     static func run(_ doc: DocumentModel, which: SliceOps.Which, base: WebSettings, sliceSettings: [UUID: WebSettings], percent: Double,
-                    resample: WebResample, convert: Bool, to folder: URL) async -> Result<[URL], Error> {
+                    resample: WebResample, convert: Bool, loops: Int? = nil, to folder: URL) async -> Result<[URL], Error> {
         var document = doc.document
         for i in document.slices.indices { document.slices[i].web = sliceSettings[document.slices[i].id] ?? document.slices[i].web }
+        if let loops { document.animation?.loops = loops }
         let renderer = doc.renderer, name = doc.title
         let selected = SliceUI.shared.selection(doc)
         return await Task.detached(priority: .userInitiated) {
@@ -49,8 +50,10 @@ import SwiftUI
                 guard let cg = renderer.cgImage(renderer.render(document, scale: 1), colorSpace: convert ? .sRGB : document.canvas.colorSpace) else {
                     throw DocumentError.unreadable(folder, "the document couldn't be rendered")
                 }
+                let moves = slices.contains { WebOptimize.animates(WebExport.settings(for: $0, in: document, base: base)) }
+                let frames = moves ? try WebAnimation.of(document, renderer: renderer, colorSpace: convert ? .sRGB : document.canvas.colorSpace, percent: percent, resample: resample) : nil
                 let files = try WebExport.optimize(slices, of: cg, doc: document, documentName: name, base: base, percent: percent,
-                                                   resample: resample, space: space)
+                                                   resample: resample, space: space, animation: frames)
                 return .success(try WebExport.write(files, to: folder))
             } catch { return .failure(error) }
         }.value
@@ -94,6 +97,12 @@ import SwiftUI
     var resample: WebResample = .bicubic { didSet { refreshAll() } }
     var which: SliceOps.Which = .allUser
     var message: String?
+    /// The document's animation (Timeline/SaveForWebAnimation.swift): Looping, and the frame the panes show.
+    var loops = 1 { didSet { if oldValue != loops { refreshAll() } } }
+    var frame = 0 { didSet { if oldValue != frame { showFrame() } } }
+    var playingFrames = false
+    @ObservationIgnored var frameTask: Task<Void, Never>?
+    @ObservationIgnored private let animated = WebAnimationSource()
     private var tasks: [Int: Task<Void, Never>] = [:]
     private var opening: (panes: [WebSettings], slices: [UUID: WebSettings], percent: Double, convert: Bool)?
 
@@ -109,6 +118,7 @@ import SwiftUI
         for s in doc.document.slices { if let w = s.web { sliceSettings[s.id] = w } }
         if doc.document.slices.isEmpty { which = .all }
         if !SliceUI.shared.selection(doc).isEmpty { which = .selected; selectedSlice = SliceUI.shared.selection(doc).first }
+        if let a = doc.document.animation { loops = a.loops; frame = a.currentIndex }
         opening = (panes, sliceSettings, percent, convertToSRGB)
     }
 
@@ -177,6 +187,7 @@ import SwiftUI
     func commit() {
         if let data = try? JSONEncoder().encode(panes[0]) { UserDefaults.standard.set(data, forKey: "ps.sfw.settings") }
         UserDefaults.standard.set(tab.rawValue, forKey: "ps.sfw.tab")
+        if let a = doc.document.animation, a.loops != loops { doc.setLooping(loops) }
         let changed = doc.document.slices.contains { sliceSettings[$0.id] != nil && sliceSettings[$0.id] != $0.web }
         if changed {
             doc.sliceEdit("Save for Web Settings") { d in
@@ -215,18 +226,38 @@ import SwiftUI
         for k in document.slices.indices { document.slices[k].web = i == 0 ? sliceSettings[document.slices[k].id] : nil }
         let base = panes[i], percent = percent, resample = resample, name = doc.title
         let space = convertToSRGB ? CGColorSpace(name: CGColorSpace.sRGB)! : document.canvas.colorSpace.cgSpace
-        let size = imageSize
+        let size = imageSize, shown = frame
+        let moves = frameCount > 1 && ([base] + document.slices.compactMap(\.web)).contains(where: WebOptimize.animates)
         tasks[i] = Task {
+            var frames: WebAnimation?
+            if moves {
+                switch await animated.frames(doc, loops: loops, percent: percent, resample: resample, convert: convertToSRGB) {
+                case .success(let a): frames = a
+                case .failure(let e):
+                    if !Task.isCancelled { message = e.localizedDescription; results[i] = nil; busy.remove(i) }
+                    return
+                }
+                guard !Task.isCancelled else { return }
+            }
             let r = await Task.detached(priority: .userInitiated) { () -> PaneResult? in
                 let slices = SliceOps.numbered(document)
                 guard let files = try? WebExport.optimize(slices, of: composite, doc: document, documentName: name, base: base,
-                                                          percent: percent, resample: resample, space: space),
-                      let img = WebExport.assemble(files, size: size, space: space) else { return nil }
+                                                          percent: percent, resample: resample, space: space, animation: frames),
+                      let img = WebExport.assemble(files, size: size, space: space, frame: shown) else { return nil }
                 return PaneResult(image: img, files: files)
             }.value
             guard !Task.isCancelled else { return }
             results[i] = r
             busy.remove(i)
+            if shown != frame { showFrame() }
+        }
+    }
+
+    /// The panes with another frame of what's already optimized.
+    private func showFrame() {
+        let space = convertToSRGB ? CGColorSpace(name: CGColorSpace.sRGB)! : doc.document.canvas.colorSpace.cgSpace
+        for (i, r) in results where r.files.contains(where: { $0.output.frames > 1 }) {
+            if let img = WebExport.assemble(r.files, size: imageSize, space: space, frame: frame) { results[i]?.image = img }
         }
     }
 
@@ -320,7 +351,7 @@ import SwiftUI
                 return
             }
             switch await SaveForWebDialog.run(doc, which: which, base: panes[0], sliceSettings: sliceSettings, percent: percent,
-                                              resample: resample, convert: convertToSRGB, to: target) {
+                                              resample: resample, convert: convertToSRGB, loops: doc.document.animation == nil ? nil : loops, to: target) {
             case .success(let urls):
                 if urls.isEmpty { message = "Nothing to save." } else { commit(); close() }
             case .failure(let e): message = e.localizedDescription

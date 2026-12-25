@@ -157,6 +157,8 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
     public var optionsBarVisible: Bool
     public var filmstripVisible: Bool
     public var filmstripHeight: Double
+    /// Compose mode's Timeline, across the bottom of the document.
+    public var timelineVisible = false
 
     public init(mode: WorkspaceMode = .lightroom, left: DockLayout = DockLayout(visible: false), right: DockLayout = DockLayout(),
                 floating: [FloatingPanel] = [], closed: [String] = [], home: [String: DockSide] = [:], collapsed: Set<String> = [],
@@ -170,7 +172,7 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
 
     // Tolerant decoding: a field missing from an older save takes its default.
     private enum CodingKeys: String, CodingKey {
-        case mode, left, right, floating, closed, home, collapsed, toolBarVisible, optionsBarVisible, filmstripVisible, filmstripHeight
+        case mode, left, right, floating, closed, home, collapsed, toolBarVisible, optionsBarVisible, filmstripVisible, filmstripHeight, timelineVisible
     }
 
     public init(from decoder: Decoder) throws {
@@ -187,6 +189,7 @@ public struct WorkspaceLayout: Codable, Equatable, Sendable {
         optionsBarVisible = try c.decodeIfPresent(Bool.self, forKey: .optionsBarVisible) ?? d.optionsBarVisible
         filmstripVisible = try c.decodeIfPresent(Bool.self, forKey: .filmstripVisible) ?? d.filmstripVisible
         filmstripHeight = try c.decodeIfPresent(Double.self, forKey: .filmstripHeight) ?? d.filmstripHeight
+        timelineVisible = try c.decodeIfPresent(Bool.self, forKey: .timelineVisible) ?? false
         if mode == .lightroom { place(PanelID.lensBlur, after: PanelID.transform) }
     }
 

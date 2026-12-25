@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
+Rows: 211 — works 100, fixed 13, new feature 98, not applicable 0
 
 ## Tools
 
@@ -102,6 +102,7 @@ Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
 | ⇧⌘T | Transform Again | works |  |
 | ⌥⇧⌘C | Content-Aware Scale | new feature | Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones. |
 | ⌘K | Preferences… | new feature | Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
+| ⇧⌘K | Color Settings… | new feature | Blend RGB Colors Using Gamma and Blend Text Colors Using Gamma, for every document. While type is edited ⇧⌘K is All Caps, as in Photoshop. |
 | ⌥⇧⌘K | Keyboard Shortcuts… | new feature | Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder. |
 
 ## Image
@@ -199,6 +200,7 @@ Rows: 209 — works 100, fixed 13, new feature 96, not applicable 0
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | ⇧⌘A | Camera Raw Filter… | works |  |
+| ⌥⇧⌘A | Adaptive Wide Angle… | new feature | Opens the Adaptive Wide Angle window: lines and polygons drawn along what should be straight; OK adds a smart filter (double-click its row to edit it). |
 | ⇧⌘X | Liquify… | new feature | Opens the Liquify workspace; OK adds a Liquify smart filter (double-click its row to edit the mesh). |
 | ⇧⌘R | Lens Correction… | new feature | Opens Lens Correction (Remove Distortion, fringes, vignette, perspective, angle, scale, edge) as a smart filter; no lens-profile database. |
 | ⌥⌘V | Vanishing Point… | new feature | Opens the Vanishing Point window: planes, Marquee, Stamp, Brush, Transform and Measure in perspective; no DXF, 3DS or After Effects export. |

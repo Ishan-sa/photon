@@ -60,6 +60,7 @@ public enum PSDImport {
             let lost = PSDLayerComps.read(c, layers: b.compSettings, into: &doc)
             if lost > 0 { b.warnings.append("\(lost == 1 ? "A layer comp" : "\(lost) layer comps") came in without the appearance; what shows and where it is came in.") }
         }
+        if let a = file.resource(PSDFrames.resourceID) { PSDFrames.read(a, layers: b.frameSettings, into: &doc) }
         return Result(document: doc, warnings: b.warnings)
     }
 
@@ -87,6 +88,8 @@ public enum PSDImport {
         let canvas: DocCanvas
         /// Each layer's part in the file's layer comps (PSDLayerComps.swift).
         var compSettings: [UUID: [PSDDescriptor]] = [:]
+        /// And in its animation's frames (PSDFrames.swift).
+        var frameSettings: [UUID: [PSDDescriptor]] = [:]
         let space: CGColorSpace
         /// A Grayscale file's numbers in the document's profile, when that isn't the file's.
         private var table: [UInt16]?
@@ -160,6 +163,7 @@ public enum PSDImport {
             func linked(_ l: DocLayer, _ i: Int) -> DocLayer {
                 var l = l
                 if let s = PSDLayerComps.settings(file.layers[i]) { compSettings[l.id] = s }
+                if let s = PSDFrames.settings(file.layers[i]) { frameSettings[l.id] = s }
                 l.link = links[i].link; l.linkDisabled = links[i].link != nil && !links[i].enabled
                 return l
             }

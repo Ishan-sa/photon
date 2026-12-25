@@ -327,6 +327,7 @@ extension PhotonDocument {
         for l in allLayers {
             if l.isGenerative, let g = l.generative { s.formUnion(g.variations.map(\.assetID)) }
             if let m = l.mask { mask(m.mask) }
+            for f in l.backgroundFills ?? [] { mask(f.area) }
             if let m = l.filterMask { mask(m.mask) }
             for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) } }
             switch l.content {
@@ -357,6 +358,7 @@ extension PhotonDocument {
         for sel in savedSelections { mask(sel.mask) }
         s.formUnion(patternAssets)
         if let psdText { s.insert(psdText) }
+        if let video { s.formUnion(video.tracks.compactMap(\.media?.asset) + video.audio.map(\.asset)) }
         return s
     }
 }

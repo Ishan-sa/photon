@@ -105,6 +105,7 @@ extension CanvasToolHandler {
         if ContentAwareScaleMode.isActive(doc) { return ContentAwareScaleHandler.shared }    // content-aware agent: ⌥⇧⌘C
         if let m = SkyReplacementDialog.current, m.doc === doc { return tool == .hand || tool == .zoom ? nil : SkyToolHandler.shared }   // Edit ▸ Sky Replacement
         if let m = ReplaceColorDialog.current, m.doc === doc { return tool == .hand || tool == .zoom ? nil : ReplaceColorToolHandler.shared }   // its eyedroppers
+        if HueRangePicker.shared.isActive(doc) { return tool == .hand || tool == .zoom ? nil : HueRangeToolHandler.shared }   // Hue/Saturation's eyedroppers
         if doc.maskToolState.pickingColorRange { return MaskPaintToolHandler.shared }   // Color Range's pick
         switch tool {
         case .move: return MoveToolHandler.shared

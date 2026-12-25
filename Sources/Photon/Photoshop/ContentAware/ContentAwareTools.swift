@@ -150,9 +150,9 @@ final class ContentAwareToolHandler: CanvasToolHandler {
     static func redEye(at point: CGPoint, doc: DocumentModel) {
         let d = doc.document, renderer = doc.renderer, active = doc.activeLayerID
         let ui = ContentAwareUI.shared
-        let (size, dark) = (ui.pupilSize, ui.darken)
+        let (size, dark) = (ui.pupilSize, ui.darken), sel = doc.selection
         run("Red Eye…", doc: doc, label: "Red Eye Tool", compute: {
-            try ContentAwareTools.redEye(at: point, pupilSize: size, darken: dark, in: d, active: active, renderer: renderer)
+            try ContentAwareTools.redEye(at: point, pupilSize: size, darken: dark, in: d, active: active, selection: sel, renderer: renderer)
         }, apply: { p, x in
             try ContentAwareDocument.addRetouchPatch(p, engine: "red-eye", active: active, in: &x, package: renderer.package)
         })

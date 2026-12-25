@@ -17,7 +17,7 @@ public enum DocInfo {
 
     /// The composite at canvas pixel `p` (top-left origin), averaged over `size`×`size` pixels
     /// (Photoshop's Sample Size: 1 = point sample, 3, 5…). nil outside the canvas.
-    public static func sample(_ doc: PhotonDocument, renderer: DocumentRenderer, at p: CGPoint, size: Int = 1) -> Sample? {
+    public static func sample(_ doc: PhotonDocument, renderer: DocumentRenderer, at p: CGPoint, size: Int = 1, layers: Set<UUID>? = nil) -> Sample? {
         let W = doc.canvas.width, H = doc.canvas.height
         let x = Int(floor(p.x)), y = Int(floor(p.y))
         guard x >= 0, y >= 0, x < W, y < H else { return nil }
@@ -26,7 +26,7 @@ public enum DocInfo {
         let w = x1 - x0, h = y1 - y0
         // CI's y is up
         let r = CGRect(x: x0, y: H - y1, width: w, height: h)
-        let img = renderer.render(doc, scale: 1).cropped(to: r)
+        let img = (layers.map { renderer.render(doc, layers: $0, scale: 1) } ?? renderer.render(doc, scale: 1)).cropped(to: r)
         var px = [Float](repeating: 0, count: w * h * 4)
         px.withUnsafeMutableBytes { buf in
             DocumentRenderer.context.render(img, toBitmap: buf.baseAddress!, rowBytes: w * 16, bounds: r, format: .RGBAf,

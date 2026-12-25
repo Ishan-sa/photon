@@ -15,13 +15,13 @@ enum DocAreaTools {
 
     static let all: [Tool] = [
         Tool(name: "photon_doc_area", command: "doc area",
-             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask). On an alpha channel (layer channel:<name> or mask:<layer>) fill, stroke, bucket and clear paint its greys.",
+             summary: "Does something with a selected area of a layer. copy-to-layer: Layer via Copy (⌘J), a copy showing only the area. cut-to-layer: Layer via Cut (⇧⌘J), and the area is hidden on the original. clear: hides the area (Delete; through the layer's mask, so it can come back). The Background can't have a hole: clear and cut-to-layer leave the background colour there. mask-reveal / mask-hide: paint the layer's mask white or black there (a brush: selection paints as the Brush does; opacity for grey), made if it has none. fill: Edit ▸ Fill with a colour or pattern. stroke: Edit ▸ Stroke, a line `width` px wide along the area's edge. bucket: the Paint Bucket at `at`, filling pixels like the one there. Fill, stroke and bucket paint a pixel layer, or make a new one above any other kind (on an adjustment or fill layer, fill paints its mask). On an alpha channel (layer channel:<name> or mask:<layer>) fill, stroke, bucket and clear paint its greys.",
              properties: [
                 "doc": DocTools.doc, "layer": DocTools.layer,
                 "action": prop("string", "copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.", ["enum": ["copy-to-layer", "cut-to-layer", "clear", "mask-reveal", "mask-hide", "fill", "stroke", "bucket"]]),
                 "selection": SelectionSpec.prop("The area. Required, except for fill (everything) and bucket (no limit)."),
                 "channels": DocChannelTools.channelsProp,
-                "color": prop("string", "fill, stroke, bucket: #rrggbb (default black)."), "pattern": prop("string", "fill, bucket: a pattern (doc patterns lists them) instead of a colour."),
+                "color": prop("string", "fill, stroke, bucket: #rrggbb (default black). clear and cut-to-layer on the Background: what the hole takes, the background colour (default white)."), "pattern": prop("string", "fill, bucket: a pattern (doc patterns lists them) instead of a colour."),
                 "opacity": prop("number", "fill, stroke, bucket, mask-…: 0–1 or % (default 1)."), "width": prop("number", "stroke: px, 1–250 (default 3)."),
                 "location": prop("string", "stroke: inside, center (default) or outside.", ["enum": ["inside", "center", "outside"]]),
                 "preserve_transparency": prop("boolean", "fill, stroke: only where the layer has pixels."),
@@ -43,7 +43,8 @@ enum DocAreaTools {
                 "preset": prop("string", "A preset from the options bar: Original Ratio, 1:1, 4:5, 5:7, 2:3, 16:9, Front Image, 4x5in300ppi, 8.5x11in300ppi, … or a saved one."),
                 "swap": prop("boolean", "Swap the width and height of the ratio, size or preset."),
                 "delete_pixels": prop("boolean", "Delete Cropped Pixels: pixel layers lose what's outside for good."),
-                "fill": prop("string", "Where the crop reaches past the picture: background (default: left empty), content-aware (filled, on a new layer) or generative-expand (Generative Expand: a Generative Layer with variations, made by `engine`).", ["enum": ["background", "content-aware", "generative-expand"]]),
+                "color": prop("string", "What the Background takes where the canvas grows past it, with fill background and reveal_all: #rrggbb (default white). Other layers are see-through there."),
+                "fill": prop("string", "Where the crop reaches past the picture: background (default: the Background takes `color`, other layers are left empty), content-aware (filled, on a new layer) or generative-expand (Generative Expand: a Generative Layer with variations, made by `engine`).", ["enum": ["background", "content-aware", "generative-expand"]]),
                 "prompt": prop("string", "generative-expand: what to put there (default: carry the picture on). Needs an engine that takes a prompt."),
                 "engine": DocGenerativeTools.engineProp, "count": DocGenerativeTools.countProp,
                 "trim": prop("string", "transparent (edges with nothing on them), color (edges the colour of the top-left pixel) or bottom-right (of the bottom-right pixel).", ["enum": ["transparent", "color", "bottom-right"]]),
@@ -106,7 +107,7 @@ enum DocAreaTools {
         let alpha = try DocChannelTools.target(try a.string("layer"), in: &d), channels = try DocChannelTools.colors(a, in: d)
         var l = try alpha == nil ? DocOperations.resolve(d.doc, try a.string("layer")) : DocChannelTools.standIn(in: d.doc)
         let action = try a.string("action").lowercased().replacingOccurrences(of: "_", with: "-")
-        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": [], "clear": [], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency", "mode"],
+        let options: [String: [String]] = ["copy-to-layer": [], "cut-to-layer": ["color"], "clear": ["color"], "mask-reveal": ["opacity"], "mask-hide": ["opacity"], "fill": ["color", "pattern", "opacity", "preserve_transparency", "mode"],
                                            "stroke": ["color", "opacity", "width", "location", "preserve_transparency", "mode"], "bucket": ["color", "pattern", "opacity", "mode", "at", "tolerance", "not_contiguous", "sample_all"]]
         guard let takes = options[action] else { throw AgentError.badArgument("“action” is copy-to-layer, cut-to-layer, clear, mask-reveal, mask-hide, fill, stroke or bucket.") }
         try refuse(a, Set(options.values.flatMap { $0 }).subtracting(takes).sorted(), action)
@@ -121,6 +122,9 @@ enum DocAreaTools {
         if channels != nil {
             guard ["fill", "stroke", "bucket"].contains(action) else { throw AgentError.badArgument("“channels” goes with fill, stroke and bucket.") }
             if ["fill"].contains(action) { switch l.content { case .adjustment, .fill, .group: throw AgentError.badArgument("“channels” is for pixels: fill paints the mask of “\(l.name)”."); default: break } }
+        }
+        if ["clear", "cut-to-layer"].contains(action), a.has("color"), alpha != nil || !l.takesBackgroundColor {
+            throw AgentError.badArgument("“color” with \(action) is for the Background; any other layer is see-through there.")
         }
         if l.locks.all { throw AgentError.badArgument("“\(l.name)” is locked (doc set <doc> \"\(l.name)\" locks.all=false).") }
         if ["cut-to-layer"].contains(action) || (["fill", "stroke", "bucket"].contains(action) && { if case .paint = l.content { return true }; return false }()), !l.locks.canPaint {
@@ -147,11 +151,10 @@ enum DocAreaTools {
             }
             switch action {
             case "copy-to-layer", "cut-to-layer":
-                target = try DocumentSelection.layerVia(cut: action == "cut-to-layer", layer: l.id, selection: area, in: &d.doc, package: d.package)
+                target = try DocumentSelection.layerVia(cut: action == "cut-to-layer", layer: l.id, selection: area, in: &d.doc, package: d.package, background: a.has("color") ? color : .white)
             case "clear":
-                // the Background's pixels can't be transparent: white, Photoshop's default background colour
-                if l.isPixelBackground { try DocumentSelection.paintFill(area, color: .white, opacity: 1, layer: l.id, in: &d.doc, package: d.package) }
-                else { try DocumentSelection.clear(area, layer: l.id, in: &d.doc, package: d.package) }
+                // the Background can't be transparent: white, Photoshop's default background colour, unless told
+                try DocumentSelection.clear(area, layer: l.id, in: &d.doc, package: d.package, background: a.has("color") ? color : .white)
             case "mask-reveal", "mask-hide":
                 try DocumentSelection.fillMask(area, color: action == "mask-reveal" ? .white : .black, opacity: opacity, layer: l.id, in: &d.doc, package: d.package)
             case "fill":
@@ -370,9 +373,10 @@ enum DocAreaTools {
             let out = spec.output(boxWidth: rect.width, boxHeight: rect.height, ppi: before.ppi)
             guard out.width <= 30000, out.height <= 30000 else { throw AgentError.badArgument("That would be \(out.width) × \(out.height) px; the most is 30000 a side.") }
             let made = fill == .generativeExpand ? try DocGenerativeTools.request(a) : nil
-            let c = CropCommit(rect: rect, angle: angle, spec: spec, deletePixels: try a.bool("delete_pixels"), fill: fill, generative: made)
+            let c = CropCommit(rect: rect, angle: angle, spec: spec, deletePixels: try a.bool("delete_pixels"), fill: fill, generative: made,
+                               background: try a.optString("color").map { try DocOperations.color($0) } ?? .white)
             let r: CropCommit.Result
-            do { r = c.isSlow ? try await c.apply(to: d.doc, renderer: DocumentRenderer(package: d.package)) : c.geometry(d.doc) } catch {
+            do { r = c.isSlow ? try await c.apply(to: d.doc, renderer: DocumentRenderer(package: d.package)) : c.geometry(d.doc, renderer: DocumentRenderer(package: d.package)) } catch {
                 throw AgentError.badArgument("Couldn't crop: \(error.localizedDescription)")
             }
             d.doc = r.doc
@@ -397,6 +401,7 @@ enum DocAreaTools {
         default:
             guard let remap = DocumentOps.revealAllRemap(d.doc) else { return try DocOperations.result(d, ["changed": false, "note": "Every layer is inside the canvas already."]) }
             d.doc = remap.apply(to: d.doc)
+            try DocumentLayerOps.extendBackground(in: &d.doc, after: remap, color: try a.optString("color").map { try DocOperations.color($0) } ?? .white, renderer: DocumentRenderer(package: d.package))
         }
         try DocOperations.save(d)
         o["before"] = DocOperations.canvasJSON(before)

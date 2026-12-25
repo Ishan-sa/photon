@@ -228,6 +228,7 @@ struct SaveForWebSettings: View {
                 Toggle("Convert to sRGB", isOn: $model.convertToSRGB)
                 if model.current.format.isIndexed { colorTable }
                 imageSize
+                if model.frameCount > 1 { SaveForWebAnimation(model: model) }
             }
             .font(.system(size: 11))
             .controlSize(.small)

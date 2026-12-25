@@ -131,6 +131,7 @@ import SwiftUI
         case "edit.transformAgain": return Action(enabled: { doc?.canTransformAgain == true }, run: d { $0.transformAgain() })
         case "edit.contentAwareScale": return Action(enabled: { doc?.editsWholePicture == true && ContentAwareScaleMode.canBegin(doc) }, run: d { ContentAwareScaleMode.begin($0) })   // content-aware agent
         case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
+        case "edit.colorSettings": return Action { _ in ColorSettingsDialog.present() }
         case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
         // Image
         case "image.levels": return adjustment(.levels)
@@ -203,9 +204,10 @@ import SwiftUI
         case "select.feather": return Action(enabled: hasSelection) { _ in session.sheet = .modifySelection("feather") }
         // Filter
         case "filter.cameraRaw": return Action(enabled: { doc?.editsWholePicture == true && CameraRawWindow.canOpen(session.active) }) { _ in CameraRawWindow.openForActiveLayer(in: session.active) }
+        case "filter.adaptiveWideAngle": return Action(enabled: { WideAngleWorkspace.canOpen(doc) }) { _ in WideAngleWorkspace.open(in: doc) }
         case "filter.liquify": return Action(enabled: { LiquifyWorkspace.canOpen(doc) }) { _ in LiquifyWorkspace.open(in: doc) }
         case "filter.lensCorrection":
-            return Action(enabled: { doc?.canAddSmartFilter == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen }) { _ in
+            return Action(enabled: { doc?.canRunFilter(.lensCorrection) == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen && !WideAngleWorkspace.isOpen }) { _ in
                 SmartFilterDialog.open(.lensCorrection, in: doc)
             }
         case "filter.vanishingPoint": return Action(enabled: { doc?.editsWholePicture == true && VanishingWorkspace.canOpen(doc) }) { _ in VanishingWorkspace.open(in: doc) }

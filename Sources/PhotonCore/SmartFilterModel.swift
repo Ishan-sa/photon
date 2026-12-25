@@ -45,6 +45,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case shadowsHighlights
     // Filter ▸ Blur Gallery (the pins are in `SmartFilter.blurGallery`; BlurGallery.swift)
     case blurGallery
+    // Filter ▸ Adaptive Wide Angle (its own window; the constraints are in `SmartFilter.wideAngle`, WideAngle.swift)
+    case adaptiveWideAngle
 
     public var label: String {
         switch self {
@@ -106,6 +108,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Shadows/Highlights"
         case .blurGallery: "Blur Gallery"
+        case .adaptiveWideAngle: "Adaptive Wide Angle"
         }
     }
 
@@ -125,6 +128,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Adjustments"
         case .blurGallery: "Blur Gallery"
+        case .adaptiveWideAngle: "Adaptive Wide Angle"
         }
     }
 
@@ -160,7 +164,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             "field-blur": .blurGallery, "iris-blur": .blurGallery, "tilt-shift": .blurGallery, "tilt-shift-blur": .blurGallery,
             "spin-blur": .blurGallery, "path-blur": .blurGallery,
             "flare": .lensFlare, "oil": .oilPaint, "polar": .polarCoordinates, "zigzag": .zigZag,
-            "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
+            "wide-angle": .adaptiveWideAngle, "shadows/highlights": .shadowsHighlights, "shadow-highlight": .shadowsHighlights,
         ]
         if let a = aliases[k] { return a }
         return allCases.first {
@@ -235,6 +239,11 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return []
         case .shadowsHighlights:
             return ShadowsHighlights.params
+        case .adaptiveWideAngle:
+            return [P("correction", "Correction", 0, 3, 1, choices: WideAngle.Correction.allCases.map(\.label)),
+                    P("scale", "Scale", 50, 150, 100, unit: "%"),
+                    P("focal", "Focal Length", 1, 1200, 16, unit: "mm", decimals: 2),
+                    P("crop", "Crop Factor", 0.1, 10, 1, decimals: 2)]
         case .blurGallery:
             // the Effects panel's Bokeh tab
             return [P("bokeh", "Light Bokeh", 0, 100, 0, unit: "%", section: "Bokeh"),
@@ -348,6 +357,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var lensProfile: LensProfileCorrection?
     /// The Blur Gallery's pins (nil for other kinds). See BlurGallery.swift.
     public var blurGallery: BlurGallery?
+    /// Adaptive Wide Angle's constraints (nil for other kinds). See WideAngle.swift.
+    public var wideAngle: WideAngle?
     /// Displace's map and Shear's curve (nil for other kinds). See SmartFilterShapes.swift.
     public var displaceMap: DisplaceMap?
     public var shear: ShearCurve?
@@ -379,6 +390,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
         puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
         blurGallery = kind == .blurGallery ? (try? c.decodeIfPresent(BlurGallery.self, forKey: .blurGallery)) ?? nil : nil
+        wideAngle = kind == .adaptiveWideAngle ? (try? c.decodeIfPresent(WideAngle.self, forKey: .wideAngle)) ?? nil : nil
         displaceMap = kind == .displace ? ((try? c.decodeIfPresent(DisplaceMap.self, forKey: .displaceMap)) ?? nil).flatMap { DisplaceMap.validAsset($0.assetID) ? $0 : nil } : nil
         shear = kind == .shear ? (try? c.decodeIfPresent(ShearCurve.self, forKey: .shear)) ?? nil : nil
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
@@ -403,6 +415,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
         let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }
+        if kind == .adaptiveWideAngle { return (wideAngle ?? WideAngle()).summary + ", " + s }
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
         if let e = extraSummary { return e + ", " + s }
         return s
@@ -493,6 +506,11 @@ public enum SmartFilterParams {
                 try g.add(key, v)
                 f.blurGallery = g
                 continue
+            case _ where f.kind == .adaptiveWideAngle && WideAngle.words.contains(key):
+                var g = f.wideAngle ?? WideAngle()
+                try g.add(key, v)
+                f.wideAngle = g
+                continue
             default: break
             }
             guard let p = f.kind.params.first(where: {
@@ -550,6 +568,7 @@ public enum SmartFilterParams {
         if f.kind == .shear { o["points"] = (f.shear ?? .straight).text }
         if f.kind == .displace { o["map"] = f.displaceMap?.name ?? "none" }
         if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
+        if f.kind == .adaptiveWideAngle { for (k, v) in f.wideAngle?.words ?? [:] { o[k] = v } }
         if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }
         return o
     }
