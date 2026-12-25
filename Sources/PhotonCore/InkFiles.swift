@@ -78,7 +78,7 @@ public enum InkFiles {
     /// The flattened canvas in the document's inks: what TIFF, JPEG and PDF get. Without
     /// transparency (JPEG, PDF, or nothing transparent) it lies on white paper.
     static func flattened(_ doc: PhotonDocument, renderer: DocumentRenderer, scale: CGFloat, bits: Int, alpha: Bool) -> CGImage? {
-        guard let p = doc.canvas.colorSpace.ink, let b = renderer.ink(doc, scale: scale).bitmap(bits: bits) else { return nil }
+        guard let p = doc.canvas.colorSpace.ink, let b = renderer.ink(doc, scale: scale).wholePixels(doc.size, scale).bitmap(bits: bits) else { return nil }
         return b.file(p, bits: bits, alpha: alpha && !b.isOpaque)
     }
 

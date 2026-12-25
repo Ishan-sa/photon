@@ -87,6 +87,9 @@ public struct InkPicture {
         return InkPicture(cmy: c, k: k === cmy ? c : f(k), profile: profile)
     }
 
+    /// A render of `size` canvas px at `scale`, at a whole number of pixels (`DocumentRenderer.wholePixels`).
+    func wholePixels(_ size: CGSize, _ scale: CGFloat) -> InkPicture { map { DocumentRenderer.wholePixels($0, size, scale) } }
+
     /// Light (linear, premultiplied) separated through the profile.
     public init(light: CIImage, profile: InkProfile, intent: RenderingIntent = .relativeColorimetric, blackPoint: Bool = true) {
         cmy = profile.separate(light, .cmy, intent: intent, blackPoint: blackPoint)

@@ -27,7 +27,7 @@ public enum DocExporter {
     /// document keeps its grey profile, and the file has one channel (`ImageWriter.encode`);
     /// a CMYK one keeps its inks in the formats that hold them.
     public static func render(_ doc: PhotonDocument, renderer: DocumentRenderer, width: Int, options: ExportOptions) -> CGImage? {
-        let scale = CGFloat(width) / CGFloat(doc.canvas.width)
+        let scale = Self.scale(doc, width: width, options)
         if doc.canvas.isCMYK, options.format.holdsInk, options.convertsInk != true {
             let bits = options.format == .tiff ? options.bitDepth ?? doc.canvas.bitDepth : 8
             return InkFiles.flattened(doc, renderer: renderer, scale: scale, bits: bits, alpha: options.format == .tiff)
@@ -38,6 +38,14 @@ public enum DocExporter {
         let space = doc.canvas.lookSpace.isGray ? doc.canvas.colorSpace : options.colorProfile.space
         if options.bitDepth == 16, !options.format.isLossy { return renderer.cgImage(img, format: DocPixelFormat(space: space, bits: 16)) }
         return renderer.cgImage(img, colorSpace: space)
+    }
+
+    /// The scale that makes the canvas `width` px wide. At the size the options ask for it goes by the longer side: from a
+    /// portrait's rounded width, a long edge of 100 px came out at 101.
+    static func scale(_ doc: PhotonDocument, width: Int, _ options: ExportOptions) -> CGFloat {
+        let t = options.targetSize(for: doc.size)
+        if doc.size.height > doc.size.width, width == max(1, Int(t.width)) { return t.height / doc.size.height }
+        return CGFloat(width) / CGFloat(doc.canvas.width)
     }
 
     public static func metadata(_ doc: PhotonDocument, size: CGSize) -> [CFString: Any] {
@@ -52,7 +60,7 @@ public enum DocExporter {
         let size: CGSize
         if options.format.isFloat, !doc.canvas.isFloat { throw Failure("\(options.format.label) files are 32 Bits/Channel: change the document's mode first.") }
         if options.format.isFloat || (options.format == .tiff && doc.canvas.isFloat && options.bitDepth ?? 32 == 32) {
-            return try FloatFiles.encoded(doc, renderer: renderer, format: options.format, width: width, profile: options.colorProfile)
+            return try FloatFiles.encoded(doc, renderer: renderer, format: options.format, scale: scale(doc, width: width, options), profile: options.colorProfile)
         }
         if options.bitDepth == 32 { throw Failure("32 bits go with a 32 Bits/Channel document and TIFF, OpenEXR, Radiance or PFM.") }
         if let kb = options.maxKB, options.format.isLossy {

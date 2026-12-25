@@ -275,7 +275,7 @@ public enum LinkedAssets {
     static func previewImage(_ doc: PhotonDocument, package: DocumentPackage) -> CGImage? {
         let r = DocumentRenderer(package: package)
         let scale = min(1, 640 / CGFloat(max(doc.canvas.width, doc.canvas.height)))
-        let img = r.render(doc, scale: scale)
-        return r.cgImage(img.composited(over: CIImage(color: .white).cropped(to: img.extent)), colorSpace: doc.canvas.colorSpace)
+        let img = r.picture(doc, scale: scale)
+        return r.cgImage(img.composited(over: CIImage(color: .white).cropped(to: img.extent)), colorSpace: doc.canvas.lookSpace)
     }
 }

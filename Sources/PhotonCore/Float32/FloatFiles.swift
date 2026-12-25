@@ -79,9 +79,9 @@ public enum FloatFiles {
 
     // MARK: Saving
 
-    /// The flattened document's light in `format`, at `width` px. Radiance and PFM have no transparency: on white.
-    static func encoded(_ doc: PhotonDocument, renderer: DocumentRenderer, format: ExportOptions.Format, width: Int, profile: ExportOptions.ColorProfile) throws -> (data: Data, size: CGSize) {
-        var img = renderer.render(doc, scale: CGFloat(width) / CGFloat(doc.canvas.width))
+    /// The flattened document's light in `format`, at `scale`. Radiance and PFM have no transparency: on white.
+    static func encoded(_ doc: PhotonDocument, renderer: DocumentRenderer, format: ExportOptions.Format, scale: CGFloat, profile: ExportOptions.ColorProfile) throws -> (data: Data, size: CGSize) {
+        var img = DocumentRenderer.wholePixels(renderer.render(doc, scale: scale), doc.size, scale)
         let e = img.extent.integral, w = Int(e.width), h = Int(e.height), grey = doc.canvas.isGray
         if format == .hdr || format == .pfm { img = img.composited(over: CIImage(color: .white).cropped(to: e)) }
         if grey { img = GrayProfile.linear.decode(GrayProfile.linear.encode(img)) }

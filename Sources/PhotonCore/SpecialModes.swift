@@ -62,9 +62,21 @@ extension DocumentRenderer {
     /// The document as it looks, for the pictures that leave it: `render`, with a Duotone's inks, or a
     /// Multichannel document's channels printed on its paper.
     public func picture(_ doc: PhotonDocument, scale: CGFloat) -> CIImage {
-        let i = render(doc, scale: scale)
+        let i = Self.wholePixels(render(doc, scale: scale), doc.size, scale)
         guard doc.canvas.isMultichannel else { return doc.canvas.look(i) }
         return SpotChannels.over(i, doc.spots, in: doc.canvas.colorSpace, package: package)
+    }
+
+    /// A render of `size` canvas px at `scale` as a whole number of pixels. A canvas made smaller seldom comes out at one, and the
+    /// row (or column) its edge goes through is only partly covered: on a JPEG's white that was a pale line along the picture.
+    /// It gets its neighbour's pixels. (`img`'s own extent doesn't tell: Core Image rounds those up.)
+    static func wholePixels(_ img: CIImage, _ size: CGSize, _ scale: CGFloat) -> CIImage {
+        let w = size.width * scale, h = size.height * scale, near = 1e-3
+        guard abs(w - w.rounded()) > near || abs(h - h.rounded()) > near, w >= 1, h >= 1 else {
+            return img.cropped(to: CGRect(x: 0, y: 0, width: max(1, w.rounded()), height: max(1, h.rounded())))
+        }
+        return img.cropped(to: CGRect(x: 0, y: 0, width: (w + near).rounded(.down), height: (h + near).rounded(.down))).clampedToExtent()
+            .cropped(to: CGRect(x: 0, y: 0, width: w.rounded(), height: h.rounded()))
     }
 }
 
