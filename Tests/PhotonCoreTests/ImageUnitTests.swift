@@ -32,7 +32,8 @@ import Testing
         var info: [String: Any] = ["CFBundleIdentifier": id, "CFBundleName": n, "CFBundleShortVersionString": "2.0", "CIPlugInFilterList": Dictionary(uniqueKeysWithValues: filters.map { ($0, [String: Any]()) })]
         if program { info["CFBundleExecutable"] = n }
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: u.appendingPathComponent("Contents/Info.plist"))
-        try Data("not a program".utf8).write(to: u.appendingPathComponent("Contents/MacOS/\(n)"))
+        // its own in every test: a crash is remembered by what the unit's files hold, until one like it is turned on
+        try Data("not a program \(temp.lastPathComponent)".utf8).write(to: u.appendingPathComponent("Contents/MacOS/\(n)"))
         return u
     }
 
