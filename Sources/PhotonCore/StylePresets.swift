@@ -136,6 +136,17 @@ public final class StylePresetLibrary: @unchecked Sendable {
     /// The panel's list: the built-ins, then the saved ones.
     public var all: [StylePreset] { StylePreset.builtIn + saved }
 
+    /// Reads, changes and saves the list, one program at a time.
+    @discardableResult
+    func change<T>(_ body: (inout [StylePreset]) throws -> T) throws -> T {
+        try FileLock.hold(file) {
+            var list = saved
+            let r = try body(&list)
+            try write(list)
+            return r
+        }
+    }
+
     @discardableResult
     public func add(_ p: StylePreset) throws -> StylePreset {
         try FileLock.hold(file) { try write(saved + [p]) }

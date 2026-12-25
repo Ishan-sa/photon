@@ -150,12 +150,14 @@ public struct HDRToningPresetStore: Sendable {
         guard saved().contains(where: { $0.id == p.id }) else { throw Failure.builtIn(p.name) }
         try change { $0.removeAll { $0.id == p.id } }
     }
-    private func change(_ edit: (inout [HDRToningPreset]) -> Void) throws {
+    @discardableResult
+    func change<T>(_ edit: (inout [HDRToningPreset]) throws -> T) throws -> T {
         try FileLock.hold(file) {
             var d = Document(presets: saved())
-            edit(&d.presets)
+            let r = try edit(&d.presets)
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
             try LibraryFile.write(try e.encode(d), to: file, replacing: Document.self)
+            return r
         }
     }
 }

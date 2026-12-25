@@ -247,6 +247,18 @@ public final class CustomShapeLibrary: @unchecked Sendable {
         try LibraryFile.write(try e.encode(list), to: indexURL, replacing: LossyArray<CustomShape>.self)
     }
 
+    /// Reads, changes and saves the list, one program at a time.
+    @discardableResult
+    func change<T>(_ body: (inout [CustomShape]) throws -> T) throws -> T {
+        try FileLock.hold(indexURL) {
+            var list = defined
+            let r = try body(&list)
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+            return r
+        }
+    }
+
     /// Edit ▸ Define Custom Shape…: keeps `path` (any space; its bounds move to the origin).
     @discardableResult
     public func add(name: String, path: VectorPath) throws -> CustomShape {

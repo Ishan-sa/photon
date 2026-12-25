@@ -233,6 +233,28 @@ public final class PatternLibrary: @unchecked Sendable {
         }
     }
 
+    /// One program at a time.
+    func holding(_ body: () throws -> Void) throws { try FileLock.hold(indexURL, body) }
+
+    /// Changes the list; the tiles stay.
+    func reorder(_ body: (inout [PatternEntry]) -> Void) throws {
+        try holding {
+            var list = entries
+            body(&list)
+            lock.lock(); defer { lock.unlock() }
+            try write(list)
+        }
+    }
+
+    /// Keeps a pattern from a file as it is there, its CMYK or Lab numbers too.
+    func add(_ p: PresetPattern, id: String, name: String) throws {
+        guard !p.files.isEmpty else { try add(name: name, image: p.image, id: id); return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tile = folder.appendingPathComponent("\(id).png")
+        for (n, u) in zip(["png"] + PresetPattern.inkNames, [tile] + PatternTiles.inkFiles(beside: tile)) { if let d = p.files[n] { try d.write(to: u, options: .atomic) } }
+        try reorder { $0.append(PatternEntry(id: id, name: name, file: tile.lastPathComponent, width: p.image.width, height: p.image.height)) }
+    }
+
     public func rename(_ id: String, to name: String) throws {
         try FileLock.hold(indexURL) {
             var list = entries
