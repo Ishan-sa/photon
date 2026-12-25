@@ -213,6 +213,9 @@ import SwiftUI
         // Filter
         case "filter.convert": return Action(enabled: { doc?.canConvertForSmartFilters == true }, run: d { $0.convertForSmartFilters() })
         // Window ▸ Arrange
+        case "arrange.float": return Action(enabled: { session.activeView.map { v in session.windows.group(of: v.id).map { session.windows[$0].windows.count > 1 } ?? true } ?? false }) { _ in if let v = session.activeView { session.float(v) } }
+        case "arrange.floatAll": return Action(enabled: hasDoc) { _ in session.floatAll() }
+        case "arrange.cascade": return Action(enabled: { !session.windows.floating.isEmpty }) { _ in DocFloats.shared.place(cascade: true) }
         case "arrange.newWindow": return on { _ in session.newWindow() }
         case "arrange.matchZoom": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.zoom) }
         case "arrange.matchLocation": return Action(enabled: { session.views.count > 1 }) { _ in session.match(.location) }

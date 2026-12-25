@@ -8,8 +8,8 @@ import SwiftUI
 struct PSTabBar: View {
     @Bindable var session: DocumentSession
     let pane: DocPanes.Pane
-    /// Where every pane is, for a tab dragged to another (Arrange/).
-    let frames: [UUID: CGRect]
+    /// The floating window it's in; nil in the main one (Arrange/).
+    let group: UUID?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -19,14 +19,17 @@ struct PSTabBar: View {
                         .background { GeometryReader { g in Color.clear.preference(key: DocTabFrames.self, value: [v.id: g.frame(in: .named(DocPanesView.space))]) } }
                         .opacity(session.tabDrag?.view == v.id ? 0.5 : 1)
                         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .named(DocPanesView.space))
-                            .onChanged { g in session.tabDrag = DocTabDrag(view: v.id, over: frames.first { $0.value.contains(g.location) }?.key) }
+                            .onChanged { g in session.tabDrag = DocTabDrag(view: v.id, over: DocPaneAnchor.target(of: v.id, in: pane.id, g, group).pane) }
                             .onEnded { g in
                                 session.tabDrag = nil
-                                guard let to = frames.first(where: { $0.value.contains(g.location) })?.key else { return }
-                                // along its own bar: in front of the tab it's let go on the left half of
-                                let after = to == pane.id ? pane.tabs.first { t in t != v.id && (tabs[t]?.midX ?? 0) > g.location.x } : nil
-                                session.panes.move(v.id, to: to, before: after)
-                                session.activate(v)
+                                switch DocPaneAnchor.target(of: v.id, in: pane.id, g, group) {
+                                case .bar:                                    // along its own: in front of the tab it's let go on the left half of
+                                    session.windows.move(v.id, to: pane.id, before: pane.tabs.first { t in t != v.id && (tabs[t]?.midX ?? 0) > g.location.x })
+                                    session.activate(v)
+                                case .pane(let to): session.windows.move(v.id, to: to); session.activate(v)
+                                case .out(let p): session.float(v, at: p)
+                                case .none: break
+                                }
                             })
                         .allowsWindowActivationEvents(SuiteSpot.on)
                 }
@@ -85,6 +88,7 @@ private struct PSTab: View {
         .contextMenu {
             Button("Close") { session.close(view) }
             Button("Close Others") { session.closeOthers(view) }
+            Button("Move to New Window") { session.float(view) }
             Divider()
             Button("Save") { session.save(doc) }
             Button("Save As…") { session.saveAs(doc) }

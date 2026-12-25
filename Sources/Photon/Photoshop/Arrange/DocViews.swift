@@ -115,11 +115,11 @@ extension DocumentSession {
         let beside = activeView?.id
         if v.doc.shownViewID == nil { v.doc.shownViewID = v.id }
         views.append(v)
-        panes.add(v.id, beside: beside)
+        windows.add(v.id, beside: beside)
     }
     private func drop(_ v: DocView) {
         views.removeAll { $0 === v }
-        panes.remove(v.id)
+        windows.remove(v.id)
         if v.leads { v.doc.shownViewID = nil }
     }
 
@@ -127,7 +127,8 @@ extension DocumentSession {
         lead(v)
         activeViewID = v.id
         if activeID != v.doc.id { activeID = v.doc.id }
-        panes.show(v.id)
+        windows.show(v.id)
+        DocFloats.shared.front(windows.group(of: v.id))
     }
     /// Gives the document this window's view, and the window that had it its own back.
     private func lead(_ v: DocView) {
@@ -150,12 +151,12 @@ extension DocumentSession {
     /// Closes a tab; the document itself (asking first) when it's the last one it has.
     @discardableResult func close(_ v: DocView) -> Bool {
         guard views(of: v.doc).count > 1 else { return close(v.doc) }
-        let was = activeView === v, pane = panes.pane(of: v.id)?.id
+        let was = activeView === v, pane = windows.pane(of: v.id)?.id
         drop(v)
         let rest = views(of: v.doc)
         if v.doc.shownViewID == nil, let r = rest.first { v.doc.viewState = r.saved; if r.savedSize.width > 0 { v.doc.viewSize = r.savedSize }; v.doc.shownViewID = r.id }
         // the tab that took its place; else another window of the document
-        if was, let next = view(panes.panes.first { $0.id == pane }?.front) ?? rest.first { activate(next) }
+        if was, let next = view(windows.front(of: pane)) ?? rest.first { activate(next) }
         return true
     }
     func closeOthers(_ v: DocView) {
@@ -166,7 +167,25 @@ extension DocumentSession {
 
     // MARK: Arrange
 
-    func arrange(_ a: DocPanes.Arrangement) { panes.arrange(a, active: activeView?.id) }
+    /// Tile, with windows floating, lays those out; every other layout brings them back into the main window.
+    func arrange(_ a: DocPanes.Arrangement) {
+        if a == .tile, !windows.floating.isEmpty { DocFloats.shared.place(cascade: false); return }
+        windows.arrange(a, active: activeView?.id)
+    }
+    /// Float in Window, at a point on the screen when it was dragged there.
+    func float(_ v: DocView, at p: CGPoint? = nil) {
+        guard let g = windows.float(v.id) else { return }
+        DocFloats.shared.sync()
+        if let p { DocFloats.shared.move(g, under: p) }
+        activate(v)
+    }
+    func floatAll() {
+        let a = activeView
+        windows.floatAll()
+        DocFloats.shared.sync()
+        DocFloats.shared.place(cascade: true)
+        if let a { activate(a) }
+    }
 
     enum Match { case zoom, location, rotation, all }
     /// Match Zoom, Location, Rotation, All: every other window as the one in front.
@@ -187,9 +206,9 @@ extension DocumentSession {
 
     /// Scroll All Windows and Zoom All Windows (or ⇧ held): the other windows on screen do what the one in front did.
     func carryView(from old: DocViewState, area: CGSize, anchor: CGPoint? = nil) {
-        guard let a = activeView, panes.isTiled else { return }
+        guard let a = activeView, windows.shown.count > 1 else { return }
         let canvas = a.doc.canvasSize, was = old.mapping(canvas, in: area), now = a.mapping(in: area), k = now.scale / max(was.scale, 1e-9)
-        for v in views where v !== a && panes.pane(of: v.id)?.front == v.id {
+        for v in views where v !== a && windows.shown.contains(v.id) {
             if abs(k - 1) > 1e-6 {
                 let at = anchor.map { CGPoint(x: $0.x / max(area.width, 1) * v.size.width, y: $0.y / max(area.height, 1) * v.size.height) }
                 v.setZoom(v.effectiveZoom * k, anchor: at)

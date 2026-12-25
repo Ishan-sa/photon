@@ -59,6 +59,43 @@ struct DocPanesTests {
         #expect(p.panes.count == 1 && p.windows.isEmpty)
     }
 
+    @Test func windowsFloatAndComeBack() {
+        var d = DocWindows()
+        let w = (0..<4).map { _ in UUID() }
+        for x in w { d.add(x, beside: nil) }
+        d.arrange(.twoVertical, active: w[0])
+        let g = d.float(w[2])
+        #expect(g != nil && d.group(of: w[2]) == g && d.main.windows == [w[0], w[1], w[3]] && d.windows == [w[0], w[1], w[3], w[2]])
+        #expect(d.float(w[2]) == g && d.floating.count == 1)                                 // alone in its window already
+        let n = UUID()
+        d.add(n, beside: w[2])
+        #expect(d[g].windows == [w[2], n] && d.shown == [w[0], w[1], n])
+        d.show(w[2])
+        #expect(d.pane(of: n)?.front == w[2])
+        d.move(w[2], to: d.main.panes[0].id, before: w[0])
+        #expect(d.main.panes[0].tabs == [w[2], w[0]] && d[g].windows == [n])
+        d.move(n, to: d.main.panes[1].id)
+        #expect(d.floating.isEmpty && d.main.windows.count == 5)
+        d.floatAll()
+        #expect(d.floating.count == 5 && d.main.windows.isEmpty && d.main.panes.count == 1)
+        d.move(w[1], to: d.main.panes[0].id)                                                  // into the empty main window
+        #expect(d.main.windows == [w[1]] && d.floating.count == 4)
+        d.arrange(.tabs, active: w[3])
+        #expect(d.floating.isEmpty && Set(d.main.windows) == Set(w + [n]) && d.main.panes.count == 1 && d.main.panes[0].front == w[3])
+        for x in d.windows { d.float(x); d.remove(x) }
+        #expect(d == { var e = DocWindows(); e[nil] = d.main; return e }() && d.windows.isEmpty)
+    }
+
+    @Test func placesForFloatingWindows() {
+        let area = CGRect(x: 40, y: 30, width: 1000, height: 700)
+        for n in 1...9 {
+            let t = DocWindows.places(n, cascade: false, in: area), c = DocWindows.places(n, cascade: true, in: area)
+            #expect(t.count == n && c.count == n && (t + c).allSatisfy { area.contains($0) && $0.width > 100 })
+            for i in t.indices { for j in t.indices where j > i { #expect(!t[i].intersects(t[j])) } }
+            if n > 1 { #expect(c[1].minX > c[0].minX && c[1].minY > c[0].minY) }
+        }
+    }
+
     @Test func dividersShareTheRoom() {
         var (p, w) = Self.made(3)
         p.arrange(.threeStacked, active: w[0])

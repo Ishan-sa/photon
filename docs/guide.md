@@ -490,6 +490,8 @@ Adobe doesn't publish how its HDR Toning works, so Photon's gives a similar resu
 
 **New Window for “…”** opens the same document a second time, with a zoom and place of its own: work close up in one and see the whole picture in the other. What you do shows in both. ⌘W closes the window; the document closes with its last one.
 
+**Float in Window** gives a document a window of its own, for a second screen say; so does dragging its tab out of the window. **Float All in Windows** does it to all of them, **Cascade** and **Tile** put them in order, and dragging a tab back into the main window, or **Consolidate All to Tabs**, brings them home. The tools, panels and options bar stay in the main window and work on whichever is active.
+
 A click in another window makes it the active one. Scrolling or pinching over a window moves that one without making it active.
 
 - **Match Zoom, Match Location, Match Rotation** and **Match All** show the same part of every window as in the active one, for comparing two versions.

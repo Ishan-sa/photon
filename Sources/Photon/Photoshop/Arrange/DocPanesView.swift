@@ -5,11 +5,13 @@ import SwiftUI
 /// on; the others show their pictures as they change, and a click makes one of them active.
 struct DocPanesView: View {
     @Bindable var session: DocumentSession
+    /// The floating window it fills; nil in the main one.
+    var group: UUID?
     static let space = "doc.panes"
 
     var body: some View {
         GeometryReader { g in
-            let panes = session.panes, frames = panes.frames(in: g.size), active = session.activeView
+            let panes = session.windows[group], frames = panes.frames(in: g.size), active = session.activeView
             ZStack(alignment: .topLeading) {
                 ForEach(panes.panes) { p in
                     if let f = frames[p.id], f.width > 0, f.height > 0 {
@@ -17,17 +19,18 @@ struct DocPanesView: View {
                     }
                 }
                 ForEach(panes.dividers(in: g.size), id: \.divider) { d in
-                    DocPaneDivider(session: session, divider: d.divider, area: g.size)
+                    DocPaneDivider(session: session, group: group, divider: d.divider, area: g.size)
                         .frame(width: d.frame.width, height: d.frame.height).offset(x: d.frame.minX, y: d.frame.minY)
                 }
             }
+            .background { DocPaneAnchor(group: group, frames: frames) }
         }
         .coordinateSpace(.named(Self.space))
     }
 
     private func pane(_ p: DocPanes.Pane, _ active: DocView?, _ frames: [UUID: CGRect]) -> some View {
         VStack(spacing: 0) {
-            PSTabBar(session: session, pane: p, frames: frames)
+            PSTabBar(session: session, pane: p, group: group)
             if let v = session.view(p.front) {
                 Group {
                     if v === active { DocCanvasView(doc: v.doc, session: session) } else { DocPassiveCanvas(view: v, session: session) }
@@ -52,6 +55,7 @@ struct DocTabDrag: Equatable { var view: UUID, over: UUID? }
 
 private struct DocPaneDivider: View {
     let session: DocumentSession
+    let group: UUID?
     let divider: DocPanes.Divider
     let area: CGSize
     @State private var start: DocPanes?
@@ -67,8 +71,8 @@ private struct DocPaneDivider: View {
         .overlay {
             MouseTracker(cursor: upright ? .resizeLeftRight : .resizeUpDown, threshold: 1, onHover: { hovering = $0 },
                          onDrag: { m in
-                             if start == nil { start = session.panes }
-                             if let s = start { session.panes.drag(divider, by: upright ? m.translation.width : m.translation.height, from: s, in: area) }
+                             if start == nil { start = session.windows[group] }
+                             if let s = start { session.windows[group].drag(divider, by: upright ? m.translation.width : m.translation.height, from: s, in: area) }
                          },
                          onEnd: { _ in start = nil })
         }
@@ -105,6 +109,8 @@ struct ArrangeMenuItems: View {
     var body: some View {
         ForEach(DocPanes.Arrangement.allCases.dropLast(), id: \.self) { a in PSMenuItem(id: "arrange.\(a.rawValue)") }
         PSMenuItem(id: "arrange.tabs")
+        Divider()
+        PSMenuItems(["arrange.cascade", "arrange.float", "arrange.floatAll"])
         Divider()
         PSMenuItems(["arrange.matchZoom", "arrange.matchLocation", "arrange.matchRotation", "arrange.matchAll"])
         Divider()

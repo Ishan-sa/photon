@@ -117,10 +117,12 @@ public struct DocPanes: Equatable, Sendable {
 
     /// A tab dragged into another pane, or along its own: in front of `before`, or at the end.
     public mutating func move(_ w: UUID, to pane: UUID, before: UUID? = nil) {
-        guard w != before, panes.contains(where: { $0.id == pane }), let from = self.pane(of: w), let i = from.tabs.firstIndex(of: w) else { return }
-        edit(from.id) { p in
-            p.tabs.remove(at: i)
-            if p.front == w { p.front = p.tabs.isEmpty ? nil : p.tabs[min(i, p.tabs.count - 1)] }
+        guard w != before, panes.contains(where: { $0.id == pane }) else { return }
+        if let from = self.pane(of: w), let i = from.tabs.firstIndex(of: w) {
+            edit(from.id) { p in
+                p.tabs.remove(at: i)
+                if p.front == w { p.front = p.tabs.isEmpty ? nil : p.tabs[min(i, p.tabs.count - 1)] }
+            }
         }
         edit(pane) { p in p.tabs.insert(w, at: before.flatMap(p.tabs.firstIndex(of:)) ?? p.tabs.count); p.front = w }
         prune()
@@ -185,5 +187,91 @@ public struct DocPanes: Equatable, Sendable {
             for i in w.indices { x.columns[i].weight = w[i] }
         }
         self = x
+    }
+}
+
+/// All of Compose's document windows: the panes in the main window, and those floating in windows of their own.
+public struct DocWindows: Equatable, Sendable {
+    public struct Floating: Equatable, Sendable, Identifiable {
+        public let id: UUID
+        public var panes: DocPanes
+    }
+    public private(set) var main = DocPanes()
+    public private(set) var floating: [Floating] = []
+    public init() {}
+
+    /// The panes of the main window (nil), or of a floating one.
+    public subscript(group: UUID?) -> DocPanes {
+        get { group.map { g in floating.first { $0.id == g }?.panes ?? DocPanes() } ?? main }
+        set {
+            guard let group else { main = newValue; return }
+            if let i = floating.firstIndex(where: { $0.id == group }) { floating[i].panes = newValue }
+        }
+    }
+    private var groups: [UUID?] { [nil] + floating.map(\.id) }
+
+    /// Every window, the main one's first.
+    public var windows: [UUID] { groups.flatMap { self[$0].windows } }
+    /// The floating window a document window is in; nil in the main one.
+    public func group(of w: UUID) -> UUID? { floating.first { $0.panes.windows.contains(w) }?.id }
+    public func pane(of w: UUID) -> DocPanes.Pane? { self[group(of: w)].pane(of: w) }
+    /// The tab a pane shows; nil when the pane is gone.
+    public func front(of pane: UUID?) -> UUID? { groups.lazy.flatMap { self[$0].panes }.first { $0.id == pane }?.front }
+    /// What shows: the front tab of every pane.
+    public var shown: [UUID] { groups.flatMap { self[$0].panes.compactMap(\.front) } }
+
+    public mutating func add(_ w: UUID, beside: UUID?) {
+        guard !windows.contains(w) else { return }
+        self[beside.flatMap(group(of:))].add(w, beside: beside)
+    }
+    public mutating func remove(_ w: UUID) {
+        self[group(of: w)].remove(w)
+        prune()
+    }
+    private mutating func prune() { floating.removeAll { $0.panes.windows.isEmpty } }
+    public mutating func show(_ w: UUID) { self[group(of: w)].show(w) }
+
+    /// A tab dragged into a pane of any window.
+    public mutating func move(_ w: UUID, to pane: UUID, before: UUID? = nil) {
+        guard windows.contains(w), let to = groups.first(where: { g in self[g].panes.contains { $0.id == pane } }) else { return }
+        let from = group(of: w)
+        if from != to { self[from].remove(w) }
+        self[to].move(w, to: pane, before: before)
+        prune()
+    }
+
+    /// Float in Window. Returns the window it is in then.
+    @discardableResult public mutating func float(_ w: UUID) -> UUID? {
+        guard windows.contains(w) else { return nil }
+        if let g = group(of: w), self[g].windows == [w] { return g }
+        remove(w)
+        var p = DocPanes()
+        p.add(w, beside: nil)
+        floating.append(Floating(id: UUID(), panes: p))
+        return floating.last?.id
+    }
+    public mutating func floatAll() { for w in windows { float(w) } }
+
+    /// One of Arrange's layouts, of all the windows in the main one.
+    public mutating func arrange(_ a: DocPanes.Arrangement, active: UUID?) {
+        guard windows.count >= a.needs else { return }
+        for w in floating.flatMap(\.panes.windows) { main.add(w, beside: nil) }
+        floating = []
+        main.arrange(a, active: active)
+    }
+
+    /// Places for `n` floating windows edge to edge in an area (Tile), or one a step below and beside the other (Cascade).
+    public static func places(_ n: Int, cascade: Bool, in area: CGRect) -> [CGRect] {
+        guard n > 0 else { return [] }
+        if cascade {
+            let step: CGFloat = 28, fit = max(1, Int(min(area.width, area.height) * 0.35 / step))
+            let size = CGSize(width: (area.width * 0.65).rounded(), height: (area.height * 0.65).rounded())
+            return (0..<n).map { CGRect(x: area.minX + CGFloat($0 % fit) * step, y: area.minY + CGFloat($0 % fit) * step, width: size.width, height: size.height) }
+        }
+        var p = DocPanes()
+        for _ in 0..<n { p.add(UUID(), beside: nil) }
+        if n > 1 { p.arrange(.tile, active: nil) }
+        let f = p.frames(in: area.size)
+        return p.panes.compactMap { f[$0.id]?.offsetBy(dx: area.minX, dy: area.minY) }
     }
 }

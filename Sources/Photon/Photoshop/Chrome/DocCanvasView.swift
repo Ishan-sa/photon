@@ -946,7 +946,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     /// The other windows go along with the Hand and Zoom tools (Scroll All Windows, Zoom All Windows, or ⇧).
     private func carry(_ d: Drag, from before: DocViewState, at p: CGPoint, _ f: NSEvent.ModifierFlags) {
-        guard let session, session.panes.isTiled else { return }
+        guard let session, session.windows.shown.count > 1 else { return }
         switch d {
         case .pan where session.scrollAll || f.contains(.shift): session.carryView(from: before, area: bounds.size)
         case .zoom(_, let from, _) where session.zoomAll || f.contains(.shift): session.carryView(from: before, area: bounds.size, anchor: from)

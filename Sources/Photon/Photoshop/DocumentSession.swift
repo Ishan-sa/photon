@@ -9,10 +9,10 @@ final class DocumentSession {
     static let shared = DocumentSession()
 
     var documents: [DocumentModel] = [] { didSet { syncViews() } }
-    var activeID: UUID? { didSet { if let v = activeView { panes.show(v.id) } } }
+    var activeID: UUID? { didSet { if let v = activeView { windows.show(v.id) } } }
     /// The documents' windows, and how they lie (Arrange/DocViews.swift).
     var views: [DocView] = []
-    var panes = DocPanes()
+    var windows = DocWindows() { didSet { if windows.floating != oldValue.floating { DocFloats.shared.sync() } } }
     var activeViewID: UUID?
     var tabDrag: DocTabDrag?
     /// Scroll All Windows and Zoom All Windows, in the options bar.
@@ -79,17 +79,17 @@ final class DocumentSession {
     /// Takes a document out of the tabs (no prompts; `close` in the files extension asks first).
     func remove(_ doc: DocumentModel) {
         guard let i = documents.firstIndex(where: { $0.id == doc.id }) else { return }
-        let pane = activeView.flatMap { panes.pane(of: $0.id)?.id }
+        let pane = activeView.flatMap { windows.pane(of: $0.id)?.id }
         documents.remove(at: i)
         CloneSources.shared.forget(doc)
         guard activeID == doc.id else { return }
         // the tab that took its place, else the document next to it
-        if let v = view(panes.panes.first { $0.id == pane }?.front) { activate(v) } else { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
+        if let v = view(windows.front(of: pane)) { activate(v) } else { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
     }
 
     /// Next/previous tab (⌃Tab / ⌃⇧Tab).
     func cycleTabs(forward: Bool) {
-        let all = panes.windows
+        let all = windows.windows
         guard all.count > 1, let a = activeView, let i = all.firstIndex(of: a.id) else { return }
         if let v = view(all[(i + (forward ? 1 : all.count - 1)) % all.count]) { activate(v) }
     }
