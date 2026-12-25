@@ -473,6 +473,9 @@ public enum SmartFilterEngine {
         case .puppetWarp:
             return puppet(f, img, ctx)
 
+        case .perspectiveWarp:
+            return perspectiveWarp(f, img, ctx)
+
         case .lensCorrection:
             return LensCorrection.apply(f, img, ctx)
 

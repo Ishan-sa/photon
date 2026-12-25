@@ -200,7 +200,7 @@ enum InkSweep {
             .emboss: .adds("grey in every channel"), .highPass: .adds("grey in every channel"), .solarize: .adds("inverts each ink"), .extrude: .adds("shades each channel"),
             .addNoise: .adds("noise in every channel"), .oilPaint: .adds("its shine is in every channel"),
         ]
-        out += SmartFilterKind.allCases.filter { ![.liquify, .puppetWarp, .plugIn, .neural].contains($0) }.map { k in
+        out += SmartFilterKind.allCases.filter { ![.liquify, .puppetWarp, .perspectiveWarp, .plugIn, .neural].contains($0) }.map { k in
             c("filter", ["layer": "Art", "action": "add", "kind": .string(k.cliName)], filters[k] ?? .keeps, lab: SmartFilterKind.worksOnTheLook.contains(k) || [.tiles, .addNoise, .clouds, .fibers, .pointillize].contains(k) ? .adds("it makes blacks, whites or colours of its own") : .keeps)
         }
         out += [
@@ -211,6 +211,8 @@ enum InkSweep {
             c("liquify", ["layer": "Art", "action": "forward-warp", "at": "60,60,120,90", "set": ["size=60"]]),
             c("puppet_warp", ["layer": "Art", "pins": "20,20; 200,20; 120,80>130,100"]),
             c("puppet_warp", ["layer": "Placed", "pins": "20,20; 200,20; 120,80>130,100"], lab: .adds("the file is RGB"), after: [("add_layer", ["image": "$tif", "name": "Placed"])]),
+            c("perspective_warp", ["layer": "Art", "planes": "20,20 120,20 120,100 20,100", "pins": "120,20>135,30"]),
+            c("perspective_warp", ["layer": "Placed", "planes": "20,20 120,20 120,100 20,100", "pins": "120,20>135,30"], lab: .adds("the file is RGB"), after: [("add_layer", ["image": "$tif", "name": "Placed"])]),
             c("shadows_highlights", ["layer": "Art"]),
             c("neural", ["doc": "$doc", "action": "apply", "layer": "Art", "filter": .string(NeuralKind.allCases.first { !$0.isWaiting }!.rawValue)], .refuses("work in RGB and Grayscale documents")),
             c("hue_range", ["layer": "Hue", "action": "add", "at": "60,60,200,120", "range": "reds"], lab: .adds("an adjustment changes colours"), after: [("add_layer", ["adjustment": "hueSaturation", "name": "Hue"])]),

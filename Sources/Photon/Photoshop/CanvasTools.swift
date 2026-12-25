@@ -101,6 +101,7 @@ extension CanvasToolHandler {
     static func handler(for tool: PSTool, doc: DocumentModel) -> CanvasToolHandler? {
         if doc.transformState.isActive { return TransformToolHandler.shared }
         if PuppetWarpWorkspace.isActive(doc) { return PuppetToolHandler.shared }                // track 3: Edit ▸ Puppet Warp
+        if PerspectiveWarpWorkspace.isActive(doc) { return PerspectiveWarpToolHandler.shared }   // Edit ▸ Perspective Warp
         if BlurGalleryWorkspace.isActive(doc) { return tool == .hand || tool == .zoom ? nil : BlurGalleryToolHandler.shared }   // Filter ▸ Blur Gallery
         if ContentAwareScaleMode.isActive(doc) { return ContentAwareScaleHandler.shared }    // content-aware agent: ⌥⇧⌘C
         if let m = SkyReplacementDialog.current, m.doc === doc { return tool == .hand || tool == .zoom ? nil : SkyToolHandler.shared }   // Edit ▸ Sky Replacement

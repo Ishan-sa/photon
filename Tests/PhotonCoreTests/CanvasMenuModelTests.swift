@@ -15,15 +15,15 @@ struct CanvasMenuModelTests {
         let m = CanvasMenuModel.menu(s)
         #expect(titles(m) == ["Free Transform", "Scale", "Rotate", "Skew", "Distort", "Perspective", "Warp",
                               "Split Warp Horizontally", "Split Warp Vertically", "Split Warp Crosswise", "Remove Warp Split", "—",
-                              "Content-Aware Scale", "Puppet Warp", "—",
+                              "Content-Aware Scale", "Puppet Warp", "Perspective Warp", "—",
                               "Rotate 180°", "Rotate 90° Clockwise", "Rotate 90° Counter Clockwise", "—",
                               "Flip Horizontal", "Flip Vertical"])
-        #expect(m.items.filter { !$0.isSeparator && !["edit.contentAwareScale", "edit.puppetWarp", "transform.removeWarpSplit"].contains($0.id) }.allSatisfy { $0.enabled })
-        // Remove Warp Split needs Warp mode and a split line under the pointer; Puppet Warp a layer it works on
-        #expect(item(m, "transform.removeWarpSplit")?.enabled == false && item(m, "edit.puppetWarp")?.enabled == false)
-        s.warping = true; s.overWarpSplit = true; s.canPuppetWarp = true
+        #expect(m.items.filter { !$0.isSeparator && !["edit.contentAwareScale", "edit.puppetWarp", "edit.perspectiveWarp", "transform.removeWarpSplit"].contains($0.id) }.allSatisfy { $0.enabled })
+        // Remove Warp Split needs Warp mode and a split line under the pointer; Puppet Warp and Perspective Warp a layer they work on
+        #expect(item(m, "transform.removeWarpSplit")?.enabled == false && item(m, "edit.puppetWarp")?.enabled == false && item(m, "edit.perspectiveWarp")?.enabled == false)
+        s.warping = true; s.overWarpSplit = true; s.canPuppetWarp = true; s.canPerspectiveWarp = true
         #expect(item(CanvasMenuModel.menu(s), "transform.removeWarpSplit")?.enabled == true)
-        #expect(item(CanvasMenuModel.menu(s), "edit.puppetWarp")?.enabled == true)
+        #expect(item(CanvasMenuModel.menu(s), "edit.puppetWarp")?.enabled == true && item(CanvasMenuModel.menu(s), "edit.perspectiveWarp")?.enabled == true)
         s.warping = false; s.overWarpSplit = false
         #expect(item(m, "transform.free")?.shortcut?.symbol == "⌘T")
         #expect(item(m, "edit.contentAwareScale")?.shortcut?.symbol == "⌥⇧⌘C")

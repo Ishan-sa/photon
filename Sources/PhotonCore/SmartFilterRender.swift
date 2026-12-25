@@ -36,7 +36,7 @@ extension DocumentRenderPass {
         let key = "\(h.finalize())" as NSString
         if let hit = cache.drawn.object(forKey: key) { return hit.image }
         var ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
-        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .blurGallery || $0.kind == .adaptiveWideAngle || $0.lensProfile != nil || $0.kind.isRandom || $0.kind == .lensFlare || $0.kind == .displace || $0.kind == .plugIn }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
+        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .perspectiveWarp || $0.kind == .blurGallery || $0.kind == .adaptiveWideAngle || $0.lensProfile != nil || $0.kind.isRandom || $0.kind == .lensFlare || $0.kind == .displace || $0.kind == .plugIn }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
         ctx.picture = { [r] in r.fileImage(r.package.assetURL($0), raw: true) }
         ctx.lastResult = { [r, doc, s, canvas] in PlugInResults.image($0, l, in: doc, renderer: r, scale: s, canvas: canvas) }
         ctx.neural = { [r, doc, s, canvas] in NeuralFilters.image($0, l, in: doc, renderer: r, scale: s, canvas: canvas) }
@@ -46,7 +46,7 @@ extension DocumentRenderPass {
             if isLab, SmartFilterKind.worksOnTheLook.contains(f.kind) {
                 f.foreground = f.foreground.plain; f.background = f.background.plain
                 img = encode(DocKernels.decode(SmartFilterEngine.apply(f, to: DocKernels.encode(decodeLab(img)), ctx)))
-            } else if isLight, !f.kind.inFloat, f.kind != .liquify, f.kind != .puppetWarp {      // one these documents don't have, put on before
+            } else if isLight, !f.kind.inFloat, f.kind != .liquify, f.kind != .puppetWarp, f.kind != .perspectiveWarp {      // one these documents don't have, put on before
                 img = encode(DocKernels.decode(SmartFilterEngine.apply(f, to: DocKernels.encode(decode(img)), ctx)))
             } else {
                 if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
@@ -60,7 +60,7 @@ extension DocumentRenderPass {
         }
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
         // edges); ones that only move pixels leave them exactly as they were
-        if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp)) }) {
+        if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp && $0.kind != .perspectiveWarp)) }) {
             img = SmartFilterKernels.color("sfClampPremul" + (isLight ? SmartFilterKernels.open : ""), canvas, [img.cropped(to: canvas)]) ?? img
         }
         img = grayed(img)                                            // coloured noise, a Camera Raw tint

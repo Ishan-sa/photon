@@ -275,8 +275,8 @@ final class DocumentModel: Identifiable {
         redoStack.removeAll()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty || transformState.isActive || cropState.canStepBack || perspectiveCrop.canStepBack }
-    var canRedo: Bool { !redoStack.isEmpty }
+    var canUndo: Bool { PerspectiveWarpWorkspace.session(self).map { !$0.undone.isEmpty } ?? (!undoStack.isEmpty || transformState.isActive || cropState.canStepBack || perspectiveCrop.canStepBack) }
+    var canRedo: Bool { PerspectiveWarpWorkspace.session(self).map { !$0.redone.isEmpty } ?? !redoStack.isEmpty }
     var undoLabel: String? { undoStack.last?.label }
     var redoLabel: String? { redoStack.last?.label }
 
@@ -312,6 +312,7 @@ final class DocumentModel: Identifiable {
     }
 
     func undo() {
+        if PerspectiveWarpWorkspace.step(self, back: true) { return }                        // while warping: the last change there
         if cropState.stepBack() || perspectiveCrop.stepBack() { return }                      // while cropping: the box's last change
         guard settle(undoing: true), let s = undoStack.popLast() else { return }
         redoStack.append(Step(label: s.label, document: document, selection: selection, moved: s.moved))
@@ -322,6 +323,7 @@ final class DocumentModel: Identifiable {
     }
 
     func redo() {
+        if PerspectiveWarpWorkspace.step(self, back: false) { return }
         guard settle(), let s = redoStack.popLast() else { return }
         undoStack.append(Step(label: s.label, document: document, selection: selection, moved: s.moved))
         document = s.document

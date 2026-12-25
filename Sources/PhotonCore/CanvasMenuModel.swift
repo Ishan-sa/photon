@@ -120,6 +120,8 @@ public struct CanvasMenuState: Sendable {
     public var overWarpSplit = false
     /// Edit ▸ Puppet Warp applies to the active layer.
     public var canPuppetWarp = false
+    /// So does Edit ▸ Perspective Warp.
+    public var canPerspectiveWarp = false
     /// Move tool, Show Transform Controls on, the pointer inside the selected layers' box.
     public var insideTransformControls = false
     /// Layers Free Transform can work on are selected.
@@ -186,7 +188,7 @@ public enum CanvasMenuModel {
 
     // MARK: Free Transform
 
-    /// Photoshop's Free Transform menu (Perspective Warp is left out: Photon has none). The Split
+    /// Photoshop's Free Transform menu. The Split
     /// Warp items split where the menu was opened; Remove Warp Split takes the split line there.
     static func transform(_ s: CanvasMenuState) -> [CanvasMenuItem] {
         let can = s.transforming || s.canTransform
@@ -206,6 +208,7 @@ public enum CanvasMenuModel {
             sep,
             item("edit.contentAwareScale", "Content-Aware Scale", enabled: s.canContentAwareScale),
             item("edit.puppetWarp", "Puppet Warp", enabled: s.canPuppetWarp),
+            item("edit.perspectiveWarp", "Perspective Warp", enabled: s.canPerspectiveWarp),
             sep,
             item("transform.rotate180", "Rotate 180°", enabled: can),
             item("transform.rotateCW", "Rotate 90° Clockwise", enabled: can),

@@ -268,6 +268,7 @@ public enum Tools {
         + DocRasterizeTools.all // track 3: Layer ▸ Rasterize
         + DocShapeTools.all     // track 3: custom shapes
         + DocPuppetWarpTools.all   // track 3: Edit ▸ Puppet Warp
+        + DocPerspectiveWarpTools.all   // Edit ▸ Perspective Warp
         + DocPSDTools.all       // PSD export and import
         + DocActionTools.all    // actions
         + DocBlendTools.all     // blend modes

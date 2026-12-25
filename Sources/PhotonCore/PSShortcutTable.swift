@@ -497,6 +497,18 @@ public enum PSShortcutTable {
         e("puppet.deletePins", "Free Transform", "Puppet Warp: Delete Selected Pins", ["delete"], row: "Delete (Puppet Warp)", dispatched: false,
           context: "Puppet Warp", .new),
         e("puppet.hideMesh", "Free Transform", "Puppet Warp: Hide / Show Mesh", ["h"], row: "H (Puppet Warp)", dispatched: false, context: "Puppet Warp", .new),
+        // Edit ▸ Perspective Warp
+        e("perspective.commit", "Free Transform", "Perspective Warp: from Layout to Warp, then Commit", ["return"], row: "Return / Enter (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.cancel", "Free Transform", "Cancel Perspective Warp", ["esc"], row: "Esc", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.layout", "Free Transform", "Perspective Warp: Layout", ["l"], row: "L (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.warp", "Free Transform", "Perspective Warp: Warp", ["w"], row: "W (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.hideGrid", "Free Transform", "Perspective Warp: Hide / Show Grid", ["h"], row: "H (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.deletePlane", "Free Transform", "Perspective Warp: Delete Plane", ["delete"], row: "Delete (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        e("perspective.nudge", "Free Transform", "Perspective Warp: Nudge the Pin 1 / 10 px", ["left", "right", "up", "down", "shift+left", "shift+right", "shift+up", "shift+down"],
+          row: "Arrows / ⇧arrows (Perspective Warp)", dispatched: false, context: "Perspective Warp", .new),
+        gesture("perspective.straighten", "Free Transform", "Perspective Warp: Straighten a Side, or Free It", "⇧-click side (Warp)", .new,
+                "The side turns upright or level, whichever is nearer, and stays so (yellow) while pins are dragged."),
+        gesture("perspective.stretch", "Free Transform", "Perspective Warp: Make a Plane Longer or Shorter", "⇧-drag side (Layout)", .new),
     ]
 
     static let move: [PSShortcut] = [

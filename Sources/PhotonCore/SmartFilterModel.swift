@@ -39,6 +39,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case liquify
     // Edit ▸ Puppet Warp on a smart object (track 3; the pins are in `SmartFilter.puppet`)
     case puppetWarp
+    // Edit ▸ Perspective Warp on a smart object (the planes are in `SmartFilter.perspectiveWarp`; PerspectiveWarp.swift)
+    case perspectiveWarp
     // Filter ▸ Lens Correction (Custom tab in `values`, Auto Correction's profile in `SmartFilter.lensProfile`)
     case lensCorrection
     // Image ▸ Adjustments ▸ Shadows/Highlights (ShadowsHighlights.swift)
@@ -109,6 +111,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .extrude: "Extrude"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
+        case .perspectiveWarp: "Perspective Warp"
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Shadows/Highlights"
         case .blurGallery: "Blur Gallery"
@@ -131,6 +134,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .mosaic, .colorHalftone, .crystallize, .facet, .fragment, .mezzotint, .pointillize: "Pixelate"
         case .liquify: "Liquify"
         case .puppetWarp: "Puppet Warp"
+        case .perspectiveWarp: "Perspective Warp"
         case .lensCorrection: "Lens Correction"
         case .shadowsHighlights: "Adjustments"
         case .blurGallery: "Blur Gallery"
@@ -183,7 +187,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
 
     /// Whether choosing it opens a dialog (Find Edges applies at once, as in Photoshop; Liquify
     /// opens its workspace).
-    public var hasDialog: Bool { !params.isEmpty || self == .liquify || self == .puppetWarp }
+    public var hasDialog: Bool { !params.isEmpty || self == .liquify || self == .puppetWarp || self == .perspectiveWarp }
 
     /// The settings, in the dialog's order, with Photoshop's defaults.
     public var params: [SmartFilterParam] {
@@ -243,7 +247,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("angle", "Angle", -360, 360, 135, unit: "°"),
                     P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
-        case .findEdges, .liquify, .puppetWarp, .plugIn, .neural:
+        case .findEdges, .liquify, .puppetWarp, .perspectiveWarp, .plugIn, .neural:
             return []
         case .shadowsHighlights:
             return ShadowsHighlights.params
@@ -360,6 +364,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var liquify: LiquifyMesh?
     /// Puppet Warp's mesh settings and pins (nil for other kinds). See PuppetWarp.swift.
     public var puppet: PuppetWarp?
+    /// Perspective Warp's planes and pins (nil for other kinds). See PerspectiveWarp.swift.
+    public var perspectiveWarp: PerspectiveWarp?
     /// Lens Correction's lens profile (Auto Correction tab): its identity and resolved
     /// coefficients (nil for other kinds and for no profile). See LensProfileCorrection.swift.
     public var lensProfile: LensProfileCorrection?
@@ -401,6 +407,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         opacity = min(max((try? c.decodeIfPresent(Double.self, forKey: .opacity)) ?? 1, 0), 1)
         liquify = kind == .liquify ? (try? c.decodeIfPresent(LiquifyMesh.self, forKey: .liquify)) ?? nil : nil
         puppet = kind == .puppetWarp ? (try? c.decodeIfPresent(PuppetWarp.self, forKey: .puppet)) ?? nil : nil
+        perspectiveWarp = kind == .perspectiveWarp ? (try? c.decodeIfPresent(PerspectiveWarp.self, forKey: .perspectiveWarp)) ?? nil : nil
         blurGallery = kind == .blurGallery ? (try? c.decodeIfPresent(BlurGallery.self, forKey: .blurGallery)) ?? nil : nil
         wideAngle = kind == .adaptiveWideAngle ? (try? c.decodeIfPresent(WideAngle.self, forKey: .wideAngle)) ?? nil : nil
         displaceMap = kind == .displace ? ((try? c.decodeIfPresent(DisplaceMap.self, forKey: .displaceMap)) ?? nil).flatMap { DisplaceMap.validAsset($0.assetID) ? $0 : nil } : nil
@@ -427,6 +434,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var summary: String {
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
         if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
+        if kind == .perspectiveWarp { return perspectiveWarp?.summary ?? "no planes" }
         if kind == .neural { return neural?.summary ?? "no filters" }
         let s = params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }

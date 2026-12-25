@@ -43,6 +43,7 @@ import PhotonCore
         await VanishingHarness.run(a)                 // Filter ▸ Vanishing Point (VanishingPoint/)
         await TimelineHarness.run(a)                  // Window ▸ Timeline (Timeline/)
         await WideAngleHarness.run(a)                 // Filter ▸ Adaptive Wide Angle (WideAngle/)
+        await PerspectiveWarpHarness.run(a)           // Edit ▸ Perspective Warp (Transform/)
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
         await ScriptsHarness.run(a)                   // File ▸ Scripts, Stack Mode, the rest of Automate (Scripts/)

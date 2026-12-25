@@ -103,7 +103,7 @@ enum DocFloatTools {
     /// Commands for 8 and 16 bits only, by their names in Photoshop.
     static let without: [String: String] = [
         "doc liquify": "Liquify", "doc generative-fill": "Generative Fill", "doc generate-image": "Generate Image", "doc content-aware-fill": "Content-Aware Fill",
-        "doc content-aware-scale": "Content-Aware Scale", "doc content-aware-move": "Content-Aware Move", "doc puppet-warp": "Puppet Warp", "doc sky-replace": "Sky Replacement",
+        "doc content-aware-scale": "Content-Aware Scale", "doc content-aware-move": "Content-Aware Move", "doc puppet-warp": "Puppet Warp", "doc perspective-warp": "Perspective Warp", "doc sky-replace": "Sky Replacement",
         "doc neural": "Neural Filters", "doc vanishing-point": "Vanishing Point", "doc shadows-highlights": "Shadows/Highlights", "doc replace-color": "Replace Color",
         "doc match-color": "Match Color", "doc equalize": "Equalize", "doc apply-image": "Apply Image", "doc calculations": "Calculations", "doc color-lookup": "Color Lookup",
         "doc auto": "Auto Tone, Auto Contrast and Auto Color",
