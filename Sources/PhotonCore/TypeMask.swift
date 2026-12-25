@@ -18,7 +18,7 @@ public enum TypeMask {
         ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: H)
             .concatenating(t.transform.affine(content: lay.size))
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: canvas.height)))
-        lay.draw(in: ctx, flipHeight: H)
+        lay.draw(in: ctx, flipHeight: H, placed: t.transform.affine(content: lay.size))
         return ctx.makeImage()
     }
 

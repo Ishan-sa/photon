@@ -642,20 +642,37 @@ public final class TypeLayout: @unchecked Sendable {
 
     // MARK: Drawing
 
+    /// Sharp and None stand each line on the nearest whole canvas pixel, as Photoshop does (measured on the
+    /// pixels it keeps in its files: across, letters stay where they fall, and Smooth moves in neither
+    /// direction). nil: the lines stay where the layout has them.
+    func lineSnap(_ m: CGAffineTransform) -> ((CGFloat) -> CGFloat)? {
+        guard content.antiAlias == .sharp || content.antiAlias == .none, !vertical, along == nil, content.warp == nil,
+              Self.upright(m) else { return nil }
+        return { y in ((y * m.d + m.ty).rounded() - m.ty) / m.d }
+    }
+
+    /// Neither turned, skewed nor flipped.
+    static func upright(_ m: CGAffineTransform) -> Bool { abs(m.b) < 1e-9 && abs(m.c) < 1e-9 && m.a > 1e-6 && m.d > 1e-6 }
+
     /// Draws the visible lines into a y-up context whose user space is content px with
-    /// y flipped: a content point (x, y) lands at (x, flipHeight − y).
-    public func draw(in ctx: CGContext, flipHeight H: CGFloat) {
+    /// y flipped: a content point (x, y) lands at (x, flipHeight − y). `placed`: content px to canvas px
+    /// where the letters will stand, for the anti-alias modes that keep their lines on whole pixels.
+    public func draw(in ctx: CGContext, flipHeight H: CGFloat, placed: CGAffineTransform? = nil) {
         ctx.saveGState()
         ctx.setShouldAntialias(content.antiAlias != .none)
         ctx.setAllowsFontSmoothing(false)
-        ctx.setShouldSubpixelPositionFonts(content.antiAlias != .sharp && content.antiAlias != .none)
+        let hard = content.antiAlias == .none, snap = placed.flatMap(lineSnap)
+        ctx.setShouldSubpixelPositionFonts(!hard)
+        // left on, letters stand on whole pixels: up to a pixel below where the layout (and Convert to Shape) has them
+        ctx.setShouldSubpixelQuantizeFonts(hard)
         ctx.textMatrix = .identity
         if let along { along.draw(in: ctx, flipHeight: H) }
         for p in pieces {
             for run in CTLineGetGlyphRuns(p.ct) as! [CTRun] {
                 let attrs = CTRunGetAttributes(run) as NSDictionary
                 let shift = (attrs[Self.shiftKey.rawValue] as? CGFloat) ?? 0
-                let y = H - p.origin.y + shift
+                let base = p.origin.y - shift, y = H - (snap?(base) ?? base)
+                ctx.textMatrix = CTRunGetTextMatrix(run)                 // its Horizontal and Vertical Scale and Faux Italic
                 ctx.textPosition = CGPoint(x: p.origin.x, y: y)
                 CTRunDraw(run, ctx, CFRange(location: 0, length: 0))
                 let under = attrs[Self.underlineKey.rawValue] != nil, strike = attrs[Self.strikeKey.rawValue] != nil
@@ -663,8 +680,7 @@ public final class TypeLayout: @unchecked Sendable {
                 let f = font as! CTFont
                 let n = CTRunGetGlyphCount(run)
                 guard n > 0 else { continue }
-                var first = CGPoint.zero
-                CTRunGetPositions(run, CFRange(location: 0, length: 1), &first)
+                let first = Self.positions(run, CFRange(location: 0, length: 1))[0]
                 let w = CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), nil, nil, nil))
                 let th = max(CTFontGetUnderlineThickness(f), CTFontGetSize(f) / 18)
                 if let c = attrs[kCTForegroundColorAttributeName as String] { ctx.setFillColor(c as! CGColor) }
@@ -677,6 +693,18 @@ public final class TypeLayout: @unchecked Sendable {
             }
         }
         ctx.restoreGState()
+    }
+
+    /// Where a run's glyphs stand on its line. Core Text gives the positions before the run's own
+    /// matrix (Horizontal and Vertical Scale, Faux Italic); the advances have it already.
+    static func positions(_ run: CTRun, _ range: CFRange) -> [CGPoint] {
+        let n = range.length
+        guard n > 0 else { return [] }
+        var p = [CGPoint](repeating: .zero, count: n)
+        CTRunGetPositions(run, range, &p)
+        var m = CTRunGetTextMatrix(run)
+        m.tx = 0; m.ty = 0
+        return m.isIdentity ? p : p.map { $0.applying(m) }
     }
 
     // MARK: Outlines
@@ -693,9 +721,9 @@ public final class TypeLayout: @unchecked Sendable {
                 let f = fo as! CTFont
                 let shift = (attrs[Self.shiftKey.rawValue] as? CGFloat) ?? 0
                 let n = CTRunGetGlyphCount(run)
-                var glyphs = [CGGlyph](repeating: 0, count: n), pos = [CGPoint](repeating: .zero, count: n)
+                var glyphs = [CGGlyph](repeating: 0, count: n)
                 CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
-                CTRunGetPositions(run, CFRange(location: 0, length: 0), &pos)
+                let pos = Self.positions(run, CFRange(location: 0, length: n))
                 for i in 0..<n {
                     var m = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: p.origin.x + pos[i].x, ty: p.origin.y - shift - pos[i].y)
                     if let gp = CTFontCreatePathForGlyph(f, glyphs[i], &m), !gp.isEmpty { out.append(gp) }

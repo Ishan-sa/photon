@@ -126,6 +126,7 @@ struct PathLine {
             ctx.translateBy(x: q.point.x, y: H - q.point.y)
             ctx.rotate(by: -(q.angle + l.turn))
             let up = Self.shift(l.run) - l.origin.y
+            ctx.textMatrix = CTRunGetTextMatrix(l.run)
             ctx.textPosition = CGPoint(x: l.origin.x, y: up)
             CTRunDraw(l.run, ctx, l.glyphs)
             let bars = Self.bars(l)
@@ -158,8 +159,9 @@ struct PathLine {
             let q = place((l.from + l.to) / 2), up = Self.shift(l.run) - l.origin.y
             // letter space (y up from the baseline) to content px
             let toContent = CGAffineTransform(translationX: q.point.x, y: q.point.y).rotated(by: q.angle + l.turn).scaledBy(x: 1, y: -1)
-            var g = [CGGlyph](repeating: 0, count: n), pos = [CGPoint](repeating: .zero, count: n)
-            CTRunGetGlyphs(l.run, l.glyphs, &g); CTRunGetPositions(l.run, l.glyphs, &pos)
+            var g = [CGGlyph](repeating: 0, count: n)
+            CTRunGetGlyphs(l.run, l.glyphs, &g)
+            let pos = TypeLayout.positions(l.run, l.glyphs)
             for i in 0..<n {
                 var m = CGAffineTransform(translationX: l.origin.x + pos[i].x, y: up + pos[i].y).concatenating(toContent)
                 if let p = CTFontCreatePathForGlyph(f, g[i], &m), !p.isEmpty { out.append(p) }
@@ -238,9 +240,10 @@ extension TypeLayout {
             for run in CTLineGetGlyphRuns(line) as! [CTRun] {
                 let n = CTRunGetGlyphCount(run)
                 guard n > 0 else { continue }
-                var pos = [CGPoint](repeating: .zero, count: n), adv = [CGSize](repeating: .zero, count: n), idx = [CFIndex](repeating: 0, count: n)
+                var adv = [CGSize](repeating: .zero, count: n), idx = [CFIndex](repeating: 0, count: n)
                 let all = CFRange(location: 0, length: 0)
-                CTRunGetPositions(run, all, &pos); CTRunGetAdvances(run, all, &adv); CTRunGetStringIndices(run, all, &idx)
+                let pos = Self.positions(run, CFRange(location: 0, length: n))
+                CTRunGetAdvances(run, all, &adv); CTRunGetStringIndices(run, all, &idx)
                 let rr = CTRunGetStringRange(run), runEnd = rr.location + rr.length
                 var ra: CGFloat = 0, rd: CGFloat = 0
                 _ = CTRunGetTypographicBounds(run, all, &ra, &rd, nil)

@@ -1109,13 +1109,26 @@ final class DocumentRenderPass {
             let t = numbers(content)
             // vector type: drawn at the scale it is shown at (above 100% too), never resampled up
             let lay = TypeLayout.cached(t, ppi: doc.canvas.ppi)
-            let size = lay.size, rect = lay.rasterRect
-            let rt = DocumentRenderer.textBucket(need, area: rect.width * rect.height)
+            let size = lay.size
+            var rect = lay.rasterRect
             var key = t
             key.transform = LayerTransform(x: 0, y: 0)
             key.warp = nil   // the warp bends the drawn text afterwards
             var hh = Hasher()
             let wide = doc.canvas.pixelFormat.wide
+            if let on = onPixels(t, size: size, rect: rect, need: need) {
+                let A = t.transform.affine(content: size), snaps = lay.lineSnap(A) != nil
+                hh.combine("text on pixels"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(wide)
+                hh.combine(on.w); hh.combine(on.h)
+                for v in [on.to.a, on.to.d, on.to.tx, on.to.ty] + (snaps ? [A.d, A.ty - A.ty.rounded(.down)] : []) { hh.combine((v * 4096).rounded()) }
+                let img = drawn(hh.finalize(), cost: on.w * on.h * (wide ? 8 : 4)) {
+                    LayerRaster.text(t, ppi: doc.canvas.ppi, w: on.w, h: on.h, to: on.to, placed: A, wide: wide)
+                }
+                return Raster(image: img, rect: on.rect, size: size, transform: t.transform, own: nil)
+            }
+            let rt = DocumentRenderer.textBucket(need, area: rect.width * rect.height)
+            // whole pixels of the picture: its edge falls between two otherwise, and the letters are stretched to it
+            rect.size = CGSize(width: (rect.width * rt).rounded(.up) / rt, height: (rect.height * rt).rounded(.up) / rt)
             hh.combine("text"); hh.combine(key); hh.combine(doc.canvas.ppi); hh.combine(rt); hh.combine(wide)
             let img = drawn(hh.finalize(), cost: Int(rect.width * rect.height * rt * rt * (wide ? 8 : 4))) {
                 LayerRaster.text(t, ppi: doc.canvas.ppi, rect: rect, r: rt, wide: wide)
@@ -1153,6 +1166,22 @@ final class DocumentRenderPass {
         default:
             return nil
         }
+    }
+
+    /// Type that stands upright is drawn on the very pixels it's shown on, not on its own and then moved
+    /// between them, which softens it: the picture's size, what takes content px to it (y up) and the
+    /// content px it covers. nil: turned, bent or too big.
+    private func onPixels(_ t: TextContent, size: CGSize, rect: CGRect, need: CGFloat) -> (w: Int, h: Int, to: CGAffineTransform, rect: CGRect)? {
+        let tr = t.transform
+        guard t.warp == nil, !tr.isWarped, !tr.isDistorted, abs(need - s * Self.placementScale(tr, content: size)) < 1e-9 * max(need, 1) else { return nil }
+        let A = tr.affine(content: size)
+        guard TypeLayout.upright(A) else { return nil }
+        let m = A.concatenating(CGAffineTransform(a: s, b: 0, c: 0, d: -s, tx: 0, ty: s * CGFloat(doc.canvas.height)))
+        let on = rect.applying(m)
+        guard on.width * on.height <= 24_000_000, abs(on.midX) < 1e7, abs(on.midY) < 1e7 else { return nil }
+        let px = on.integral
+        guard px.width >= 1, px.height >= 1 else { return nil }
+        return (Int(px.width), Int(px.height), m.concatenating(CGAffineTransform(translationX: -px.minX, y: -px.minY)), px.applying(m.inverted()))
     }
 
     private func drawn(_ key: Int, cost: Int, _ make: () -> CIImage) -> CIImage {

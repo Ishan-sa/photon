@@ -217,4 +217,145 @@ import Testing
         #expect(lay.size.height > lay.size.width)
         #expect(lay.caret(at: 1).0.y > lay.caret(at: 0).0.y)
     }
+
+    // MARK: Horizontal and Vertical Scale, Faux Italic
+
+    /// The box of what's drawn, px (top-left origin), and the box of the outlines.
+    func ink(_ t: TextContent) throws -> (drawn: CGRect, outlines: CGRect) {
+        let lay = TypeLayout(t, ppi: 72)
+        let c = try #require(CGContext(data: nil, width: 500, height: 400, bitsPerComponent: 8, bytesPerRow: 2000, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        c.translateBy(x: 100, y: 0)
+        lay.draw(in: c, flipHeight: 300)
+        let image = try #require(c.makeImage())
+        let drawn = try #require(LayerRaster.visibleRect(image)).offsetBy(dx: -100, dy: -100)
+        return (drawn, lay.glyphPaths().reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) })
+    }
+    func near(_ a: CGRect, _ b: CGRect, _ by: CGFloat = 1.5) -> Bool {
+        abs(a.minX - b.minX) <= by && abs(a.maxX - b.maxX) <= by && abs(a.minY - b.minY) <= by && abs(a.maxY - b.maxY) <= by
+    }
+
+    @Test func scaledLettersAreDrawnScaled() throws {
+        let plain = try ink(point([run("Hill")]))
+        #expect(near(plain.drawn, plain.outlines))
+        var r = run("Hill"); r.horizontalScale = 150
+        let wide = try ink(point([r]))
+        #expect(near(wide.drawn, wide.outlines) && abs(wide.drawn.width - plain.drawn.width * 1.5) < 2 && abs(wide.drawn.height - plain.drawn.height) < 1.5, "\(wide)")
+        r.horizontalScale = 100; r.verticalScale = 50
+        let low = try ink(point([r]))
+        #expect(near(low.drawn, low.outlines) && abs(low.drawn.height - plain.drawn.height / 2) < 1.5 && abs(low.drawn.width - plain.drawn.width) < 1.5, "\(low)")
+        r.verticalScale = 100; r.fauxItalic = true
+        let slanted = try ink(point([r]))
+        #expect(near(slanted.drawn, slanted.outlines) && slanted.drawn.maxX - plain.drawn.maxX > 4, "\(slanted)")
+    }
+
+    @Test func mixedScalesKeepTheirPlaces() throws {
+        var a = run("Wide"), c = run("Mill"); a.horizontalScale = 140; c.horizontalScale = 60; c.underline = true
+        let t = point([a, run("open"), c]), lay = TypeLayout(t, ppi: 72), i = try ink(t)
+        #expect(near(i.drawn, i.outlines) && abs(i.drawn.maxX - lay.size.width) < 2)
+        // each letter starts between its caret and the next one's
+        let glyphs = lay.glyphPaths().filter { $0.boundingBoxOfPath.height > 6 }
+        #expect(glyphs.count == 12)
+        for (n, g) in glyphs.enumerated() {
+            let b = g.boundingBoxOfPath
+            #expect(b.midX > lay.caret(at: n).0.x && b.midX < lay.caret(at: n + 1).0.x, "letter \(n)")
+        }
+    }
+
+    @Test func scaledTypeOnAPath() throws {
+        func along(_ h: Double) throws -> (drawn: CGRect, outlines: CGRect) {
+            var r = run("Hill"); r.horizontalScale = h
+            var t = point([r])
+            t.path = TextPath(path: .polygon([CGPoint(x: 0, y: 0), CGPoint(x: 390, y: 0)], closed: false), kind: .onPath, start: 0, end: 1)
+            return try ink(t)
+        }
+        let plain = try along(100), wide = try along(150)
+        #expect(near(plain.drawn, plain.outlines) && near(wide.drawn, wide.outlines), "\(plain) \(wide)")
+        #expect(abs(wide.drawn.width - plain.drawn.width * 1.5) < 2, "\(plain.drawn) \(wide.drawn)")
+    }
+
+    /// Smooth type stands where its outlines do, wherever its baseline falls between pixels.
+    @Test func typeStandsOnItsOutlines() throws {
+        func middle(_ d: (CGContext) -> Void) throws -> CGPoint {
+            let c = try #require(CGContext(data: nil, width: 300, height: 120, bitsPerComponent: 8, bytesPerRow: 1200, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            d(c)
+            let p = try #require(c.data).assumingMemoryBound(to: UInt8.self)
+            var x = 0.0, y = 0.0, n = 0.0
+            for j in 0..<120 { for i in 0..<300 { let a = Double(p[(j * 300 + i) * 4 + 3]); x += a * Double(i); y += a * Double(j); n += a } }
+            return CGPoint(x: x / n, y: y / n)
+        }
+        for (font, size) in [("Helvetica", 24.0), ("Georgia", 40), ("HelveticaNeue", 31)] {
+            for f in [0.0, 0.3, 0.5, 0.8] {
+                var t = point([run("Sold on", size: size, font: font)])
+                t.antiAlias = .smooth
+                let lay = TypeLayout(t, ppi: 72)
+                let drawn = try middle { c in c.translateBy(x: f, y: 0); lay.draw(in: c, flipHeight: 100 + f) }
+                let outlines = try middle { c in
+                    c.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: f, ty: 100 + f))
+                    for g in lay.glyphPaths() { c.addPath(g) }
+                    c.fillPath()
+                }
+                #expect(drawn.distance(to: outlines) < 0.15, "\(font) \(size) at \(f): \(drawn) \(outlines)")
+            }
+        }
+    }
+
+    /// Sharp: the baseline on the nearest whole pixel of the canvas, the letters across where they fall.
+    /// Smooth: just where the layer is. Both at the layer's own place, whatever the zoom.
+    @Test func renderedTypeStandsWherePhotoshopPutsIt() throws {
+        let kit = try PixelAdjustTests()
+        let size = CGSize(width: 260, height: 120)
+        func middle(_ t: TextContent, scale: Double) throws -> CGPoint {
+            let l = DocLayer(.text(t)), d = PhotonDocument(canvas: DocCanvas(width: 260, height: 120, ppi: 72), layers: [l])
+            let w = Int(size.width * scale), h = Int(size.height * scale), box = CGRect(x: 0, y: 0, width: w, height: h)
+            let cg = try #require(kit.renderer.cgImage(kit.renderer.render(d, layers: [l.id], scale: scale).composited(over: CIImage(color: .clear)).cropped(to: box), colorSpace: .sRGB))
+            let c = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            c.draw(cg, in: box)
+            let p = try #require(c.data).assumingMemoryBound(to: UInt8.self)
+            var x = 0.0, y = 0.0, n = 0.0
+            for j in 0..<h { for i in 0..<w { let a = Double(p[(j * w + i) * 4 + 3]); x += a * (Double(i) + 0.5); y += a * (Double(j) + 0.5); n += a } }
+            return CGPoint(x: x / n / scale, y: y / n / scale)
+        }
+        func outlines(_ t: TextContent) throws -> (CGPoint, CGFloat) {
+            let lay = TypeLayout(t, ppi: 72), A = t.transform.affine(content: lay.size)
+            let c = try #require(CGContext(data: nil, width: 2080, height: 960, bitsPerComponent: 8, bytesPerRow: 2080, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            c.setFillColor(gray: 1, alpha: 1)
+            c.concatenate(A.concatenating(CGAffineTransform(a: 8, b: 0, c: 0, d: -8, tx: 0, ty: 960)))
+            for g in lay.glyphPaths() { c.addPath(g) }
+            c.fillPath()
+            let p = try #require(c.data).assumingMemoryBound(to: UInt8.self)
+            var x = 0.0, y = 0.0, n = 0.0
+            for j in 0..<960 { for i in 0..<2080 { let a = Double(p[j * 2080 + i]); x += a * (Double(i) + 0.5); y += a * (Double(j) + 0.5); n += a } }
+            return (CGPoint(x: x / n / 8, y: y / n / 8), CGPoint(x: 0, y: lay.lines[0].baseline).applying(A).y)
+        }
+        for (mode, at, by) in [(TextAntiAlias.smooth, CGPoint(x: 130.3, y: 60.4), 1.0), (.smooth, CGPoint(x: 129.6, y: 59.85), 1.37),
+                               (.sharp, CGPoint(x: 130.3, y: 60.4), 1), (.sharp, CGPoint(x: 129.6, y: 59.85), 1.37), (.sharp, CGPoint(x: 130, y: 60.1), 0.8)] {
+            var t = TextContent(runs: [run("Sold on", size: 31, font: "Helvetica")], transform: LayerTransform(x: at.x, y: at.y))
+            t.transform.scaleX = by; t.transform.scaleY = by; t.antiAlias = mode
+            let (o, base) = try outlines(t), down = mode == .sharp ? base.rounded() - base : 0
+            for scale in [1.0, 2, 0.5] {
+                let m = try middle(t, scale: scale)
+                #expect(abs(m.x - o.x) < 0.2 && abs(m.y - (o.y + down)) < 0.2, "\(mode) at \(at) × \(by), shown at \(scale): \(m), outlines \(o) + \(down)")
+            }
+        }
+    }
+
+    /// Between two pixels, type is as crisp as on one: drawn there, not drawn and then moved.
+    @Test func typeIsNotSoftenedBetweenPixels() throws {
+        let kit = try PixelAdjustTests()
+        func ink(_ x: Double) throws -> Double {
+            var r = run("llllllll", size: 40, font: "Helvetica-Bold"); r.color = .black
+            let l = DocLayer(.text(TextContent(runs: [r], transform: LayerTransform(x: x, y: 60.5))))
+            let d = PhotonDocument(canvas: DocCanvas(width: 260, height: 120, ppi: 72), layers: [l])
+            let cg = try #require(kit.renderer.cgImage(kit.renderer.render(d, layers: [l.id], scale: 1).composited(over: CIImage(color: .clear)).cropped(to: d.canvasRect), colorSpace: .sRGB))
+            let c = try #require(CGContext(data: nil, width: 260, height: 120, bitsPerComponent: 8, bytesPerRow: 1040, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: 260, height: 120))
+            let p = try #require(c.data).assumingMemoryBound(to: UInt8.self)
+            // how much of the ink is in the soft edges
+            var soft = 0.0, all = 0.0
+            for i in 0..<260 * 120 { let a = Double(p[i * 4 + 3]) / 255; all += a; soft += a * (1 - a) }
+            return soft / all
+        }
+        let on = try ink(130), between = try ink(130.5)
+        #expect(abs(between - on) < 0.05, "\(on) \(between)")
+    }
 }

@@ -94,6 +94,16 @@ enum LayerRaster {
         return encoded(cg)
     }
 
+    /// The text drawn straight onto the pixels it's shown on: `m` takes content px (y down) to the
+    /// picture's (y up), `placed` to the canvas's.
+    static func text(_ t: TextContent, ppi: Double, w: Int, h: Int, to m: CGAffineTransform, placed: CGAffineTransform, wide: Bool) -> CIImage {
+        guard let ctx = rgbaContext(w, h, wide: wide) else { return CIImage.empty() }
+        ctx.concatenate(CGAffineTransform(scaleX: 1, y: -1).concatenating(m))
+        TypeLayout.cached(t, ppi: ppi).draw(in: ctx, flipHeight: 0, placed: placed)
+        guard let cg = ctx.makeImage() else { return CIImage.empty() }
+        return encoded(cg)
+    }
+
     // MARK: Paths
 
     /// Draws `v` white on black at `w`×`h`, honouring each subpath's path operation.
