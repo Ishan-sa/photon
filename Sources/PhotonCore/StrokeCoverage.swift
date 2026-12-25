@@ -177,11 +177,8 @@ enum StrokeCoverage {
         /// A copy of `box` from a bitmap of `area`.
         private func cut(_ c: CGContext, _ box: CGRect) -> CGImage? {
             let b = box.intersection(area)
-            guard b == box, let data = c.data else { return nil }
-            let bytes = c.bitsPerPixel / 8
-            let from = data + Int(area.maxY - box.maxY) * c.bytesPerRow + Int(box.minX - area.minX) * bytes
-            return CGContext(data: from, width: Int(box.width), height: Int(box.height), bitsPerComponent: c.bitsPerComponent,
-                             bytesPerRow: c.bytesPerRow, space: LayerRaster.gray, bitmapInfo: c.bitmapInfo.rawValue)?.makeImage()
+            guard b == box else { return nil }
+            return c.part(CGRect(x: box.minX - area.minX, y: area.maxY - box.maxY, width: box.width, height: box.height), space: LayerRaster.gray)
         }
     }
 

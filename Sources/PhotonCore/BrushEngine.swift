@@ -536,15 +536,8 @@ public final class BrushBuild {
     /// The coverage over `box` (px of the layer, top-left origin), and the dabs' colours when they have their own.
     public func picture(_ box: CGRect) -> (mask: CGImage, colour: CGImage?)? {
         settle()
-        guard let m = Self.cut(shown, box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) else { return nil }
-        return (m, shownTint.flatMap { Self.cut($0, box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) })
-    }
-
-    private static func cut(_ c: CGContext, _ b: CGRect) -> CGImage? {
-        guard b.minX >= 0, b.minY >= 0, b.maxX <= CGFloat(c.width), b.maxY <= CGFloat(c.height), b.width >= 1, b.height >= 1, let data = c.data else { return nil }
-        let from = data + Int(b.minY) * c.bytesPerRow + Int(b.minX) * c.bitsPerPixel / 8
-        return CGContext(data: from, width: Int(b.width), height: Int(b.height), bitsPerComponent: 8, bytesPerRow: c.bytesPerRow,
-                         space: c.colorSpace ?? LayerRaster.gray, bitmapInfo: c.bitmapInfo.rawValue)?.makeImage()
+        guard let m = shown.part(box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) else { return nil }
+        return (m, shownTint.flatMap { $0.part(box.offsetBy(dx: -CGFloat(x0), dy: -CGFloat(y0))) })
     }
 }
 

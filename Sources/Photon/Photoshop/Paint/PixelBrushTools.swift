@@ -143,7 +143,7 @@ extension PSTool {
 
     /// Blur / Sharpen: more of the filtered picture shows (dabs in preview px, y down).
     func stamp(_ dabs: [CGPoint], radius: CGFloat) {
-        guard let cov, let gradient, let filtered, let data = cov.data else { return }
+        guard let cov, let gradient, let filtered else { return }
         let H = CGFloat(cov.height), full = CGRect(x: 0, y: 0, width: cov.width, height: cov.height)
         for c in dabs {
             let q = CGPoint(x: c.x, y: H - c.y)
@@ -152,10 +152,7 @@ extension PSTool {
         shown.replace(PixelBrush.box(dabs, radius: radius, within: full)) { ctx, a in
             let here = CGRect(origin: .zero, size: a.size)
             // only this part of the coverage is copied
-            guard let part = filtered.cropping(to: a),
-                  let m = CGContext(data: data + Int(a.minY) * cov.bytesPerRow + Int(a.minX), width: Int(a.width), height: Int(a.height), bitsPerComponent: 8,
-                                    bytesPerRow: cov.bytesPerRow, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage()
-            else { return }
+            guard let part = filtered.cropping(to: a), let m = cov.part(a) else { return }
             ctx.clip(to: here, mask: m)
             ctx.draw(part, in: here)
         }
