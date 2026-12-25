@@ -312,6 +312,7 @@ final class DocumentModel: Identifiable {
         func at(_ p: CGPoint) -> CGPoint { let q = map.apply(Double(p.x), Double(p.y)); return CGPoint(x: q.x, y: q.y) }
         ruler = ruler?.mapped(at)
         ColorSamplers.shared.map(self, at)
+        CloneSources.shared.map(self, at)
         for v in DocCanvasNSView.live.allObjects where v.doc === self { v.canvasMoved(by: map) }
     }
 

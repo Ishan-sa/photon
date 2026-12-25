@@ -389,14 +389,16 @@ struct GrayCrossing {
 
     /// Remove's patches as grey pictures of the document's own.
     mutating func retouch(_ r: Retouch) throws -> Retouch {
-        var out = r
-        for k in out.fills.indices {
-            let url = package.assetURL(out.fills[k].file)
-            guard let img = CIImage(contentsOf: url) else { continue }
+        var out = r, made: [String: String] = [:]
+        func grey(_ file: String) throws -> String {
+            if let m = made[file] { return m }
             let g = GrayProfile.gamma22
-            guard let cg = DocumentPixels.cgImage(g.decode(g.encode(img)), .legacy) else { continue }
-            out.fills[k].file = try package.addAsset(image: cg, format: .asGiven)
+            guard let img = CIImage(contentsOf: package.assetURL(file)), let cg = DocumentPixels.cgImage(g.decode(g.encode(img)), .legacy) else { return file }
+            made[file] = try package.addAsset(image: cg, format: .asGiven)
+            return made[file]!
         }
+        for k in out.fills.indices { out.fills[k].file = try grey(out.fills[k].file) }
+        for k in out.strokes.indices { if let i = out.strokes[k].from?.image { out.strokes[k].from?.image = try grey(i) } }
         return out
     }
 

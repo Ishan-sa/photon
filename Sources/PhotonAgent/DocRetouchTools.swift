@@ -24,6 +24,11 @@ enum DocRetouchTools {
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50; remove is fixed)."),
                 "opacity": prop("number", "healing, clone, spot-healing: 0–100 (default 100)."),
                 "source": prop(["array", "string"], "healing, clone: x,y to copy from, matched to the first point of the first stroke (⌥-click; Aligned).", ["items": ["type": "number"]]),
+                "source_doc": prop("string", "healing, clone: copy from this document instead (its picture is kept with the strokes)."),
+                "scale": prop(["array", "string", "number"], "healing, clone: how big the copy is, percent, or width,height (default 100).", ["items": ["type": "number"]]),
+                "angle": prop("number", "healing, clone: turns the copy about the source, degrees clockwise."),
+                "flip": prop("string", "healing, clone: mirrors the copy.", ["enum": ["horizontal", "vertical", "both"]]),
+                "aligned": prop("boolean", "healing, clone: strokes go on from the first (default). false: each starts at the source again."),
                 "selection": SelectionSpec.prop("remove: the area, instead of points. red-eye: only the pixels in it change."),
                 "engine": prop("string", "remove: engine id from list_engines (default content-aware)."), "prompt": prop("string", "remove: what to put there instead (cloud engines only)."),
                 "pupil_size": prop("number", "red-eye: 1–100 (default 50)."), "darken": prop("number", "red-eye: Darken Amount, 1–100 (default 50)."),
@@ -82,7 +87,7 @@ enum DocRetouchTools {
             guard !strokes.isEmpty else { throw AgentError.badArgument("\(tool) needs points: x,y pairs in canvas px.") }
             try refuse(a, (tool == "red-eye" ? [] : ["selection"]) + ["engine", "prompt"], tool: tool)
         }
-        if tool != "healing", tool != "clone" { try refuse(a, ["source"], tool: tool) }
+        if tool != "healing", tool != "clone" { try refuse(a, ["source", "source_doc", "scale", "angle", "flip", "aligned"], tool: tool) }
         if tool != "clone" { try refuse(a, ["brush", "brush_settings", "seed"], tool: tool) }
         if tool != "red-eye" {
             try refuse(a, ["pupil_size", "darken"], tool: tool)
@@ -144,16 +149,34 @@ enum DocRetouchTools {
                 BrushTools.dress(&s, mark, nil)
                 return s
             }
-            var offset = CGPoint.zero
+            var copies: (CGPoint) -> (dx: Double, dy: Double, from: CloneMap?) = { _ in (0, 0, nil) }
             if tool != "spot-healing" {
                 guard a.has("source") else { throw AgentError.badArgument("\(tool) needs “source”: x,y to copy from (canvas px).") }
-                let s = try DocPixelsTools.numbers(a, "source", count: 2), first = strokes[0][0]
-                offset = CGPoint(x: s[0] - first.x, y: s[1] - first.y)
-                guard hypot(offset.x, offset.y) >= 1 else { throw AgentError.badArgument("“source” is where the stroke starts, so nothing would change: pick another place to copy from.") }
+                let s = try DocPixelsTools.numbers(a, "source", count: 2), from = CGPoint(x: s[0], y: s[1]), first = strokes[0][0]
+                let turn = try turn(a), aligned = try !a.has("aligned") || a.bool("aligned"), c = d.doc.size
+                var image: (asset: String, size: CGSize)?
+                if a.has("source_doc") {
+                    let o = try DocOperations.open(a, "source_doc")
+                    if o.package.directory.standardizedFileURL != d.package.directory.standardizedFileURL {
+                        guard o.doc.canvasRect.contains(from) else { throw AgentError.badArgument("“source” is off the canvas of \(o.package.directory.lastPathComponent) (\(o.doc.canvas.width) × \(o.doc.canvas.height) px).") }
+                        guard let cg = DocumentPixels.cgImage(DocumentRenderer(package: o.package).render(o.doc, scale: 1), d.doc.canvas.pixelFormat) else { throw AgentError.badArgument("“source_doc” couldn't be drawn.") }
+                        image = (try d.package.addAsset(image: cg, format: d.doc.canvas.pixelFormat), o.doc.size)
+                    }
+                }
+                copies = { p in
+                    let to = aligned ? first : p, q = p.applying(turn.map(source: from, target: to))
+                    return (image == nil ? (q.x - p.x) / c.width : 0, image == nil ? (q.y - p.y) / c.height : 0, turn.stored(source: from, target: to, canvas: c, from: image))
+                }
+                guard image != nil || !turn.isPlain || hypot(from.x - first.x, from.y - first.y) >= 1 else { throw AgentError.badArgument("“source” is where the stroke starts, so nothing would change: pick another place to copy from.") }
+            }
+            func copied(_ s: [CGPoint]) -> RetouchStroke {
+                let c = copies(s[0])
+                var rs = RetouchStroke(heal: tool != "clone", stroke: painted(s), dx: c.dx, dy: c.dy)
+                rs.from = c.from
+                return rs
             }
             if let alpha {
-                let all = strokes.map { RetouchStroke(heal: tool != "clone", stroke: painted($0),
-                                                      dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height)) }
+                let all = strokes.map(copied)
                 do { try DocumentChannels.retouch(all, spot: tool == "spot-healing", on: alpha.id, in: &d.doc, renderer: r) } catch { throw AgentError.badArgument(error.localizedDescription) }
                 o["strokesAdded"] = .number(Double(strokes.count))
                 o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
@@ -161,8 +184,7 @@ enum DocRetouchTools {
             }
             let id = RetouchTools.target(active: active, channels: channels, in: &d.doc)
             for s in strokes {
-                let rs = RetouchStroke(heal: tool != "clone", stroke: painted(s),
-                                       dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height))
+                let rs = copied(s)
                 RetouchTools.update(id, in: &d.doc) { $0.strokes.append(rs) }
                 if tool == "spot-healing", let off = RetouchTools.spotHealOffset(layer: id, in: d.doc, renderer: r) {
                     RetouchTools.update(id, in: &d.doc) { $0.strokes[$0.strokes.count - 1].dx = off.x; $0.strokes[$0.strokes.count - 1].dy = off.y }
@@ -173,6 +195,25 @@ enum DocRetouchTools {
         }
         try DocOperations.save(d)
         return try DocOperations.result(d, o, layer: target)
+    }
+
+    /// The Clone Source panel's scale, angle and flips.
+    private static func turn(_ a: Arguments) throws -> CloneTurn {
+        var t = CloneTurn()
+        if a.has("scale") {
+            let v = try a.numbers(a.raw["scale"]!, "scale")
+            guard (1...2).contains(v.count), v.allSatisfy({ CloneTurn.scales.contains($0 / 100) }) else { throw AgentError.badArgument("“scale” is a percentage from 1 to 1000, or two: width,height.") }
+            t.scaleX = v[0] / 100; t.scaleY = v[v.count - 1] / 100
+        }
+        t.angle = try number(a, "angle", 0, -360...360)
+        switch try a.optString("flip") {
+        case nil: break
+        case "horizontal": t.scaleX.negate()
+        case "vertical": t.scaleY.negate()
+        case "both": t.scaleX.negate(); t.scaleY.negate()
+        default: throw AgentError.badArgument("“flip” is horizontal, vertical or both.")
+        }
+        return t
     }
 
     /// Brush strokes that cover a selection: a row every half brush, over each selected run.

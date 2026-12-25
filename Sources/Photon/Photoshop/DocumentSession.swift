@@ -71,6 +71,7 @@ final class DocumentSession {
     func remove(_ doc: DocumentModel) {
         guard let i = documents.firstIndex(where: { $0.id == doc.id }) else { return }
         documents.remove(at: i)
+        CloneSources.shared.forget(doc)
         if activeID == doc.id { activeID = documents.isEmpty ? nil : documents[min(i, documents.count - 1)].id }
     }
 

@@ -427,7 +427,7 @@ public final class DocumentRenderer: @unchecked Sendable {
         for layer in layers where layer.visible && layer.opacity > 0 {
             let top: CIImage
             if case .retouch(let r) = layer.adjustment {
-                top = placeFills(Retouch(strokes: r.strokes).apply(to: out), r.fills, load: fill).cropped(to: ext)
+                top = placeFills(Retouch(strokes: r.strokes).apply(to: out, load: fill), r.fills, load: fill).cropped(to: ext)
             } else {
                 top = layer.adjustment.applied(toPhoto: out).cropped(to: ext)
             }

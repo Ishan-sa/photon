@@ -147,11 +147,13 @@ struct PSOptionsBar: View {
             hint("Sample: All Layers")
         case .healing, .cloneStamp:
             brushControls(flow: false)
-            if let doc {
-                Toggle("Aligned", isOn: Binding(get: { doc.retouchState.aligned }, set: { doc.retouchState.aligned = $0 }))
+            if doc != nil {
+                Toggle("Aligned", isOn: Binding(get: { CloneSources.shared.aligned }, set: { CloneSources.shared.aligned = $0 }))
                     .toggleStyle(.checkbox).controlSize(.small)
                     .help("Keep the same source offset for every stroke")
-                hint(doc.retouchState.source == nil ? "⌥-click where to copy from" : "Source set. ⌥-click to change")
+                Button { WorkspaceController.shared.toggle(PanelID.cloneSource) } label: { Image(systemName: "seal") }
+                    .buttonStyle(.borderless).help("Toggle the Clone Source panel")
+                hint(CloneSources.shared.slot.point == nil ? "⌥-click where to copy from" : "Source set. ⌥-click to change")
             }
             hint("Sample: All Layers")
         case .gradient, .paintBucket:

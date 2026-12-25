@@ -10,11 +10,6 @@ import SwiftUI
 // stored in the package's assets/.
 
 struct RetouchToolState {
-    /// Clone/heal source (canvas px), set with ⌥-click.
-    var source: CGPoint?
-    var aligned = true
-    /// Aligned: the offset (canvas px) from stroke to source, kept between strokes.
-    var offset: CGPoint?
     /// Remove: strokes painted so far (canvas-normalised), filled when the mouse comes up.
     var removeStrokes: [BrushStroke] = []
     /// Remove: a prompt for engines that take one.
@@ -35,8 +30,7 @@ final class RetouchToolHandler: CanvasToolHandler {
     func down(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         painting = false
         if e.modifiers.contains(.option), session.tool == .cloneStamp || session.tool == .healing {
-            doc.retouchState.source = e.point
-            doc.retouchState.offset = nil
+            CloneSources.shared.set(e.point, in: doc)
             return
         }
         let canvas = doc.document.canvas
@@ -49,26 +43,24 @@ final class RetouchToolHandler: CanvasToolHandler {
             return
         }
         let heal = session.tool != .cloneStamp
-        var offset: CGPoint
-        if session.tool == .spotHealing {
-            offset = .zero                       // chosen from the surroundings when the stroke ends
-        } else if let o = doc.retouchState.offset, doc.retouchState.aligned {
-            offset = o
-        } else if let s = doc.retouchState.source {
-            offset = CGPoint(x: s.x - e.point.x, y: s.y - e.point.y)
-        } else {
-            session.alert = "Option-click to define a source point first."
-            return
-        }
-        if session.tool != .spotHealing { doc.retouchState.offset = offset }
         if doc.maskIsLocked(for: session.tool) { return }
+        var copies = (dx: 0.0, dy: 0.0, from: CloneMap?.none)      // Spot Healing: chosen from the surroundings when the stroke ends
+        if session.tool != .spotHealing {
+            switch CloneSources.shared.start(at: e.point, in: doc) {
+            case .ready(let dx, let dy, let from): copies = (dx, dy, from)
+            case .noSource: session.alert = "Option-click to define a source point first."; return
+            case .reading: return                                  // the overlay says so
+            }
+        }
         points = [e.point]
         painting = true
         LiveBrush.shared.begin(e, points: 1, doc: doc, session: session)
         var rs = RetouchStroke(heal: heal, stroke: space.stroke(points, diameter: session.brushSize,
                                                                  hardness: session.brushHardness / 100, flow: 1,
                                                                  opacity: session.brushOpacity / 100),
-                               dx: offset.x / CGFloat(canvas.width), dy: offset.y / CGFloat(canvas.height))
+                               dx: copies.dx, dy: copies.dy)
+        rs.from = copies.from
+        CloneSources.shared.painting = true
         LiveBrush.shared.dress(&rs.stroke)
         if !doc.greyTargets.isEmpty {
             onChannel = ChannelRetouch(rs, spot: session.tool == .spotHealing, label: session.tool.label, doc: doc)
@@ -115,6 +107,7 @@ final class RetouchToolHandler: CanvasToolHandler {
     func up(_ e: CanvasEvent, doc: DocumentModel, session: DocumentSession) {
         guard painting else { return }
         painting = false
+        CloneSources.shared.painting = false
         defer { LiveBrush.shared.end() }
         if session.tool == .remove {
             doc.applyRemove(session: session)        // Photoshop's Remove fills on release
@@ -129,6 +122,7 @@ final class RetouchToolHandler: CanvasToolHandler {
 
     func hover(_ e: CanvasEvent?, doc: DocumentModel, session: DocumentSession) {
         doc.brushSpot.point = e?.point
+        if e != nil, session.tool == .cloneStamp || session.tool == .healing { CloneSources.shared.prepare(for: doc) }
     }
 
     func key(_ event: NSEvent, doc: DocumentModel, session: DocumentSession) -> Bool {
@@ -279,9 +273,11 @@ struct RetouchOverlay: View {
                     }
                 }
             }
+            if session.tool == .cloneStamp || session.tool == .healing { CloneOverlayView(doc: doc, session: session, mapping: mapping) }
             BrushRing(doc: doc, session: session, mapping: mapping, hardness: session.tool == .remove ? 85 : nil)
             if session.tool == .cloneStamp || session.tool == .healing { CloneSourceMark(doc: doc, session: session, mapping: mapping) }
             if doc.retouchState.removing { BusyBadge(text: "Removing…") }
+            if CloneSources.shared.reading, session.tool == .cloneStamp || session.tool == .healing { BusyBadge(text: "Reading the source…") }
         }
         .allowsHitTesting(false)
     }
@@ -294,18 +290,21 @@ private struct CloneSourceMark: View {
     let mapping: CanvasMapping
 
     var body: some View {
-        let st = doc.retouchState
-        if let h = doc.brushSpot.point, let off = (st.aligned ? st.offset : nil) ?? st.source.map({ CGPoint(x: $0.x - h.x, y: $0.y - h.y) }) {
-            let d = max(session.brushSize * mapping.scale, 1)
+        let st = CloneSources.shared
+        if let h = doc.brushSpot.point, let from = st.slot.point, st.slot.doc == doc.id {
+            let at = h.applying(st.slot.turn.map(source: from, target: st.target(for: h)))
+            // what the brush covers there
+            let w = max(session.brushSize * mapping.scale / abs(st.slot.turn.scaleX), 1), t = max(session.brushSize * mapping.scale / abs(st.slot.turn.scaleY), 1)
             ZStack {
-                Circle().stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(width: d, height: d)
+                Circle().stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(width: w, height: t)
+                    .rotationEffect(.degrees(-st.slot.turn.angle))
                 Path { p in
                     p.move(to: CGPoint(x: 0, y: 6)); p.addLine(to: CGPoint(x: 12, y: 6))
                     p.move(to: CGPoint(x: 6, y: 0)); p.addLine(to: CGPoint(x: 6, y: 12))
                 }
                 .stroke(.white, lineWidth: 1).frame(width: 12, height: 12)
             }
-            .position(mapping.toView(CGPoint(x: h.x + off.x, y: h.y + off.y)))
+            .position(mapping.toView(at))
         }
     }
 }

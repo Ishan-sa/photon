@@ -272,7 +272,7 @@ public enum PSCommandTable {
         p("window.channels", "Channels"),
         p("window.paths", "Paths"), p("window.character", "Character"), p("window.paragraph", "Paragraph"),
         p("window.characterStyles", "Character Styles"), p("window.paragraphStyles", "Paragraph Styles"), p("window.glyphs", "Glyphs"),
-        p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"),
+        p("window.swatches", "Swatches"), p("window.gradients", "Gradients"), p("window.brushes", "Brushes"), p("window.patterns", "Patterns"), p("window.navigator", "Navigator"), p("window.cloneSource", "Clone Source"),
         p("window.styles", "Styles"), p("window.layerComps", "Layer Comps"), p("window.notes", "Notes"), p("window.history", "History"), k("panels.info"),
         k("panels.actions"), k("panels.brushSettings"), k("panels.color"), p("window.toolBar", "Tool Bar"), p("window.optionsBar", "Options Bar"), p("window.timeline", "Timeline"), p("window.measurementLog", "Measurement Log"),
         .menu("Channels Panel Menu", [

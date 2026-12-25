@@ -119,6 +119,8 @@ import PhotonCore
 @MainActor @Observable final class PSCursorState {
     static let shared = PSCursorState()
     private(set) var capsLock = NSEvent.modifierFlags.contains(.capsLock)
+    /// ⌥⇧ held: the clone source shows over the picture.
+    private(set) var optionShift = false
     /// The same, readable from the overlays' drawing code.
     nonisolated(unsafe) static var precise = NSEvent.modifierFlags.contains(.capsLock)
 
@@ -126,6 +128,8 @@ import PhotonCore
         let caps = f.contains(.capsLock)
         Self.precise = caps
         if capsLock != caps { capsLock = caps }
+        let both = f.intersection([.command, .option, .control, .shift]) == [.option, .shift]
+        if optionShift != both { optionShift = both }
     }
 }
 

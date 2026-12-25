@@ -498,6 +498,7 @@ struct PSMenus: Commands {
             return true
         }
         // ⌘/⌥/⌃ combos and function keys: the table, before any tool sees them
+        if CloneSourceKeys.handle(e, down: down, session: session) { return true }   // ⌥⇧ with the Clone Stamp (Panels/CloneSources.swift)
         let early = !mods.isEmpty || PSShortcutActions.functionKeys[e.keyCode] != nil
         if early, let (id, c) = PSShortcutActions.command(for: e) {
             if down, !PSShortcutActions.perform(id, combo: c) { NSSound.beep() }

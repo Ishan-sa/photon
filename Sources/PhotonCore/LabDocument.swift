@@ -106,9 +106,8 @@ extension DocumentRenderPass {
             return lightness(neutral: true)
         case .retouch(let rt):
             // the numbers are copied from place to place as they are
-            let out = DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: DocKernels.decode(acc).unpremultiplyingAlpha()), rt.fills) { id in
-                self.r.planeFill(id, .cmy, self.inks)
-            }
+            let load = { (id: String) in self.r.planeFill(id, .cmy, self.inks) }
+            let out = DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: DocKernels.decode(acc).unpremultiplyingAlpha(), load: load), rt.fills, load: load)
             return DocKernels.encode(out.cropped(to: canvas).premultiplyingAlpha())
         case .exposure, .develop:
             return encode(a.apply(to: decodeLab(acc).unpremultiplyingAlpha()).cropped(to: canvas).premultiplyingAlpha())

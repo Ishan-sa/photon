@@ -291,6 +291,7 @@ enum InkSweep {
             c("retouch", ["layer": "Art", "tool": "spot-healing", "points": strokes, "size": 24]),
             c("retouch", ["layer": "Art", "tool": "healing", "points": strokes, "size": 24, "source": "40,40"]),
             c("retouch", ["layer": "Art", "tool": "clone", "points": strokes, "size": 24, "source": "40,40"]),
+            c("retouch", ["layer": "Art", "tool": "clone", "points": strokes, "size": 24, "source": "40,40", "scale": "150,80", "angle": 30, "flip": "horizontal"]),
             c("retouch", ["layer": "Art", "tool": "remove", "points": strokes, "size": 24]),
             c("retouch", ["layer": "Art", "tool": "remove", "selection": sel]),
             c("retouch", ["layer": "Art", "tool": "red-eye", "points": "120,80"], .refuses("No red pupil")),

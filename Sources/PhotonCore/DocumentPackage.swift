@@ -377,7 +377,7 @@ extension PhotonDocument {
             case .text(let t):
                 if let p = t.psd { s.insert(p.asset); if let b = p.block { s.insert(b) } }
             case .adjustment(let a):
-                if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)) }
+                if case .retouch(let r) = a { s.formUnion(r.fills.map(\.file)); s.formUnion(r.strokes.compactMap { $0.from?.image }) }
                 if case .colorLookup(let c) = a, let id = c.assetID { s.insert(id) }
             default: break
             }

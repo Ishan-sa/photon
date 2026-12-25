@@ -105,7 +105,7 @@ import QuartzCore
             d.historyBrushSource = DocumentModel.BrushSource(label: "Mask", document: d.document, snapshotID: nil)
             for (t, name) in [(PSTool.burn, "mask-burn"), (.blur, "mask-blur"), (.smudge, "mask-smudge"), (.cloneStamp, "mask-clone"), (.historyBrush, "mask-history")] where wanted(name) {
                 s.tool = t
-                d.retouchState.source = CGPoint(x: CGFloat(d.document.canvas.width) / 2, y: CGFloat(d.document.canvas.height) / 2)
+                CloneSources.shared.set(CGPoint(x: CGFloat(d.document.canvas.width) / 2, y: CGFloat(d.document.canvas.height) / 2), in: d)
                 let n = MaskPreview.shared.draws
                 await stroke(name, v, d, s)
                 for _ in 0..<200 where d.undoLabel != (t == .historyBrush ? "History Brush" : t.label) { try? await Task.sleep(for: .milliseconds(20)) }
@@ -117,7 +117,7 @@ import QuartzCore
         }
         for (t, name) in [(PSTool.blur, "blur-stroke"), (.smudge, "smudge-stroke"), (.cloneStamp, "clone-stroke"), (.move, "move-layer"), (.rectMarquee, "marquee-drag"), (.lasso, "lasso-drag")] {
             s.tool = t
-            if t == .cloneStamp { d.retouchState.source = CGPoint(x: CGFloat(d.document.canvas.width) / 2, y: CGFloat(d.document.canvas.height) / 2) }
+            if t == .cloneStamp { CloneSources.shared.set(CGPoint(x: CGFloat(d.document.canvas.width) / 2, y: CGFloat(d.document.canvas.height) / 2), in: d) }
             // the layer the photo is in, with nothing locked
             if t == .move, let id = d.document.layers.last(where: { if case .image = $0.content { true } else { false } })?.id { d.selectedLayerIDs = [id] }
             if t == .move { print("perf-note: moving \(d.document.movableLayers(for: d.selectedLayerIDs).count) of \(d.selectedLayerIDs.compactMap { d.document.layer($0)?.name })") }

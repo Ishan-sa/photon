@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 228 — works 100, fixed 13, new feature 115, not applicable 0
+Rows: 232 — works 100, fixed 13, new feature 119, not applicable 0
 
 ## Tools
 
@@ -256,6 +256,10 @@ Rows: 228 — works 100, fixed 13, new feature 115, not applicable 0
 | ⇧-click | Straight Line from the Last Point | works |  |
 | ⌥ (brush) | Temporary Eyedropper | works |  |
 | ⌥-click (clone/heal) | Set the Source | works |  |
+| ⌥⇧ (clone/heal) | Show the Clone Source Overlay | new feature | Over the picture while the keys are down, whatever Show Overlay says. |
+| ⌥⇧-arrows (clone/heal) | Nudge the Clone Source | new feature |  |
+| ⌥⇧[ / ⌥⇧] (clone/heal) | Scale the Clone Source | new feature |  |
+| ⌥⇧< / ⌥⇧> (clone/heal) | Rotate the Clone Source | new feature |  |
 | ⌥-drag (eraser) | Erase to History | works |  |
 | , / . | Previous Brush Preset / Next Brush Preset | new feature | Steps through the Brush Settings panel's presets (Photoshop's General Brushes). |
 

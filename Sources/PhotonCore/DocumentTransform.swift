@@ -168,6 +168,7 @@ extension CanvasRemap {
             t.stroke = apply(to: s.stroke)
             let v = vector(s.dx * Double(oldSize.width), s.dy * Double(oldSize.height))
             t.dx = v.0 / Double(max(newSize.width, 1)); t.dy = v.1 / Double(max(newSize.height, 1))
+            t.from = s.from?.moved(normalised)
             return t
         }
         out.fills = r.fills.map { f in

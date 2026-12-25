@@ -121,7 +121,7 @@ extension DocumentRenderPass {
         }
         switch a {
         case .retouch(let rt):
-            return light { DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: $0), rt.fills, load: r.fillLoader) }
+            return light { DocumentRenderer.placeFills(Retouch(strokes: rt.strokes).apply(to: $0, load: r.fillLoader), rt.fills, load: r.fillLoader) }
         case .colorLookup(let p):                                // the LUT reads and gives the document's numbers
             return ColorLookupRender.apply(p, to: acc.unpremultiplyingAlpha(), canvas: doc.canvas, package: r.package).cropped(to: canvas).premultiplyingAlpha()
         case .develop, .exposure:

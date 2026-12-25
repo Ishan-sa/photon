@@ -459,6 +459,10 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧-click | Paint a straight line from the last point |
 | ⌥ (brush) | Temporary eyedropper |
 | ⌥-click (clone/heal) | Set the source |
+| ⌥⇧ (clone/heal) | Show the clone source over the picture |
+| ⌥⇧-arrows (clone/heal) | Nudge the clone source |
+| ⌥⇧[ / ⌥⇧] (clone/heal) | Scale the clone source |
+| ⌥⇧< / ⌥⇧> (clone/heal) | Rotate the clone source |
 | ⌥-drag (eraser) | Erase to History (paints the History Brush source back) |
 | , / . | Previous / next brush preset |
 

@@ -38,6 +38,7 @@ enum PanelRegistry {
         case PanelID.gradients: "Gradients"
         case PanelID.brushes: "Brushes"
         case PanelID.brushSettings: "Brush Settings"
+        case PanelID.cloneSource: "Clone Source"
         case PanelID.patterns: "Patterns"
         case PanelID.info: "Info"
         case PanelID.actions: "Actions"
@@ -85,6 +86,7 @@ struct PanelContent: View {
     @ViewBuilder private var photoshop: some View {
         let session = DocumentSession.shared
         switch id {
+        case PanelID.navigator: DocNavigatorPanel(session: session)
         case PanelID.histogram: PanelSection(title: "Histogram") { DocHistogramView(session: session) }
         case PanelID.properties: DocPropertiesPanel(session: session)
         case PanelID.layers: DocLayersPanel(session: session)
@@ -101,6 +103,7 @@ struct PanelContent: View {
         case PanelID.gradients: GradientsPanel(session: session)
         case PanelID.brushes: BrushesPanel(session: session)
         case PanelID.brushSettings: BrushSettingsPanel(session: session)
+        case PanelID.cloneSource: CloneSourcePanel(session: session)
         case PanelID.patterns: PatternsPanel(session: session)
         case PanelID.info: DocInfoPanel(session: session)
         case PanelID.actions: DocActionsPanel(session: session)

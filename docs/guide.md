@@ -483,6 +483,17 @@ The photos aren't changed. It starts from the RAW files or photos as shot, witho
 
 Adobe doesn't publish how its HDR Toning works, so Photon's gives a similar result, not the same numbers. The preview settings in a PSD from Photoshop aren't read either; the picture itself is.
 
+## Navigator and Clone Source
+
+**Window ▸ Navigator** shows the whole picture with a box round the part you see. Drag the box to move, click to go somewhere, ⌘-drag to zoom to an area. Below it are the zoom in percent, a slider and buttons for the next step out and in. The menu changes the box's colour.
+
+**Window ▸ Clone Source** says what the Clone Stamp and the Healing Brush copy.
+
+- **Five sources.** Pick one and ⌥-click where it should copy from. A source can be in another open document: ⌥-click there, come back and paint. Its picture is kept with your strokes, so the other document can go.
+- **Offset** is how far from the source the copy goes. The first stroke sets it, or type it.
+- **W, H and ∠** make the copy bigger, smaller or turned, and the buttons beside W and H mirror it. With ⌥⇧ held, the arrows move the source, [ and ] scale it, < and > turn it.
+- **Show Overlay** shows what you are about to copy, inside the brush (**Clipped**) or over the whole picture, with its own opacity and blending. **Auto-Hide** hides it while you paint. Holding ⌥⇧ shows it in any case.
+
 ## Brushes
 
 **Window ▸ Brushes** has the brushes in groups, with a search, the size and the ones you used last. Click one to paint with it; the same list opens from the options bar and with a right-click on the picture. **+** keeps the brush in hand as a new one, with its size, the tool's settings and the colour if you tick them. Double-click renames, dragging reorders.

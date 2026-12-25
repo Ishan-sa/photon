@@ -12,17 +12,20 @@ public struct RetouchStroke: Codable, Equatable, Hashable, Sendable {
     public var finds = false
     /// It came from another photo and is still to find its source here (`SpotHeal.resolved`).
     public var pending = false
+    /// A source that is scaled, turned, flipped or in another document (Clone Source); dx and dy are then where it starts.
+    public var from: CloneMap?
     public init(heal: Bool, stroke: BrushStroke, dx: Double, dy: Double, finds: Bool = false, pending: Bool = false) {
         self.heal = heal; self.stroke = stroke; self.dx = dx; self.dy = dy; self.finds = finds; self.pending = pending
     }
 
-    private enum CodingKeys: String, CodingKey { case heal, stroke, dx, dy, finds, pending }
+    private enum CodingKeys: String, CodingKey { case heal, stroke, dx, dy, finds, pending, from }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         heal = try c.decode(Bool.self, forKey: .heal); stroke = try c.decode(BrushStroke.self, forKey: .stroke)
         dx = try c.decode(Double.self, forKey: .dx); dy = try c.decode(Double.self, forKey: .dy)
         finds = (try? c.decodeIfPresent(Bool.self, forKey: .finds)) ?? false
         pending = (try? c.decodeIfPresent(Bool.self, forKey: .pending)) ?? false
+        from = (try? c.decodeIfPresent(CloneMap.self, forKey: .from)) ?? nil
     }
     /// The newer fields are written only when they say something, so other strokes' files are as before.
     public func encode(to encoder: Encoder) throws {
@@ -30,6 +33,7 @@ public struct RetouchStroke: Codable, Equatable, Hashable, Sendable {
         try c.encode(heal, forKey: .heal); try c.encode(stroke, forKey: .stroke); try c.encode(dx, forKey: .dx); try c.encode(dy, forKey: .dy)
         if finds { try c.encode(true, forKey: .finds) }
         if pending { try c.encode(true, forKey: .pending) }
+        try c.encodeIfPresent(from, forKey: .from)
     }
 }
 
@@ -50,9 +54,10 @@ public struct Retouch: Codable, Equatable, Hashable, Sendable {
 
 extension Retouch {
     /// `photoPath` says whose fill images to use (fills are files beside that photo).
-    public func apply(to img: CIImage, photoPath: String? = nil) -> CIImage {
+    /// `load`: a document's assets, for strokes that copy from another document's picture.
+    public func apply(to img: CIImage, photoPath: String? = nil, load: (String) -> CIImage? = { _ in nil }) -> CIImage {
         var out = img
-        for s in strokes where !s.stroke.points.isEmpty { out = Self.apply(s, to: out) }
+        for s in strokes where !s.stroke.points.isEmpty { out = Self.apply(s, to: out, load: load) }
         return fills.isEmpty || photoPath == nil ? out : applyFills(to: out, photoPath: photoPath)
     }
 
@@ -66,12 +71,16 @@ extension Retouch {
             .integral
     }
 
-    static func apply(_ s: RetouchStroke, to img: CIImage) -> CIImage {
+    static func apply(_ s: RetouchStroke, to img: CIImage, load: (String) -> CIImage? = { _ in nil }) -> CIImage {
         let ext = img.extent
         let W = ext.width, H = ext.height
         // dest(p) = img(p + offset); in y-up pixels the offset is (dx·W, −dy·H).
-        let shifted = img.clampedToExtent()
+        var shifted = img.clampedToExtent()
             .transformed(by: CGAffineTransform(translationX: -CGFloat(s.dx) * W, y: CGFloat(s.dy) * H))
+        if let f = s.from {
+            guard let src = f.image.map({ load($0) }) ?? img, let p = f.placed(src, in: ext) else { return img }
+            shifted = f.image == nil ? p : p.composited(over: img).cropped(to: ext)       // past the other picture's edge nothing is copied
+        }
         let mask = MaskRenderer.vector([MaskItem(.add, .stroke(s.stroke))], extent: ext)
         let radius = max(CGFloat(s.stroke.size) * W / 2, 1)
         let area = bounds(s.stroke, extent: ext, pad: s.heal ? 3.5 : 1.2).intersection(ext)
