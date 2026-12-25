@@ -102,6 +102,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | New Swatch… · New Swatch Preset… · New Swatch Group… · Rename Swatch… · Delete Swatch · Rename Group… · Delete Group · Append Default Swatches · Import Swatches… · Export Selected Swatches… · Export Swatches for Exchange… · Add to Swatches | `photon_swatches` | |
 | New Brush Preset… · New Brush Group… · Rename Brush… · Delete Brush · Restore Default Brushes… · Import Brushes… · Replace Brushes… · Export Selected Brushes… · Export Brush… · Export Group… · Define Brush Preset… · Clear Brush Controls | `photon_brushes` | Replace Brushes… is `load`; Clear Brush Controls is `no-shape, no-scatter…` in `settings` |
 | Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
+| None · Entropy · Kurtosis · Maximum · Mean · Median · Minimum · Range · Skewness · Standard Deviation · Summation · Variance | `photon_doc_stack_mode` | Layer ▸ Smart Objects ▸ Stack Mode |
 | Embed Linked | `photon_doc_embed` | |
 | Relink to File… | `photon_doc_relink` | |
 | Convert to Linked… · Update Modified Content · Edit Contents | `photon_doc_linked` | Edit Contents: a nested document's `contents` opens with the same tools |

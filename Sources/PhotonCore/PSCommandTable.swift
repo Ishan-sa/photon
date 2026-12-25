@@ -146,6 +146,7 @@ public enum PSCommandTable {
             p("smartObject.convert", "Convert to Smart Object"), p("smartObject.embed", "Embed Linked"), p("smartObject.toLinked", "Convert to Linked…"),
             p("smartObject.update", "Update Modified Content"), p("smartObject.edit", "Edit Contents"), p("smartObject.relink", "Relink to File…"),
             p("smartObject.reveal", "Reveal in Finder"),
+            .menu("Stack Mode", [p("smartObject.stack.none", "None")] + StackMode.allCases.map { p("smartObject.stack.\($0.rawValue)", $0.label) }),
         ]),
         .menu("Video Layers", [p("videoLayer.fromFile", "New Video Layer from File…")]),
         .menu("Rasterize", LayerRasterize.Kind.allCases.map { p("rasterize.\($0.rawValue)", $0.label) }),

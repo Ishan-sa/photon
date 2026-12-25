@@ -306,7 +306,7 @@ public final class DocumentRenderer: @unchecked Sendable {
         if LinkedAssets.hasLayers(url) {
             // Camera Raw settings on a smart object made of layers work on its flattened picture
             guard i.settings != EditSettings() else { return nestedDocument(url, i, bucket: rb) }
-            guard let flat = flattened(url) else { return nil }
+            guard let flat = flattened(url, stack: i.stackMode) else { return nil }
             srcKey = flat.path
             url = flat
         }
@@ -343,11 +343,15 @@ public final class DocumentRenderer: @unchecked Sendable {
     func nestedDocument(_ url: URL, _ i: ImageContent, bucket rb: CGFloat) -> CIImage? {
         guard depth < Self.maxNesting else { return nil }
         let modified = LinkedAssets.modified(url)
-        let key = "doc|\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)" as NSString
+        let key = "doc|\(url.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)|\(rb)|\(i.pixelWidth)x\(i.pixelHeight)|\(i.stackMode?.rawValue ?? "")" as NSString
         if let hit = cache.developed.object(forKey: key) { return hit.image }
         guard let (d, child) = nestedEntry(url, modified) else { return nil }
         let k = rb * CGFloat(max(i.pixelWidth, 1)) / CGFloat(max(d.canvas.width, 1))
-        let img = child.render(d, scale: k)
+        let img: CIImage
+        if let mode = i.stackMode {
+            guard let whole = child.stackPicture(mode, d, url, modified) else { return nil }
+            img = LayerStack.scaled(whole, k)
+        } else { img = child.render(d, scale: k) }
         cache.count(develop: true)
         var (out, cost) = DocumentRenderCache.materialize(img, context: Self.context)
         if let ink = img.carriedInk {                    // a CMYK or Lab document inside one: its own numbers
@@ -381,23 +385,25 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// A nested (or linked) `.photon` smart object flattened at full size into a temporary PNG, in
     /// its own profile and depth: the "photo" Camera Raw develops. Made again when it changes.
-    public func flattened(_ url: URL) -> URL? {
+    public func flattened(_ url: URL, stack: StackMode? = nil) -> URL? {
         guard depth < Self.maxNesting else { return nil }
         let modified = LinkedAssets.modified(url)
-        let stamp = "\(url.standardizedFileURL.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+        let stamp = "\(url.standardizedFileURL.path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)" + (stack.map { "|" + $0.rawValue } ?? "")
         let name = SHA256.hash(data: Data(stamp.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("photon-smart-objects", isDirectory: true)
         let out = dir.appendingPathComponent(name + ".png")
         flattenLock.lock(); defer { flattenLock.unlock() }
         if FileManager.default.fileExists(atPath: out.path) { return out }
         guard let (d, child) = nestedEntry(url, modified),
-              let cg = child.cgImage(child.render(d, scale: 1), format: d.canvas.pixelFormat) else { return nil }
+              let img = stack == nil ? child.render(d, scale: 1) : child.stackPicture(stack!, d, url, modified),
+              let cg = child.cgImage(img, format: d.canvas.pixelFormat) else { return nil }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try SafeFiles.replacing(out) { try DocumentPackage.writePNG(cg, to: $0) }
         } catch { return nil }
-        if let old = flattenedFiles[url.path], old != out { try? FileManager.default.removeItem(at: old) }
-        flattenedFiles[url.path] = out
+        let kept = url.path + (stack.map { "|" + $0.rawValue } ?? "")
+        if let old = flattenedFiles[kept], old != out { try? FileManager.default.removeItem(at: old) }
+        flattenedFiles[kept] = out
         return out
     }
 

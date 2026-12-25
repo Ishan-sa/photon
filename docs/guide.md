@@ -352,6 +352,10 @@ Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, o
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile. A CMYK file opens as a CMYK document (`.psd`, `.psb`, and CMYK TIFFs and JPEGs with **File ▸ Open…**), and is written as one with the same inks and profile. Lab is the same in `.psd` and `.psb`.
 
+## Stacks, scripts and batches
+
+**Stack modes.** Select the layers of several shots, choose **Layer ▸ Smart Objects ▸ Convert to Smart Object**, then a mode in **Stack Mode**. **Median** takes away whatever is in fewer than half of the shots, like people walking by; **Mean** smooths noise; **Maximum** joins light trails; the others measure how much the shots differ. Each channel is worked out on its own, and transparent parts of a layer don't count. The mode can be changed or set back to **None** at any time, and the layers stay in the smart object. A PSD gets the result as pixels.
+
 ## Frame animation
 
 **Window ▸ Timeline** opens across the bottom of a Compose document. **Create Frame Animation** makes the first frame from the layers as they are. A frame keeps which layers show, where they are, and their opacity, blending and styles; pixels, text and masks are the same in every frame. The document shows the selected frame, and changing a layer changes that frame, so a simple animation is: New Frame (the plus), move something, New Frame, move it again.

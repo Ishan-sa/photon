@@ -46,7 +46,7 @@ import SwiftUI
         var url = LinkedAssets.url(content, package: doc.package)
         // a smart object made of layers: its flattened picture
         if LinkedAssets.hasLayers(url) {
-            guard let flat = doc.renderer.flattened(url) else { NSSound.beep(); return }
+            guard let flat = doc.renderer.flattened(url, stack: content.stackMode) else { NSSound.beep(); return }
             url = flat
         }
         guard FileManager.default.fileExists(atPath: url.path) else {

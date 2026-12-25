@@ -106,7 +106,8 @@ enum InkSweep {
     // MARK: layers
 
     static var layers: [Case] {
-        [
+        let stack: (String, [String: JSON]) = ("smart_object", ["layers": ["Art", "Word"]])
+        return [
             c("info", [:]), c("sample_color", ["at": "10,10"]), c("guides", ["action": "add", "vertical": "50"]),
             c("note", ["action": "add", "at": "20,20", "text": "Hello"]), c("count", ["action": "add", "at": "20,20/30,30"]),
             c("measure", ["line": "10,10,200,20", "straighten": ["Art"]]),
@@ -129,6 +130,8 @@ enum InkSweep {
             c("layer_comp", ["action": "export", "folder": "$out", "format": "psd"], after: [("layer_comp", ["action": "add", "name": "One"])]),
             c("merge", ["action": "down", "layers": "Word"]), c("merge", ["action": "visible"]), c("merge", ["action": "stamp"]), c("merge", ["action": "flatten"]),
             c("smart_object", ["layers": ["Art", "Word"]]),
+            c("stack_mode", ["layer": "Word", "mode": "median"], after: [stack]), c("stack_mode", ["layer": "Word", "mode": "maximum"], after: [stack]),
+            c("stack_mode", ["layer": "Word", "mode": "variance"], .adds("how much the layers differ in each channel, not a picture in its inks"), after: [stack]),
             c("rasterize", ["kind": "all-layers"]), c("rasterize", ["layer": "Word", "kind": "type"]), c("rasterize", ["layer": "Box", "kind": "shape"]),
             c("rasterize", ["layer": "Word", "kind": "layer-style"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
             c("type", ["layer": "Word", "action": "to-shape"]), c("type", ["layer": "Word", "action": "style", "text": "k", "set": ["color=$grey"]]),
@@ -474,7 +477,9 @@ enum InkSweep {
             if look.isEmpty { return "made nothing" }
             var bad = try look.flatMap { try faults($0, lab: lab, outside: area) }
             // the print files it wrote
-            for f in try fm.contentsOfDirectory(at: out, includingPropertiesForKeys: nil) where !lab && ["tif", "psd", "psb"].contains(f.pathExtension) {
+            for f in try fm.contentsOfDirectory(at: out, includingPropertiesForKeys: nil).flatMap({ f in
+                ["TIFF", "PSD"].contains(f.lastPathComponent) ? try fm.contentsOfDirectory(at: f, includingPropertiesForKeys: nil) : [f]                // Image Processor's
+            }) where !lab && ["tif", "psd", "psb"].contains(f.pathExtension) {
                 let back = dir.appendingPathComponent("back-\(f.lastPathComponent).photon")
                 _ = f.pathExtension == "tif" ? try await call("new", ["doc": .string(back.path), "from": .string(f.path)], w) : try await call("import_psd", ["psd": .string(f.path), "out": .string(back.path)], w)
                 bad += try faults(back, lab: false).map { "\(f.lastPathComponent), \($0)" }

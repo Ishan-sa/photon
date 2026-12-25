@@ -230,6 +230,10 @@ import SwiftUI
     private static func smartObject(_ name: String) -> Action? {
         let isOne: () -> Bool = { doc?.smartObject != nil }
         let linked: () -> Bool = { doc?.smartObject?.image.linkedPath != nil }
+        if name.hasPrefix("stack.") {
+            let mode = StackMode(rawValue: String(name.dropFirst(6)))
+            return Action(enabled: { doc?.canSetStackMode == true }) { _ in doc?.setStackMode(mode) }
+        }
         switch name {
         case "convert": return Action(enabled: { doc?.canConvertToSmartObject == true }) { _ in doc?.convertToSmartObject() }
         case "embed": return Action(enabled: linked) { _ in doc?.embedLinked() }
