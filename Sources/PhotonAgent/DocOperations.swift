@@ -42,6 +42,7 @@ public enum DocOperations {
         try DocChannelTools.putMasksBack(in: &d)
         if d.doc.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) { try DocumentLayerOps.settleBackgroundFills(in: &d.doc, renderer: DocumentRenderer(package: d.package)) }
         try SpecialModes.settle(&d.doc, renderer: DocumentRenderer(package: d.package))
+        try DocFloatTools.check(d.doc, from: d.opened)
         if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {
@@ -268,7 +269,7 @@ public enum DocOperations {
         var doc: PhotonDocument
         var note: String?
         let bits = try a.optInt("bits")
-        if let bits, bits != 8, bits != 16 { throw AgentError.badArgument("bits is 8 or 16.") }
+        if let bits, ![8, 16, 32].contains(bits) { throw AgentError.badArgument("bits is 8, 16 or 32.") }
         var space: DocColorSpace? = try a.optString("color_space").map { s in
             guard let v = DocColorSpace.parse(s) else {
                 throw AgentError.badArgument("“color_space” is sRGB, displayP3, adobeRGB or proPhotoRGB (grayGamma22 or grayGamma18 for a Grayscale document; lab for a Lab one; cmyk, or an installed CMYK profile's name, for a CMYK one).")
@@ -283,16 +284,24 @@ public enum DocOperations {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
                 throw AgentError.badArgument("“\(k)” doesn't go with “from”: the document takes the photo's size.")
             }
-            let ref = try PhotoRef.resolve(from)
-            let editing = space == nil && bits == nil ? nil : ComposeEditing(colorSpace: space, bitDepth: bits ?? 8)
+            let light = Operations.path(from), isLight = FloatFiles.opens(light) && fm.fileExists(atPath: light.path)
+            let ref = isLight ? nil : try PhotoRef.resolve(from), file = ref?.master ?? light
+            if isLight, space != nil { try? fm.removeItem(at: out); throw AgentError.badArgument("\(light.lastPathComponent) brings its own colours: make the document, then doc convert-profile.") }
+            let editing = isLight || space == nil && (bits == nil || bits == 32) ? nil : ComposeEditing(colorSpace: space, bitDepth: bits ?? 8)
             do {
-                doc = try DocumentFactory.fromFile(ref.master, settings: try ref.settings(), into: package, editing: editing)
+                doc = try DocumentFactory.fromFile(file, settings: try ref?.settings() ?? EditSettings(), into: package, editing: editing)
+                if isLight, let bits { try DocumentMode.setBitDepth(&doc, to: bits, package: package) }
             } catch {
                 try? fm.removeItem(at: out)
-                throw AgentError.badArgument("Couldn't make a document from \(ref.master.lastPathComponent): \(error.localizedDescription)")
+                throw AgentError.badArgument("Couldn't make a document from \(file.lastPathComponent): \(error.localizedDescription)")
             }
-            note = ref.note
+            if bits == 32, !doc.canvas.isFloat {
+                try? fm.removeItem(at: out)
+                throw AgentError.badArgument("bits 32 with “from” is for OpenEXR, Radiance, PFM and floating-point TIFF files, which open that way by themselves; for another photo, make the document and then doc mode --bits 32.")
+            }
+            note = ref?.note
         } else {
+            if bits == 32, space?.hasPlanes == true { throw AgentError.badArgument(FloatDocumentError.mode(space!.modeName).localizedDescription) }
             var w = try a.optInt("width"), h = try a.optInt("height")
             var ppi = try a.optDouble("ppi")
             if let name = try a.optString("preset") {
@@ -358,7 +367,7 @@ public enum DocOperations {
     /// the app dims.
     @discardableResult
     static func has(_ m: BlendMode, in d: PhotonDocument) throws -> BlendMode {
-        guard m.available(in: d.canvas.colorSpace) else { throw AgentError.badArgument(NeedsColor(m.label, in: d.canvas.colorSpace).localizedDescription) }
+        guard m.available(in: d.canvas) else { throw AgentError.badArgument(ModeLimit.blend(m, d.canvas).localizedDescription) }
         return m
     }
     /// The modes among a style's or a filter's key=value pairs.
@@ -400,7 +409,7 @@ public enum DocOperations {
                   kind != .retouch else {
                 throw AgentError.badArgument("Unknown adjustment “\(k)”. Use one of \(Adjustment.Kind.allCases.filter { $0 != .retouch }.map(\.rawValue).joined(separator: ", ")).")
             }
-            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(NeedsColor(kind.label, in: d.doc.canvas.colorSpace).localizedDescription) }
+            guard kind.available(in: d.doc.canvas) else { throw AgentError.badArgument(ModeLimit.adjustment(kind, d.doc.canvas).localizedDescription) }
             // as the app makes them: "Curves 1", with a white mask
             layer = DocumentLayerOps.makeAdjustmentLayer(kind, in: d.doc)
             layer.content = .adjustment(try Operations.adjustment(kind.defaultAdjustment, params: a.raw["params"]))
@@ -1238,7 +1247,7 @@ public enum DocOperations {
     static func format(_ a: Arguments, out: URL?, default def: ExportOptions.Format) throws -> ExportOptions.Format {
         if let f = try a.optString("format") {
             guard let v = ExportOptions.Format(rawValue: f.lowercased() == "jpg" ? "jpeg" : f.lowercased() == "tif" ? "tiff" : f.lowercased()) else {
-                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic, avif or pdf.")
+                throw AgentError.badArgument("“format” is jpeg, png, tiff, heic, avif or pdf, or exr, hdr or pfm for a 32 Bits/Channel document.")
             }
             return v
         }
@@ -1249,11 +1258,14 @@ public enum DocOperations {
         case "pdf": return .pdf
         case "avif": return .avif
         case "jpg", "jpeg": return .jpeg
+        case "exr": return .exr
+        case "hdr": return .hdr
+        case "pfm": return .pfm
         case "psd", "psb": throw AgentError.badArgument("doc export-psd (photon_doc_export_psd) writes Photoshop files.")
         case let e?:
             // another kind of picture isn't written as a JPEG with its name; “Living room 1.2” is only a name
             guard let t = UTType(filenameExtension: e), t.isDeclared, t.conforms(to: .image) || t.conforms(to: .movie) else { return def }
-            throw AgentError.badArgument("Photon doesn't write .\(e) here: name the file .jpg, .png, .tif, .heic, .avif or .pdf, or give “format”.")
+            throw AgentError.badArgument("Photon doesn't write .\(e) here: name the file .jpg, .png, .tif, .heic, .avif or .pdf (.exr, .hdr or .pfm for a 32 Bits/Channel document), or give “format”.")
         case nil: return def
         }
     }

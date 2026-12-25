@@ -187,7 +187,7 @@ enum DocColorTools {
             d.doc.update(e) { $0.content = .adjustment(.colorLookup(p)) }
             id = e
         } else {
-            if !Adjustment.Kind.colorLookup.available(in: d.doc.canvas) { throw AgentError.badArgument(NeedsColor(Adjustment.Kind.colorLookup.label, in: d.doc.canvas.colorSpace).localizedDescription) }
+            if !Adjustment.Kind.colorLookup.available(in: d.doc.canvas) { throw AgentError.badArgument(ModeLimit.adjustment(.colorLookup, d.doc.canvas).localizedDescription) }
             var l = DocumentLayerOps.makeAdjustmentLayer(.colorLookup, in: d.doc)
             l.content = .adjustment(.colorLookup(p))
             if let n = try a.optString("name") { l.name = n }

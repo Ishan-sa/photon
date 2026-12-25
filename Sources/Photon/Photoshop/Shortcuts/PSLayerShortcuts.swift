@@ -11,7 +11,7 @@ extension DocumentModel {
 
     /// ⇧⌥N, ⇧⌥M…: the mode on every selected layer that takes one.
     func setBlendFromKeys(_ mode: PhotonCore.BlendMode) {
-        guard !blendableSelection.isEmpty, mode.available(in: document.canvas.colorSpace) else { NSSound.beep(); return }
+        guard !blendableSelection.isEmpty, mode.available(in: document.canvas) else { NSSound.beep(); return }
         setBlend(mode)
     }
 
@@ -23,7 +23,7 @@ extension DocumentModel {
             return l.blend
         }()
         var next = PSBlendCycle.next(current, by: step, group: l.isGroup)
-        for _ in PSBlendCycle.order where next?.available(in: document.canvas.colorSpace) == false { next = PSBlendCycle.next(next, by: step, group: l.isGroup) }
+        for _ in PSBlendCycle.order where next?.available(in: document.canvas) == false { next = PSBlendCycle.next(next, by: step, group: l.isGroup) }
         setBlend(next)
     }
 

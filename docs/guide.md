@@ -434,6 +434,22 @@ These four are in **Image ▸ Mode** too. All of them are 8 bits or less, and ea
 
 Indexed Color, Bitmap and Multichannel documents have one picture and no layers, so Photon asks before flattening, and the Layer menu, the filters and most adjustments are dimmed. Multichannel keeps them for the channel you select, and Bitmap keeps Invert. **Export As** writes Duotone and Multichannel pictures in sRGB, as they look.
 
+## 32 Bits/Channel documents
+
+For pictures that hold more light than a screen can show: renders, merged exposures and skies for 3D work. The numbers are light itself: 1 is white, and a lamp can be 20.
+
+**File ▸ Open…** makes a 32-bit document from an OpenEXR, Radiance (.hdr), Portable Bit Map (.pfm) or floating-point TIFF file, and from a 32-bit PSD. **Image ▸ Mode ▸ 32 Bits/Channel** turns an RGB or Grayscale document into one, and **File ▸ New…** has **32 bit**.
+
+- A screen ends at white, so the slider in the status bar, **32-bit Exposure**, moves what you see up and down in stops. It changes nothing in the picture; double-click it to reset. **View ▸ 32-bit Preview Options…** sets how the document is shown from then on, and is saved with it.
+- **Info** reads the light under the pointer.
+- Layers blend as light does, so soft edges and see-through layers look different from the same layers at 8 bits. Merge first to keep the look; Photon asks.
+- There is less to work with than at 16 bits, as in Photoshop: the adjustments are Levels, Exposure, Hue/Saturation, Channel Mixer and Photo Filter, and the blend modes and filters that make no sense past white are dimmed.
+- **Export As** adds **OpenEXR**, **Radiance** and **Portable Bit Map**, and TIFF at 32 bits. OpenEXR keeps transparency; the other two are put on white. JPEG, PNG and the rest are written as the screen shows the document.
+
+To finish at 16 or 8 bits, choose that in **Image ▸ Mode**. Merged, **HDR Toning** opens: **Local Adaptation** keeps detail in both the bright and the dark parts, **Exposure and Gamma** is the plain way, and **Highlight Compression** and **Equalize Histogram** work by themselves. Without merging, every layer ends at white. **Image ▸ Adjustments ▸ HDR Toning…** does the same to any RGB or Grayscale document, for the look.
+
+Adobe doesn't publish how its HDR Toning works, so Photon's gives a similar result, not the same numbers. The preview settings in a PSD from Photoshop aren't read either; the picture itself is.
+
 ## Brushes
 
 **Window ▸ Brushes** has the brushes in groups, with a search, the size and the ones you used last. Click one to paint with it; the same list opens from the options bar and with a right-click on the picture. **+** keeps the brush in hand as a new one, with its size, the tool's settings and the colour if you tick them. Double-click renames, dragging reorders.

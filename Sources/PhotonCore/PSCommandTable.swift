@@ -100,10 +100,10 @@ public enum PSCommandTable {
     private static let image: [Item] = [
         .menu("Mode", [p("image.bitmap", "Bitmap…"), p("image.grayscale", "Grayscale"), p("image.duotone", "Duotone…"), p("image.indexed", "Indexed Color…"),
                        p("image.rgbColor", "RGB Color"), p("image.cmykColor", "CMYK Color"), p("image.labColor", "Lab Color"), p("image.multichannel", "Multichannel"),
-                       p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel"), p("image.colorTable", "Color Table…")]),
+                       p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel"), p("image.bits32", "32 Bits/Channel"), p("image.colorTable", "Color Table…")]),
         .menu("Adjustments", [
             k("image.levels"), k("image.curves"), k("image.hueSaturation"), k("image.colorBalance"), k("image.blackWhite"),
-            p("image.colorLookup", "Color Lookup…"), k("image.invert"), p("image.shadowsHighlights", "Shadows/Highlights…"), k("image.desaturate"),
+            p("image.colorLookup", "Color Lookup…"), k("image.invert"), p("image.shadowsHighlights", "Shadows/Highlights…"), p("image.hdrToning", "HDR Toning…"), k("image.desaturate"),
             p("image.matchColor", "Match Color…"), p("image.replaceColor", "Replace Color…"), p("image.equalize", "Equalize"),
         ]),
         k("image.autoTone"), k("image.autoContrast"), k("image.autoColor"), k("image.imageSize"), k("image.canvasSize"),
@@ -194,7 +194,7 @@ public enum PSCommandTable {
     ])
 
     private static let view: [Item] = [
-        k("view.proofColors"), k("view.gamutWarning"), k("view.zoomIn"), k("view.zoomOut"), k("view.fit"), k("view.actualPixels"),
+        k("view.proofColors"), k("view.gamutWarning"), p("view.floatPreview", "32-bit Preview Options…"), k("view.zoomIn"), k("view.zoomOut"), k("view.fit"), k("view.actualPixels"),
 
         .menu("Screen Mode", [p("screenMode.standard", "Standard Screen Mode"), p("screenMode.menuBar", "Full Screen Mode With Menu Bar"),
                               p("screenMode.full", "Full Screen Mode")]),

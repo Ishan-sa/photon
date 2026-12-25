@@ -97,6 +97,8 @@ public enum DocumentFactory {
             d.source = VirtualCopy.master(of: photo).path
             return d
         }
+        // OpenEXR, Radiance, 32-bit TIFF: 32 Bits/Channel (Float32/FloatFiles.swift)
+        if (opened && settings.isDefault) || FloatFiles.opens(photo), let d = try FloatFiles.document(photo, into: package) { return d }
         let src = try loadSource(photo)
         let editing = opened && src.asShotWhiteBalance == nil ? ComposeEditing(colorSpace: nil, bitDepth: depth(of: src)) : editing
         let out = Pipeline.outputSize(src, settings)
@@ -118,6 +120,7 @@ public enum DocumentFactory {
             d.source = VirtualCopy.master(of: photo).path
             return d
         }
+        if editing == nil, settings.isDefault, let d = try FloatFiles.document(photo, into: package) { return d }
         return try fromPhoto(photo, settings: settings, into: package, editing: editing)
     }
 

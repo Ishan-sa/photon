@@ -43,7 +43,7 @@ struct DocumentPixelsTests {
         let sixteen = DocCanvas(width: 4, height: 4, colorSpace: .proPhotoRGB, bitDepth: 16)
         #expect(try JSONDecoder().decode(DocCanvas.self, from: JSONEncoder().encode(sixteen)).bitDepth == 16)
         #expect(sixteen.modeLabel == "RGB/16" && sixteen.profileStatusLabel == "ProPhoto RGB (16bpc)")
-        #expect(DocCanvas(width: 1, height: 1, bitDepth: 32).bitDepth == 16)
+        #expect(DocCanvas(width: 1, height: 1, bitDepth: 24).bitDepth == 16)
     }
 
     @Test func coloursConvertBetweenDocumentNumbersAndTheCompositors() {

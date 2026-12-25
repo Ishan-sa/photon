@@ -35,7 +35,7 @@ enum DocTools {
                 "ppi": prop("number", "Resolution (default 300)."), "preset": prop("string", "A document preset by name."),
                 "color_space": prop("string", "sRGB (default), displayP3, adobeRGB or proPhotoRGB. With “from”: the document's profile (Lightroom's External Editing Color Space; default the photo's own, Display P3 for a raw). grayGamma22 and grayGamma18 make a Grayscale document; lab a Lab one; cmyk (the working space) or an installed CMYK profile's name a CMYK one."),
                 "mode": prop("string", "New Document's Color Mode: rgb (default), grayscale (Gray Gamma 2.2 unless color_space says otherwise), cmyk (the working CMYK space unless color_space names a profile) or lab.", ["enum": ["rgb", "grayscale", "cmyk", "lab"]]),
-                "bits": prop("integer", "Bits per channel, 8 (default) or 16 (Photoshop's Image ▸ Mode; with “from”, Lightroom's External Editing Bit Depth).", ["enum": [8, 16]]),
+                "bits": prop("integer", "Bits per channel, 8 (default), 16 or 32 (Photoshop's Image ▸ Mode; with “from”, Lightroom's External Editing Bit Depth, and OpenEXR, Radiance, PFM and floating-point TIFF files open at 32 by themselves).", ["enum": [8, 16, 32]]),
                 "from": prop("string", "A photo to open as a document (its edits apply; the photo becomes the Background). A CMYK TIFF or JPEG without edits makes a CMYK document with its inks as they are."),
                 "replace": prop("boolean", "Start over if the document exists (the old one goes to the Trash)."),
                 "artboards": prop("boolean", "Photoshop's Artboards checkbox: the document is one artboard, Artboard 1, holding an empty Layer 1; the background becomes the artboard's colour."),
@@ -182,7 +182,7 @@ enum DocTools {
              summary: "Exports the flattened document like File ▸ Export As: at full size unless a size is given, in sRGB (or displayP3); JPEG and HEIC on white, PNG and TIFF keep transparency. Default: <document>.jpg beside the document. A file already there is kept and the new one numbered, unless existing is replace. Returns the path written.",
              properties: [
                 "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
-                "format": prop("string", "jpeg (default), png, tiff, heic, avif or pdf."), "quality": prop("integer", "1–100 (default 90)."),
+                "format": prop("string", "jpeg (default), png, tiff, heic, avif or pdf; from a 32 Bits/Channel document also exr (OpenEXR), hdr (Radiance) and pfm (Portable Bit Map)."), "quality": prop("integer", "1–100 (default 90)."),
                 "size": prop("integer", "Long edge, px (default: full size)."),
              ].merging(ExportArguments.common) { x, _ in x }, required: ["doc"], positionals: ["doc"], aliases: ["long-edge": "size"], run: DocOperations.export),
     ]

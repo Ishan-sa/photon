@@ -77,7 +77,7 @@ extension DocumentSession {
             }
         } else if Self.isPSD(url) {
             openPSD(url)                         // PSD agent: Photoshop files become documents beside them
-        } else if DocumentFactory.isPhoto(url) {
+        } else if DocumentFactory.isPhoto(url) || FloatFiles.opens(url) {
             do { makeDocument(fromPhoto: url, settings: try Sidecar.loadOrXMP(for: url) ?? EditSettings(), opened: true) } catch {
                 alert = error.localizedDescription          // its edits can't be read: not opened as if it had none
             }
@@ -92,7 +92,7 @@ extension DocumentSession {
         let photoshop = WorkspaceController.shared.mode == .photoshop
         var rest: [URL] = []
         for u in PresetFiles.take(urls) {                       // .abr and .grd load (Brushes/)
-            if u.pathExtension.lowercased() == DocumentPackage.pathExtension || Self.isPSD(u) || (photoshop && DocumentFactory.isPhoto(u)) {
+            if u.pathExtension.lowercased() == DocumentPackage.pathExtension || Self.isPSD(u) || FloatFiles.opens(u) || (photoshop && DocumentFactory.isPhoto(u)) {
                 open(u)
             } else {
                 rest.append(u)

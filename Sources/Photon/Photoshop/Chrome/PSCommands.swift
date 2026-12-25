@@ -156,6 +156,7 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "image.invert")
                 Divider()
                 PSMenuItem(id: "image.shadowsHighlights")              // Adjust/AdjustMenu.swift
+                PSMenuItem(id: "image.hdrToning")                      // Float32/FloatUI.swift
                 Divider()
                 PSMenuItem(id: "image.desaturate")
                 PSMenuItems(["image.matchColor", "image.replaceColor", "image.equalize"])
@@ -323,6 +324,7 @@ struct PSMenus: Commands {
             }
             PSMenuItem(id: "view.proofColors", title: (v.proofColors ? "✓ " : "") + "Proof Colors")
             PSMenuItem(id: "view.gamutWarning", title: (v.gamutWarning ? "✓ " : "") + "Gamut Warning")
+            PSMenuItem(id: "view.floatPreview")
             Divider()
             PSMenuItem(id: "view.zoomIn")
             PSMenuItem(id: "view.zoomOut")

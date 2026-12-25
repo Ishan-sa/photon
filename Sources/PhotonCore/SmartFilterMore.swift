@@ -137,7 +137,7 @@ enum MoreFilterKernels {
     /// One kernel each, so that a filter compiles only its own.
     static let sources: [String: String] = [
         "mfAverage": """
-        [[stitchable]] float4 mfAverage(coreimage::sample_t c, coreimage::sample_t mean) { return float4(clamp(unpre(mean), 0.0, 1.0) * c.a, c.a); }
+        [[stitchable]] float4 mfAverage(coreimage::sample_t c, coreimage::sample_t mean) { return float4(clamp(unpre(mean), 0.0, TOP) * c.a, c.a); }
         """,
         "mfSolarize": """
         [[stitchable]] float4 mfSolarize(coreimage::sample_t c) { float3 v = clamp(unpre(c), 0.0, 1.0); return float4(min(v, 1.0 - v) * c.a, c.a); }
@@ -212,6 +212,7 @@ enum MoreFilterKernels {
                         + float3(0.05, 0.14, 0.32) * ghost(d, axis * 2.0, 0.055, 0.8));
             }
             f = 1.0 - exp(-f * 1.25);
+            if (TOP > 1.0) { return float4(c.rgb + c.a * max(f, 0.0), c.a); }                  // light is added
             return float4(c.rgb + (float3(c.a) - c.rgb) * clamp(f, 0.0, 1.0), c.a);
         }
         """,
@@ -406,9 +407,10 @@ enum MoreFilterKernels {
     static func kernel(_ name: String) -> CIKernel {
         lock.lock(); defer { lock.unlock() }
         if let k = compiled[name] { return k }
+        let plain = SmartFilterKernels.plain(name)
         do {
-            let ks = try CIKernel.kernels(withMetalString: "// photon filter kernel: \(name)\n" + common + (sources[name] ?? ShapeFilterKernels.sources[name] ?? ""))
-            guard let k = ks.first(where: { $0.name == name }) else { fatalError("No kernel named \(name)") }
+            let ks = try CIKernel.kernels(withMetalString: "// photon filter kernel: \(name)\n" + SmartFilterKernels.top(name) + common + (sources[plain] ?? ShapeFilterKernels.sources[plain] ?? ""))
+            guard let k = ks.first(where: { $0.name == plain }) else { fatalError("No kernel named \(name)") }
             compiled[name] = k
             return k
         } catch { fatalError("Filter kernel \(name) failed to compile: \(error)") }
@@ -442,7 +444,7 @@ enum MoreFilters {
         switch f.kind {
         case .average:
             let mean = img.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: ext)]).clampedToExtent()
-            return K.color("mfAverage", ext, [img, mean])
+            return K.color("mfAverage" + (ctx.light ? SmartFilterKernels.open : ""), ext, [img, mean])
         case .blurOnce: return SmartFilterEngine.gaussian(img, sigma: 0.6 * s)
         case .blurMore: return SmartFilterEngine.gaussian(img, sigma: 1.1 * s)
         case .sharpenOnce: return unsharp(0.6, 0.8, 0)
@@ -459,7 +461,7 @@ enum MoreFilters {
         case .fibers: return K.color("mfFibers", ext, [img, o, s, seed, fg, bg, f.value("variance"), f.value("strength")])
         case .lensFlare:
             let at = CIVector(x: frame.minX + frame.width * f.value("centerx") / 100, y: frame.maxY - frame.height * f.value("centery") / 100)
-            return K.color("mfFlare", ext, [img, at, CIVector(x: frame.midX, y: frame.midY), max(frame.width, frame.height), f.value("brightness") / 100, f.value("lens")])
+            return K.color("mfFlare" + (ctx.light ? SmartFilterKernels.open : ""), ext, [img, at, CIVector(x: frame.midX, y: frame.midY), max(frame.width, frame.height), f.value("brightness") / 100, f.value("lens")])
         case .polarCoordinates: return K.whole("mfPolar", ext, b, [clamped, box, f.value("method")])
         case .zigZag: return K.whole("mfZigZag", ext, b, [clamped, box, f.value("amount") / 100, f.value("ridges"), f.value("style")])
         case .crystallize, .pointillize:

@@ -9,7 +9,9 @@ import ImageIO
 // - Stored bitmaps (`PaintContent.bitmapAssetID`, stroke sources, merge/stamp results, pastes…)
 //   are PNGs in the document's profile at its depth: 8- or 16-bit integers, ICC-tagged. Reading
 //   one colour-matches from its own tag, so older 8-bit sRGB assets read exactly as before, and a
-//   document converted to another profile still reads bitmaps written in the old one.
+//   document converted to another profile still reads bitmaps written in the old one. A 32-bit
+//   document's are TIFFs of light itself: 32-bit floats in linear sRGB, open at both ends, so
+//   wider colours and anything brighter than white keep their numbers (Float32/FloatTIFF.swift).
 // - Working rasters (a paint layer's pixels with its strokes drawn on, brush buffers) hold the
 //   compositor's numbers: gamma-encoded sRGB, premultiplied. An 8-bit sRGB document keeps the
 //   8-bit sRGB rasters it always had; any other document (16 bits, or a wider profile) uses
@@ -19,7 +21,7 @@ import ImageIO
 /// How a document's pixel layers hold their pixels.
 public struct DocPixelFormat: Equatable, Hashable, Sendable {
     public var space: DocColorSpace
-    /// 8 or 16.
+    /// 8, 16, or 32 (floating point).
     public var bits: Int
     public init(space: DocColorSpace, bits: Int) { self.space = space; self.bits = DocCanvas.validDepth(bits) }
 
@@ -31,6 +33,7 @@ public struct DocPixelFormat: Equatable, Hashable, Sendable {
     public static let asGiven = legacy
     /// Working rasters are half-float extended sRGB (not 8-bit sRGB).
     public var wide: Bool { !isLegacy }
+    public var isFloat: Bool { bits == 32 }
     // (A CMYK document's rasters are its planes', each as an sRGB document of the same depth has them.)
 }
 
@@ -102,12 +105,39 @@ public enum DocumentPixels {
         return RGB(clip(x[0]), clip(x[1]), clip(x[2]))
     }
 
+    /// The compositor's numbers as a 32-bit document's: light in `space`'s colours, open at both ends.
+    public static func lightNumbers(_ c: RGB, in space: DocColorSpace) -> RGB {
+        func light(_ v: Double) -> Double { let a = abs(v); return (a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4)) * (v < 0 ? -1 : 1) }
+        let l = RGB(light(c.r), light(c.g), light(c.b))
+        if space.isGray { let w = GrayProfile.weights, y = w[0] * l.r + w[1] * l.g + w[2] * l.b; return RGB(y, y, y) }
+        guard space != .sRGB, let x = CGColor(colorSpace: linearSRGB, components: [CGFloat(l.r), CGFloat(l.g), CGFloat(l.b), 1])?
+                .converted(to: space.lightSpace, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3 else { return l }
+        return RGB(Double(x[0]), Double(x[1]), Double(x[2]))
+    }
+
+    /// `lightNumbers` back to what layers keep.
+    public static func compositorColor(light n: RGB, from space: DocColorSpace) -> RGB {
+        func number(_ v: Double) -> Double { let a = abs(v); return (a <= 0.0031308 ? a * 12.92 : 1.055 * pow(a, 1 / 2.4) - 0.055) * (v < 0 ? -1 : 1) }
+        var l = n
+        if space.isGray { let w = GrayProfile.weights, y = w[0] * n.r + w[1] * n.g + w[2] * n.b; l = RGB(y, y, y) }
+        else if space != .sRGB, let x = CGColor(colorSpace: space.lightSpace, components: [CGFloat(n.r), CGFloat(n.g), CGFloat(n.b), 1])?
+                    .converted(to: linearSRGB, intent: .relativeColorimetric, options: nil)?.components, x.count >= 3 { l = RGB(Double(x[0]), Double(x[1]), Double(x[2])) }
+        return RGB(number(l.r), number(l.g), number(l.b))
+    }
+
     // MARK: Stored bitmaps
 
     /// `image` as the document stores it: in `f`'s profile at its depth (premultiplied RGBA).
     /// An 8-bit sRGB document keeps the image as it is (the old behaviour). Colours outside the
     /// profile's gamut clip, as Photoshop's pixels do.
     public static func storable(_ image: CGImage, _ f: DocPixelFormat) -> CGImage? {
+        if f.isFloat {
+            if image.bitsPerComponent == 32, image.bitmapInfo.contains(.floatComponents), image.bitsPerPixel == 128,
+               isLight(image.colorSpace), image.alphaInfo == .premultipliedLast || image.alphaInfo == .noneSkipLast { return image }
+            return cgImage(light(image), f)
+        }
+        // from a 32-bit document: what is brighter than white ends there
+        if image.bitsPerComponent == 32, image.bitmapInfo.contains(.floatComponents) { return cgImage(light(image), f) }
         if f.isLegacy { return image }
         if image.bitsPerComponent == f.bits, !image.bitmapInfo.contains(.floatComponents),
            let cs = image.colorSpace, DocColorSpace.matching(cs) == f.space, cs.name != CGColorSpace.extendedSRGB,
@@ -135,6 +165,7 @@ public enum DocumentPixels {
             return image.ink(as: ink).map { $0.cropped(to: r) }.bitmap(bits: f.bits)?.look(ink)
         }
         let w = Int(r.width), h = Int(r.height)
+        if f.isFloat { return floatImage(f.space.isGray ? GrayProfile.linear.decode(GrayProfile.linear.encode(image)) : image, r) }
         let bpr = w * 4 * f.bits / 8
         let buf = MappedBytes()
         buf.resize(to: bpr * h)
@@ -154,6 +185,29 @@ public enum DocumentPixels {
     public static func read(_ url: URL) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    static let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+    private static let linearICC = linearSRGB.copyICCData() as Data?
+    /// Linear sRGB, as a 32-bit document's bitmaps are. Read back from a TIFF it has lost its name but not its numbers; relabelling
+    /// such an image (`copy(colorSpace:)`, or its provider in a new one) does nothing or loses the pixels.
+    static func isLight(_ s: CGColorSpace?) -> Bool {
+        guard let s else { return false }
+        return s.name == CGColorSpace.extendedLinearSRGB || (s.name == nil && s.copyICCData() as Data? == linearICC)
+    }
+    /// Works in 32-bit floats all the way.
+    static let floatContext = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAf.rawValue, .workingColorSpace: linearSRGB])
+
+    /// Light as a 32-bit document stores it.
+    private static func floatImage(_ image: CIImage, _ r: CGRect) -> CGImage? {
+        let w = Int(r.width), h = Int(r.height), row = w * 16, buf = MappedBytes()
+        buf.resize(to: row * h)
+        guard let base = buf.base else { return nil }
+        floatContext.render(image, toBitmap: base, rowBytes: row, bounds: r, format: .RGBAf, colorSpace: linearSRGB)
+        let info = (image.isOpaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let provider = CGDataProvider(data: buf.data() as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 32, bitsPerPixel: 128, bytesPerRow: row, space: linearSRGB,
+                       bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// Draws a stored bitmap into a working raster (colour-matched from its own profile; into a

@@ -46,10 +46,10 @@ public enum DocActionBatch {
             guard fm.fileExists(atPath: u.path, isDirectory: &dir) else { continue }
             if dir.boolValue && !DocumentPackage.isDocument(u) {
                 let items = ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
-                    .filter { DocumentPackage.isDocument($0) || DocumentFactory.isPhoto($0) }
+                    .filter { DocumentPackage.isDocument($0) || DocumentFactory.isPhoto($0) || FloatFiles.opens($0) }
                     .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 out += items
-            } else if DocumentPackage.isDocument(u) || DocumentFactory.isPhoto(u) {
+            } else if DocumentPackage.isDocument(u) || DocumentFactory.isPhoto(u) || FloatFiles.opens(u) {
                 out.append(u)
             }
         }

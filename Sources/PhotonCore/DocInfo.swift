@@ -11,6 +11,8 @@ public enum DocInfo {
         public var r, g, b, alpha: Double
         /// A CMYK document's inks there, or a Lab one's numbers (`Ink.lab`).
         public var ink: Ink?
+        /// A 32 Bits/Channel document's numbers there: light in its profile's colours, 1 is white and brighter is more.
+        public var light: RGB?
         public init(r: Double, g: Double, b: Double, alpha: Double) { self.r = r; self.g = g; self.b = b; self.alpha = alpha }
         public var rgb: RGB { RGB(r, g, b) }
         /// 0–255, as the Info panel shows 8-bit values.
@@ -47,6 +49,14 @@ public enum DocInfo {
             let i = Ink(ink(a[0]), ink(a[1]), ink(a[2]), inks.profile.isLab ? -1 : ink(b[0])), look = inks.profile.color(i)
             var o = Sample(r: min(max(look.r, 0), 1), g: min(max(look.g, 0), 1), b: min(max(look.b, 0), 1), alpha: min(max(t, 0), 1))
             o.ink = i
+            return o
+        }
+        if doc.canvas.isFloat {
+            let space = doc.canvas.colorSpace, s = sum(whole, space.lightSpace), a = s[3] / k
+            guard a > 1e-6 else { return Sample(r: 0, g: 0, b: 0, alpha: 0) }
+            let l = RGB(s[0] / k / a, s[1] / k / a, s[2] / k / a), n = DocumentPixels.documentNumbers(DocumentPixels.compositorColor(light: l, from: space), in: space)
+            var o = Sample(r: min(max(n.r, 0), 1), g: min(max(n.g, 0), 1), b: min(max(n.b, 0), 1), alpha: min(max(a, 0), 1))
+            o.light = l
             return o
         }
         let s = sum(whole, doc.canvas.colorSpace.cgSpace)

@@ -348,7 +348,7 @@ extension DocumentModel {
     }
 
     /// Whether a filter can run now: on the layer, or on the selected alpha channels.
-    func canRunFilter(_ k: SmartFilterKind) -> Bool { !targetsAlpha && !k.available(in: canvas.colorSpace) ? false : targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
+    func canRunFilter(_ k: SmartFilterKind) -> Bool { !targetsAlpha && !k.available(in: canvas) ? false : targetsAlpha ? DocumentChannels.canFilter(k) : canAddSmartFilter || filtersGreys(k) }
 
     func filterAlphas(_ f: SmartFilter) {
         let sel = selection

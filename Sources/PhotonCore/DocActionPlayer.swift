@@ -102,7 +102,7 @@ public enum DocActionPlayer {
             ctx.active = try resolve(r, ctx)
 
         case .addLayer(let template, let p):
-            if case .adjustment(let a) = template.content, !a.kind.available(in: ctx.doc.canvas) { throw NeedsColor(a.kind.label, in: ctx.doc.canvas.colorSpace) }
+            if case .adjustment(let a) = template.content, !a.kind.available(in: ctx.doc.canvas) { throw ModeLimit.adjustment(a.kind, ctx.doc.canvas) }
             var l = DocumentLayerOps.freshCopy(template)
             l.name = renumbered(template, in: ctx.doc)
             // a pixel layer recorded on another canvas (or written by hand) is an empty canvas-sized one here
@@ -136,7 +136,7 @@ public enum DocActionPlayer {
 
         case .setProperties(let r, let kv):
             let id = try resolve(r, ctx)
-            if let m = kv["blend"].flatMap(BlendMode.parse), !m.available(in: ctx.doc.canvas.colorSpace) { throw NeedsColor(m.label, in: ctx.doc.canvas.colorSpace) }
+            if let m = kv["blend"].flatMap(BlendMode.parse), !m.available(in: ctx.doc.canvas) { throw ModeLimit.blend(m, ctx.doc.canvas) }
             var err: Error?
             ctx.doc.update(id) { l in
                 for (k, v) in kv.sorted(by: { $0.key < $1.key }) {

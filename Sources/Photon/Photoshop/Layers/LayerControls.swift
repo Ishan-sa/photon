@@ -138,7 +138,7 @@ struct ScrubbyField: View {
 enum BlendMenu {
     static let groups: [[PhotonCore.BlendMode]] = PhotonCore.BlendMode.menuGroups
     /// Whether the front document's mode has it (Lab lacks some).
-    @MainActor static func has(_ m: PhotonCore.BlendMode) -> Bool { m.available(in: DocumentSession.shared.active?.canvas.colorSpace ?? .sRGB) }
+    @MainActor static func has(_ m: PhotonCore.BlendMode) -> Bool { DocumentSession.shared.active.map { m.available(in: $0.canvas) } ?? true }
 }
 
 /// A Picker's items for every blend mode, in Photoshop's groups with separators between them.

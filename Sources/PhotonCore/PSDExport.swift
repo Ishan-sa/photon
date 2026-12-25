@@ -77,6 +77,10 @@ public enum PSDExport {
         if b.keepsEngine, let id = doc.psdText, let d = try? Data(contentsOf: renderer.package.assetURL(id)) {
             f.globalBlocks.append(PSDFile.Block(key: PSDType.engineKey, data: d))
         }
+        if let p = FloatPSD.preview(doc) {
+            f.resources.append((FloatPSD.previewResource, p))
+            f.resourceNames[FloatPSD.previewResource] = FloatPSD.previewName
+        }
         for p in PSDExtras.paths(doc) {
             f.resources.append((p.id, p.data))
             if !p.name.isEmpty { f.resourceNames[p.id] = p.name }
@@ -126,7 +130,7 @@ public enum PSDExport {
         var version = PSDBytes()
         version.u32(1); version.u8(1); version.unicode("Photon"); version.unicode("Photon"); version.u32(1)
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
-        if !doc.canvas.isLab, let icc = doc.canvas.colorSpace.fileSpace.copyICCData() as Data? { out.append((0x040F, icc)) }
+        if !doc.canvas.isLab, let icc = (doc.canvas.isFloat ? doc.canvas.isGray ? CGColorSpace(name: CGColorSpace.linearGray)! : doc.canvas.colorSpace.lightSpace : doc.canvas.colorSpace.fileSpace).copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
         out.append((PSDSlices.resourceID, PSDSlices.resource(doc)))      // slices (PSDSlices.swift)
         return out
@@ -157,7 +161,7 @@ public enum PSDExport {
         /// The file's colour channels: red, green, blue; a Grayscale document's one; or C, M, Y, K.
         let colors: [Int]
         let W: Int, H: Int
-        /// The file's bits per channel: the document's (8 or 16). 16-bit channels are big-endian
+        /// The file's bits per channel: the document's (8, 16 or 32: Float32/FloatPSD.swift). 16-bit channels are big-endian
         /// samples, RLE-packed by row bytes as the PSD format allows.
         let bits: Int
         /// A PSB: row byte counts take 4 bytes.
@@ -333,9 +337,10 @@ public enum PSDExport {
             r.rect = canvasRect
             let n = DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)
             // a CMYK file's numbers are 1 − ink, as the document's planes are
-            let values = n.ink.map { $0.values.map { 1 - $0 } } ?? [n.r, n.g, n.b]
+            let light = bits == 32 ? DocumentPixels.lightNumbers(c, in: doc.canvas.colorSpace) : nil
+            let values = light.map { [$0.r, $0.g, $0.b] } ?? n.ink.map { $0.values.map { 1 - $0 } } ?? [n.r, n.g, n.b]
             r.channels = ([(-1, 1.0)] + values.enumerated().map { ($0.offset, $0.element) }).filter { $0.0 < colors.count }.map { id, v in
-                PSDFile.Channel(id: id, data: bits == 16 ? Self.constantPlane16(UInt16((min(max(v, 0), 1) * 65535).rounded()), w: W, h: H, wide: large)
+                PSDFile.Channel(id: id, data: bits == 32 ? FloatPSD.constant(Float(id < 0 ? 1 : v), w: W, h: H) : bits == 16 ? Self.constantPlane16(UInt16((min(max(v, 0), 1) * 65535).rounded()), w: W, h: H, wide: large)
                                                          : Self.constantPlane(Self.byte(v), w: W, h: H, wide: large))
             }
             r.blocks.insert(PSDAdjustments.soco(DocumentPixels.documentNumbers(c, in: doc.canvas.colorSpace)), at: 0)
@@ -577,6 +582,7 @@ public enum PSDExport {
         /// its painted pixels when it is small enough to render at once.
         func encodePixels(_ img: CIImage, region: PSDFile.Rect, trim: Bool, alpha: Bool) -> (rect: PSDFile.Rect, channels: [PSDFile.Channel]) {
             guard !region.isEmpty else { return (PSDFile.Rect(), emptyChannels(alpha: alpha)) }
+            if bits == 32 { return encodePixelsFloat(img, region: region, trim: trim, alpha: alpha) }
             if bits == 16 { return encodePixels16(img, region: region, trim: trim, alpha: alpha) }
             var builders = (0..<4).map { _ in PSDChannelBuilder(rows: region.height) }
             var black = (0..<4).map { _ in PSDChannelBuilder(rows: region.height) }      // a CMYK document's K plane, split the same way
@@ -787,8 +793,8 @@ public enum PSDExport {
         func maskChannel(_ l: DocLayer, frame: CGRect) -> (PSDFile.MaskData, PSDFile.Channel)? {
             guard let lm = l.mask, let img = renderer.maskImage(l.id, in: doc.canvas(on: frame), scale: 1) else { return nil }
             let W = Int(frame.width), H = Int(frame.height), left = Int(frame.minX), top = Int(frame.minY)
-            // a 16-bit file's masks have 16 bits
-            let deep = bits == 16 ? [UInt16](unsafeUninitializedCapacity: W * H) { out, n in
+            // a 16- or 32-bit file's masks have 16 bits here
+            let deep = bits >= 16 ? [UInt16](unsafeUninitializedCapacity: W * H) { out, n in
                 var y = 0
                 while y < H {
                     let rows = min(Self.bandRows, H - y)
@@ -799,9 +805,9 @@ public enum PSDExport {
                 }
                 n = W * H
             } : []
-            var grey = [UInt8](repeating: 0, count: bits == 16 ? 0 : W * H)
+            var grey = [UInt8](repeating: 0, count: bits >= 16 ? 0 : W * H)
             var y = 0
-            while y < H, bits != 16 {
+            while y < H, bits < 16 {
                 let n = min(Self.bandRows, H - y)
                 var buf = [UInt8](repeating: 0, count: W * n * 4)
                 DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: W * 4, bounds: CGRect(x: 0, y: H - y - n, width: W, height: n),
@@ -833,7 +839,7 @@ public enum PSDExport {
                     return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
                 }
             }
-            let white = bits == 16 ? bbox(deep, 65535) : bbox(grey, 255), black = bits == 16 ? bbox(deep, 0) : bbox(grey, 0)
+            let white = bits >= 16 ? bbox(deep, 65535) : bbox(grey, 255), black = bits >= 16 ? bbox(deep, 0) : bbox(grey, 0)
             let def: UInt8
             let rect: PSDFile.Rect
             switch (white, black) {
@@ -846,16 +852,18 @@ public enum PSDExport {
             md.rect = rect.isEmpty ? rect : PSDFile.Rect(top: rect.top + top, left: rect.left + left, bottom: rect.bottom + top, right: rect.right + left)
             md.defaultColor = def
             md.flags = lm.enabled ? 0 : 0x02
-            var bld = PSDChannelBuilder(rows: rect.height)
+            var bld = PSDChannelBuilder(rows: rect.height, plain: bits == 32), scratch = [UInt8](repeating: 0, count: bits == 32 ? rect.width * 4 : 0)
             for yy in rect.top..<max(rect.top, rect.bottom) {
                 let o = yy * W
-                if bits == 16 {
+                if bits == 32 {
+                    FloatPSD.append(deep[(o + rect.left)..<(o + rect.right)].map { Float($0) / 65535 }, rect.width, plain: false, &scratch, to: &bld)
+                } else if bits == 16 {
                     bld.append(deep[(o + rect.left)..<(o + rect.right)].flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] })
                 } else {
                     grey.withUnsafeBufferPointer { p in bld.append(UnsafeBufferPointer(rebasing: p[(o + rect.left)..<(o + rect.right)])) }
                 }
             }
-            return (md, PSDFile.Channel(id: -2, data: bld.layerChannelData(wide: large)))
+            return (md, PSDFile.Channel(id: -2, data: bits == 32 ? FloatPSD.zipped(bld) : bld.layerChannelData(wide: large)))
         }
 
         /// 'vmsk': the vector mask's path in canvas coordinates, normalised (Photoshop's path records).
@@ -876,8 +884,10 @@ public enum PSDExport {
         func composite(_ alphas: ArraySlice<NamedSelection> = []) -> (data: Data, channels: Int, transparency: Bool) {
             let img = renderer.render(doc, scale: 1)
             let pics = pictures(img)
-            var parts = pics.map { _ in (0..<4).map { _ in PSDChannelBuilder(rows: H, plain: bits == 16) } }
+            var parts = pics.map { _ in (0..<4).map { _ in PSDChannelBuilder(rows: H, plain: bits >= 16) } }
             var y = 0
+            var solid = true
+            if bits == 32 { (parts[0], solid) = compositeFloat(img); y = H }
             while y < H {
                 let n = min(Self.bandRows, H - y)
                 for (i, pic) in pics.enumerated() {
@@ -895,9 +905,9 @@ public enum PSDExport {
             // colours (alpha), and then the alpha channels
             var b = parts[0] + (parts.count > 1 ? [parts[1][1]] : [])
             let extra = b.count
-            let clear = !b[0].allEqual
+            let clear = bits == 32 ? !solid : !b[0].allEqual
             let order = colors.map { $0 + 1 } + (clear ? [0] : []) + alphas.indices.map { extra + $0 - alphas.startIndex }
-            for a in alphas { b.append(PSDChannels.plane(DocumentChannels.values(a, in: doc, package: renderer.package), bits: bits, plain: bits == 16)) }
+            for a in alphas { b.append(PSDChannels.plane(DocumentChannels.values(a, in: doc, package: renderer.package), bits: bits, plain: bits >= 16)) }
             return (PSDChannelBuilder.merged(order.map { b[$0] }, wide: large), order.count, clear)
         }
     }

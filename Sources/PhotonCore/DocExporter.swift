@@ -33,6 +33,7 @@ public enum DocExporter {
             return InkFiles.flattened(doc, renderer: renderer, scale: scale, bits: bits, alpha: options.format == .tiff)
         }
         var img = renderer.picture(doc, scale: scale)
+        if doc.canvas.isFloat { img = (doc.canvas.floatPreview ?? FloatPreview()).shown(img) }        // as it looks on the screen
         if options.format.isLossy || options.format == .pdf { img = img.composited(over: CIImage(color: .white).cropped(to: img.extent)) }
         let space = doc.canvas.lookSpace.isGray ? doc.canvas.colorSpace : options.colorProfile.space
         if options.bitDepth == 16, !options.format.isLossy { return renderer.cgImage(img, format: DocPixelFormat(space: space, bits: 16)) }
@@ -49,6 +50,11 @@ public enum DocExporter {
         let width = max(1, Int(target.width))
         let data: Data
         let size: CGSize
+        if options.format.isFloat, !doc.canvas.isFloat { throw Failure("\(options.format.label) files are 32 Bits/Channel: change the document's mode first.") }
+        if options.format.isFloat || (options.format == .tiff && doc.canvas.isFloat && options.bitDepth ?? 32 == 32) {
+            return try FloatFiles.encoded(doc, renderer: renderer, format: options.format, width: width, profile: options.colorProfile)
+        }
+        if options.bitDepth == 32 { throw Failure("32 bits go with a 32 Bits/Channel document and TIFF, OpenEXR, Radiance or PFM.") }
         if let kb = options.maxKB, options.format.isLossy {
             guard let r = ImageWriter.fitUnderCap(fullWidth: width, maxBytes: kb * 1024, format: options.format, quality: options.quality,
                                                   metadata: { metadata(doc, size: $0) },

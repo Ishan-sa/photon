@@ -35,6 +35,10 @@ struct DocExportSheet: View {
             if let o = try? JSONDecoder().decode(ExportOptions.self, from: optionsData) { options = o }
             options.watermark = nil
             options.suffix = ""
+            if !doc.document.canvas.isFloat {                                   // kept from a 32-bit document
+                if options.format.isFloat { options.format = .jpeg }
+                if options.bitDepth == 32 { options.bitDepth = nil }
+            }
             if opening == nil { opening = (options, psd) }
         }
     }
@@ -47,10 +51,10 @@ struct DocExportSheet: View {
                         psd = v == "psd"
                         if let f = ExportOptions.Format(rawValue: v) { options.format = f }
                     })) {
-                        ForEach(ExportOptions.Format.documentCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                        ForEach(ExportOptions.Format.cases(for: doc.document.canvas), id: \.self) { Text($0.label).tag($0.rawValue) }
                         Text("PSD").tag("psd")
                     }
-                    .pickerStyle(.segmented)
+                    .modifier(FormatPickerStyle(menu: doc.document.canvas.isFloat))
                     if psd {
                         Text("Layers, masks, groups and adjustment layers, at full size in the document's colour space.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -70,6 +74,13 @@ struct DocExportSheet: View {
                                 }
                             }
                         }
+                    } else if doc.document.canvas.isFloat, options.format == .tiff {
+                        Picker("Bit depth", selection: Binding(get: { options.bitDepth ?? 32 }, set: { options.bitDepth = $0 })) {
+                            Text("32 bits/component").tag(32); Text("16 bits/component").tag(16); Text("8 bits/component").tag(8)
+                        }
+                    } else if options.format.isFloat {
+                        Text(options.format == .exr ? "The light itself, 32-bit. Transparent areas stay transparent." : "The light itself, brighter than white too. Transparent areas become white.")
+                            .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(options.format == .png || options.format == .tiff ? "Transparent areas stay transparent." : "")
                             .font(.caption).foregroundStyle(.secondary)
@@ -84,7 +95,7 @@ struct DocExportSheet: View {
                             Text(doc.document.canvas.colorSpace.profileName).tag("")                                                        // the inks as they are
                             ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text("Convert to \($0.label)").tag($0.rawValue) }
                         }
-                    } else if !psd {
+                    } else if !psd, !options.format.isFloat {
                         Picker("Colour", selection: $options.colorProfile) {
                             ForEach(ExportOptions.ColorProfile.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
@@ -198,5 +209,13 @@ struct DocExportSheet: View {
             }
             running = false
         }
+    }
+}
+
+/// Side by side; a 32-bit document's formats don't fit that way, so they are a menu.
+private struct FormatPickerStyle: ViewModifier {
+    let menu: Bool
+    func body(content: Content) -> some View {
+        if menu { content.pickerStyle(.menu) } else { content.pickerStyle(.segmented) }
     }
 }

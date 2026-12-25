@@ -296,6 +296,7 @@ struct PSStatusBar: View {
             Text(verbatim: "\(c.width) px × \(c.height) px (\(formatPPI(c.ppi)) ppi)").monospacedDigit()
             sep
             Text(c.profileStatusLabel).help("Document Profile")
+            if c.isFloat { sep; FloatExposureSlider(doc: doc) }
             if doc.viewRotation != 0 { sep; Text("View rotated \(doc.viewRotationDegrees)°").foregroundStyle(.secondary) }
             Spacer()
             if let n = DocumentSession.shared.notice {

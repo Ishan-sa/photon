@@ -227,6 +227,7 @@ public enum PixelAdjust {
     public static func apply(_ op: Operation, to id: UUID, selection: Mask? = nil, rasterize: Bool = false,
                              in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
         guard let l = doc.layer(id) else { throw PixelAdjustError.failed("No such layer.") }
+        if doc.canvas.isFloat { throw FloatDocumentError.command(op.label) }
         if doc.canvas.isGray, op.needsColor { throw NeedsColor(op.label) }
         if doc.canvas.hasPlanes, op.label == "Match Color" { throw NeedsColor(op.label, in: doc.canvas.colorSpace) }
         if let b = blocker(l) {

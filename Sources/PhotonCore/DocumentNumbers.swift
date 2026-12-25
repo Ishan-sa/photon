@@ -16,27 +16,33 @@ import Foundation
 /// Linear light to a document's own numbers and back.
 struct DocumentNumbers {
     let space: DocColorSpace
-    init(_ doc: PhotonDocument) { space = doc.canvas.colorSpace }
-    init(space: DocColorSpace) { self.space = space }
+    /// A 32 Bits/Channel document's: light in the profile's colours, with no curve and no end at white.
+    let light: Bool
+    init(_ doc: PhotonDocument) { space = doc.canvas.colorSpace; light = doc.canvas.isFloat }
+    init(space: DocColorSpace, light: Bool = false) { self.space = space; self.light = light }
 
     /// They aren't sRGB's.
-    var own: Bool { space != .sRGB && !space.hasPlanes }
+    var own: Bool { (light || space != .sRGB) && !space.hasPlanes }
+    private var cgSpace: CGColorSpace { light ? space.lightSpace : space.cgSpace }
+    var gray: GrayProfile? { space.gray.map { light ? .linear : $0 } }
 
     /// Linear light (premultiplied) as the document's numbers.
     func encode(_ linear: CIImage) -> CIImage {
         guard own else { return DocKernels.encode(linear) }
-        if let g = space.gray { return g.encode(linear) }
+        if let g = gray { return g.encode(linear) }
+        if light, space == .sRGB { return linear }
         let ext = linear.extent
-        guard let m = linear.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedFromWorkingSpace(to: space.cgSpace) else { return DocKernels.encode(linear) }
+        guard let m = linear.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedFromWorkingSpace(to: cgSpace) else { return DocKernels.encode(linear) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: linear)
     }
 
     /// The document's numbers as linear light (premultiplied).
     func decode(_ numbers: CIImage) -> CIImage {
         guard own else { return DocKernels.decode(numbers) }
-        if let g = space.gray { return g.decode(numbers) }
+        if let g = gray { return g.decode(numbers) }
+        if light, space == .sRGB { return numbers }
         let ext = numbers.extent
-        guard let m = numbers.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedToWorkingSpace(from: space.cgSpace) else { return DocKernels.decode(numbers) }
+        guard let m = numbers.unpremultiplyingAlpha().settingAlphaOne(in: ext).matchedToWorkingSpace(from: cgSpace) else { return DocKernels.decode(numbers) }
         return DocKernels.withAlpha(m.cropped(to: ext), of: numbers)
     }
 }
@@ -44,21 +50,23 @@ struct DocumentNumbers {
 extension DocumentRenderPass {
     var space: DocColorSpace { doc.canvas.colorSpace }
     /// The document's numbers aren't sRGB's.
-    var hasOwnNumbers: Bool { plane != nil || DocumentNumbers(space: space).own }
+    var hasOwnNumbers: Bool { plane != nil || DocumentNumbers(doc).own }
+    /// 32 Bits/Channel: the numbers are light (Float32/FloatKernels.swift).
+    var isLight: Bool { doc.canvas.isFloat }
     func encode(_ linear: CIImage) -> CIImage { plane.map { inks.separate(linear, $0) } ?? DocumentNumbers(doc).encode(linear) }
     /// (A plane alone isn't a colour: this is only its numbers through sRGB's curve. `seen` has the look.)
     func decode(_ numbers: CIImage) -> CIImage { plane != nil ? DocKernels.decode(numbers) : DocumentNumbers(doc).decode(numbers) }
 
     /// A Grayscale document's numbers are grey whatever made them (adjustments, filters); an RGB
     /// document's are left alone.
-    func grayed(_ numbers: CIImage) -> CIImage { space.gray?.neutral(numbers) ?? oneValue(numbers) }
+    func grayed(_ numbers: CIImage) -> CIImage { DocumentNumbers(doc).gray?.neutral(numbers) ?? oneValue(numbers) }
 
     /// An image holding (extended) sRGB numbers, as drawn rasters and pattern tiles do.
     func fromDrawn(_ i: CIImage) -> CIImage { hasOwnNumbers ? encode(DocKernels.decode(i)) : i }
 
     // MARK: Colours
 
-    func numbers(_ c: RGB) -> RGB { hasOwnNumbers ? DocNumberCache.shared.numbers(c, space, plane) : c }
+    func numbers(_ c: RGB) -> RGB { hasOwnNumbers ? DocNumberCache.shared.numbers(c, space, plane, light: isLight) : c }
 
     func numbers(_ g: GradientFill) -> GradientFill {
         guard hasOwnNumbers else { return g }
@@ -120,6 +128,7 @@ extension DocumentRenderPass {
             return light { a.apply(to: $0) }                     // these work on light
         default:
             let own = hasOwnNumbers ? a.recoloured(numbers) : a
+            if isLight { return FloatKernels.adjusted(own, acc)?.cropped(to: canvas) ?? acc }
             let out = own.apply(to: DocKernels.color("docToWork").apply(extent: canvas, arguments: [acc]) ?? acc)
             return DocKernels.color("docFromWork").apply(extent: canvas, arguments: [out.cropped(to: canvas)]) ?? acc
         }
@@ -129,16 +138,16 @@ extension DocumentRenderPass {
 /// `DocumentPixels.documentNumbers`, remembered: a render asks for the same few colours again and again.
 final class DocNumberCache: @unchecked Sendable {
     static let shared = DocNumberCache()
-    private struct Key: Hashable { var c: RGB; var space: DocColorSpace; var plane: InkPlane? }
+    private struct Key: Hashable { var c: RGB; var space: DocColorSpace; var plane: InkPlane?; var light: Bool }
     private var known: [Key: RGB] = [:]
     private let lock = NSLock()
 
-    func numbers(_ c: RGB, _ space: DocColorSpace, _ plane: InkPlane? = nil) -> RGB {
-        let k = Key(c: c, space: space, plane: plane)
+    func numbers(_ c: RGB, _ space: DocColorSpace, _ plane: InkPlane? = nil, light: Bool = false) -> RGB {
+        let k = Key(c: c, space: space, plane: plane, light: light)
         lock.lock(); defer { lock.unlock() }
         if let hit = known[k] { return hit }
         if known.count > 4096 { known.removeAll() }
-        let n = plane.flatMap { p in space.ink.map { p.numbers($0.ink(c)) } } ?? DocumentPixels.documentNumbers(c, in: space)
+        let n = plane.flatMap { p in space.ink.map { p.numbers($0.ink(c)) } } ?? (light ? DocumentPixels.lightNumbers(c, in: space) : DocumentPixels.documentNumbers(c, in: space))
         known[k] = n
         return n
     }

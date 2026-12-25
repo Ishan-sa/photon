@@ -47,7 +47,11 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
     public var absolute: Bool?
     /// Image ▸ Mode ▸ RGB Color on a Grayscale document instead: the picture stays grey.
     public var gray: Bool?
-    public init(from: DocColorSpace, to: DocColorSpace, absolute: Bool? = nil) { self.from = from; self.to = to; self.absolute = absolute }
+    /// Assigned in a 32 Bits/Channel document: the numbers read anew are light, with no curve.
+    public var light: Bool?
+    public init(from: DocColorSpace, to: DocColorSpace, absolute: Bool? = nil, light: Bool? = nil) {
+        self.from = from; self.to = to; self.absolute = absolute; self.light = light
+    }
     static func gray(from: DocColorSpace, to: DocColorSpace) -> ColorReinterpretation {
         var s = ColorReinterpretation(from: from, to: to)
         s.gray = true
@@ -59,8 +63,8 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
     public static func appending(_ s: ColorReinterpretation, to steps: [ColorReinterpretation]?) -> [ColorReinterpretation]? {
         var out = steps ?? []
         if s.gray == true, out.last?.gray == true { return out }
-        if let last = out.last, last.to == s.from, last.absolute == s.absolute, last.gray != true, s.gray != true {
-            out[out.count - 1] = ColorReinterpretation(from: last.from, to: s.to, absolute: s.absolute)
+        if let last = out.last, last.to == s.from, last.absolute == s.absolute, last.light == s.light, last.gray != true, s.gray != true {
+            out[out.count - 1] = ColorReinterpretation(from: last.from, to: s.to, absolute: s.absolute, light: s.light)
         } else {
             out.append(s)
         }
@@ -84,8 +88,9 @@ public struct ColorReinterpretation: Codable, Equatable, Hashable, Sendable {
                 if let m = DocumentColorProfile.whiteShift(from: s.from, to: s.to) { out = DocumentColorProfile.apply(m, out) }
                 continue
             }
-            guard let numbers = out.matchedFromWorkingSpace(to: s.from.cgSpace),
-                  let back = numbers.matchedToWorkingSpace(from: s.to.cgSpace) else { continue }
+            if s.light == true, s.from.isGray { continue }                       // light has no gamma to read differently
+            guard let numbers = out.matchedFromWorkingSpace(to: s.light == true ? s.from.lightSpace : s.from.cgSpace),
+                  let back = numbers.matchedToWorkingSpace(from: s.light == true ? s.to.lightSpace : s.to.cgSpace) else { continue }
             out = back
         }
         return out
@@ -180,6 +185,8 @@ public enum DocumentColorProfile {
                                intent: RenderingIntent = .relativeColorimetric, blackPointCompensation: Bool = true,
                                dither: Bool = true, flatten: Bool = false, renderer: DocumentRenderer) throws {
         guard profile != doc.canvas.colorSpace || flatten else { return }
+        if doc.canvas.isFloat, profile.hasPlanes { throw FloatDocumentError.mode(profile.modeCommand) }
+        let float = doc.canvas.isFloat                                  // light: no gamut to end at
         if doc.canvas.special != nil, doc.canvas.colorSpace.modeName != profile.modeName { try SpecialModes.leave(&doc, for: profile, renderer: renderer) }
         let dither = dither && !doc.canvas.isFlat
         if flatten, needsFlattening(doc) { try DocumentLayerOps.flatten(in: &doc, renderer: renderer) }
@@ -202,7 +209,7 @@ public enum DocumentColorProfile {
             }
             guard var img = CIImage(contentsOf: package.assetURL(id)) else { return id }
             img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
-            if let g = old.gray { img = g.decode(g.encode(img)) }
+            if let g = float ? old.gray.map({ _ in GrayProfile.linear }) : old.gray { img = g.decode(g.encode(img)) }
             if let shift { img = apply(shift, img) }
             guard let cg = convertedBitmap(img, format, dither: dither, gray: old.isGray) else { return id }
             let new = try package.addAsset(image: cg, format: format)
@@ -211,6 +218,10 @@ public enum DocumentColorProfile {
         }
         let colour: (RGB) -> RGB = { c in
             if old.hasPlanes || profile.hasPlanes { return InkMode.converted(c, from: old, to: profile, intent: intent, blackPoint: blackPointCompensation) }
+            if float {
+                let c = old.isGray ? DocumentPixels.compositorColor(light: DocumentPixels.lightNumbers(c, in: old), from: old) : c
+                return DocumentPixels.compositorColor(light: DocumentPixels.lightNumbers(shift.map { apply($0, c) } ?? c, in: profile), from: profile)
+            }
             let c = old.gray.map { $0.color($0.numbers(c)) } ?? c
             let shifted = shift.map { apply($0, c) } ?? c
             return DocumentPixels.compositorColor(DocumentPixels.documentNumbers(shifted, in: profile), from: profile)
@@ -369,11 +380,19 @@ public enum DocumentColorProfile {
         let old = doc.canvas.colorSpace
         guard profile != old else { return }
         guard profile.modeName == old.modeName else { throw WrongMode(profile: profile) }
-        let step = ColorReinterpretation(from: old, to: profile)
+        let float = doc.canvas.isFloat
+        let step = ColorReinterpretation(from: old, to: profile, light: float ? true : nil)
         var retagged: [String: String] = [:]
         func retag(_ id: String) throws -> String {
             if let hit = retagged[id] { return hit }
             if package.inkBitmap(id) != nil { return id }
+            if float {
+                let f = DocPixelFormat(space: profile, bits: 32)
+                guard let cg = package.bitmap(id), let out = DocumentPixels.cgImage(ColorReinterpretation.apply(DocumentPixels.light(cg), [step]), f) else { return id }
+                let new = try package.addAsset(image: out, format: f)
+                retagged[id] = new
+                return new
+            }
             guard let cg = package.bitmap(id),
                   let out = reinterpret(cg, from: old, as: profile, bits: doc.canvas.bitDepth) else { return id }
             let new = try package.addAsset(image: out, format: DocPixelFormat(space: profile, bits: doc.canvas.bitDepth))
@@ -381,7 +400,10 @@ public enum DocumentColorProfile {
             return new
         }
         // the inks stay as they are; only their look is another
-        let colour: (RGB) -> RGB = { c in old.ink.flatMap { a in profile.ink.map { $0.color(a.ink(c)) } } ?? reinterpret(c, from: old, as: profile) }
+        let colour: (RGB) -> RGB = { c in
+            if float { return DocumentPixels.compositorColor(light: DocumentPixels.lightNumbers(c, in: old), from: profile) }
+            return old.ink.flatMap { a in profile.ink.map { $0.color(a.ink(c)) } } ?? reinterpret(c, from: old, as: profile)
+        }
         func fix(_ l: inout DocLayer) throws {
             try l.generative?.rewriteAssets(retag)
             if !l.styles.isEmpty { l.styles = try recolour(l.styles, colour) }

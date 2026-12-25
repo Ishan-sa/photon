@@ -91,8 +91,12 @@ import SwiftUI
         case "image.indexed": return special(.indexed)
         case "image.multichannel": return special(.multichannel)
         case "image.colorTable": return Action(enabled: { doc?.canvas.isIndexed == true }, run: d { SpecialModeDialogs.presentTable($0) })
-        case "image.bits8": return on { $0.setBitDepth(8) }
-        case "image.bits16": return on { $0.setBitDepth(16) }
+        case "image.bits8": return on { BitDepthCommand.run($0, to: 8) }
+        case "image.bits16": return on { BitDepthCommand.run($0, to: 16) }
+        case "image.bits32": return Action(enabled: { doc.map { BitDepthCommand.available(32, $0.canvas) } ?? false }, run: d { BitDepthCommand.run($0, to: 32) })
+        case "image.hdrToning":
+            return Action(enabled: { doc.map { $0.canvas.special == nil && !$0.canvas.hasPlanes && !AdjustPanel.isOpen } ?? false }, run: d { HDRToningDialog.adjustment($0) })
+        case "view.floatPreview": return Action(enabled: { doc?.canvas.isFloat == true && !AdjustPanel.isOpen }, run: d { FloatPreviewDialog.present($0) })
         case "image.colorLookup":
             return Action(enabled: { doc?.canAdjust(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
         case "image.shadowsHighlights":

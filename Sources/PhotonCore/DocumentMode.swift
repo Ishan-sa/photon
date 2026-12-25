@@ -1,7 +1,8 @@
 import CoreGraphics
 import Foundation
 
-// Image ▸ Mode ▸ 8 Bits/Channel / 16 Bits/Channel (Grayscale and RGB Color: DocumentGrayscale.swift).
+// Image ▸ Mode ▸ 8, 16 and 32 Bits/Channel (Grayscale and RGB Color: DocumentGrayscale.swift).
+// To 32 bits and back: Float32/FloatDocument.swift.
 //
 // - 8 → 16: the document's depth becomes 16. Pixels already stored keep their values (Photoshop
 //   converts each 8-bit value to its 16-bit equal, which adds nothing), and everything made from
@@ -13,14 +14,17 @@ import Foundation
 //   their own depth.
 
 public enum DocumentMode {
-    /// Converts the document to `bits` per channel (8 or 16). `dither` (default on, Photoshop's
+    /// Converts the document to `bits` per channel (8, 16 or 32). Down from 32, each layer ends at white: `tone` is the way that keeps
+    /// what is brighter. `dither` (default on, Photoshop's
     /// default) adds noise below one 8-bit step when going down to 8 bits.
     public static func setBitDepth(_ doc: inout PhotonDocument, to bits: Int, dither: Bool = true, package: DocumentPackage) throws {
         let b = DocCanvas.validDepth(bits)
         guard b != doc.canvas.bitDepth else { return }
         if let s = doc.canvas.special { throw SpecialModeError.option("\(s.kind.command) documents have 8 bits a channel in Photon.") }
-        if b == 8 {
-            let format = DocPixelFormat(space: doc.canvas.colorSpace, bits: 8)
+        if b == 32 { try toFloat(&doc) }
+        let wasFloat = doc.canvas.isFloat
+        if b < doc.canvas.bitDepth {
+            let format = DocPixelFormat(space: doc.canvas.colorSpace, bits: b)
             var done: [String: String] = [:]
             func rewrite(_ id: String) throws -> String {
                 if let hit = done[id] { return hit }
@@ -30,14 +34,30 @@ public enum DocumentMode {
                     done[id] = new
                     return new
                 }
+                if wasFloat, let cg = package.bitmap(id) {
+                    guard let less = DocumentColorProfile.convertedBitmap(DocumentPixels.light(cg), format, dither: dither, gray: format.space.isGray) else { return id }
+                    let new = try package.addAsset(image: less, format: format)
+                    done[id] = new
+                    return new
+                }
                 guard let cg = package.bitmap(id), cg.bitsPerComponent > 8,
                       let eight = DocumentPixels.eightBit(cg, space: format.space, dither: dither) else { done[id] = id; return id }
                 let new = try package.addAsset(image: eight, format: format)
                 done[id] = new
                 return new
             }
+            // colours brighter than white end there too
+            let colour: (RGB) -> RGB = { DocumentPixels.compositorColor(DocumentPixels.documentNumbers($0, in: format.space), from: format.space) }
             func fix(_ l: inout DocLayer) throws {
                 try l.generative?.rewriteAssets(rewrite)
+                if wasFloat {
+                    if !l.styles.isEmpty { l.styles = try DocumentColorProfile.recolour(l.styles, colour) }
+                    switch l.content {
+                    case .fill, .text, .shape: l.content = try DocumentColorProfile.recolour(l.content, colour)
+                    case .paint(var p): p.items = try DocumentColorProfile.recolour(p.items, colour); l.content = .paint(p)
+                    default: break
+                    }
+                }
                 switch l.content {
                 case .paint(var p):
                     if let a = p.bitmapAssetID { p.bitmapAssetID = try rewrite(a) }
@@ -61,6 +81,7 @@ public enum DocumentMode {
             for k in doc.layers.indices { try fix(&doc.layers[k]) }
         }
         doc.canvas.bitDepth = b
+        if wasFloat { doc.canvas.floatPreview = nil }
         package.deepMasks = doc.canvas.deepMasks
     }
 }

@@ -208,6 +208,10 @@ public final class DocumentPackage: @unchecked Sendable {
         guard let stored = DocumentPixels.storable(image, format) else {
             throw DocumentError.unreadable(assetsDirectory, "can't convert the bitmap to \(format.space.label)/\(format.bits)")
         }
+        if format.isFloat {
+            guard let d = FloatTIFF.data(stored) else { throw DocumentError.unreadable(assetsDirectory, "can't write the 32-bit bitmap") }
+            return try addAsset(data: d, pathExtension: "tif")
+        }
         let id = "\(UUID().uuidString).png"
         try Self.writePNG(stored, to: assetURL(id))
         return id

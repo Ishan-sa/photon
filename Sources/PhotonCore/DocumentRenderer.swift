@@ -731,12 +731,12 @@ final class DocumentRenderPass {
         let result: CIImage
         if out.styles.isEmpty, out.knockoutShape == nil {
             result = blendsAsText(base) ? DocKernels.blendText(set, onto: acc, opacity: base.opacity, mask: bi, gamma: blending.textGamma, extent: canvas)
-                : DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), lab: isLab, extent: canvas)
+                : DocKernels.blend(set, onto: acc, mode: base.blend, opacity: base.opacity, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, acc, base.blend), lab: isLab, light: isLight, extent: canvas)
         } else {
             guard base.opacity > 0 else { return acc }
             var a = applyStyles(out.styles.behind, onto: backdrop)
             a = blendsAsText(base) ? DocKernels.blendText(set, onto: a, opacity: 1, mask: bi, gamma: blending.textGamma, extent: canvas)
-                : DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), lab: isLab, extent: canvas)
+                : DocKernels.blend(set, onto: a, mode: base.blend, opacity: 1, mask: bi, seed: DocKernels.seed(for: base.id), picked: picked(base, set, a, base.blend), lab: isLab, light: isLight, extent: canvas)
             a = applyStyles(out.styles.top, onto: a)
             result = base.opacity >= 1 ? a : DocKernels.mix(acc, a, mask: nil, opacity: base.opacity, extent: canvas)
         }
@@ -869,7 +869,7 @@ final class DocumentRenderPass {
         let seed = DocKernels.seed(for: l.id)
         guard !out.styles.isEmpty || out.knockoutShape != nil else {
             if blendsAsText(l) { return DocKernels.blendText(out.masked, onto: acc, opacity: l.fill * l.opacity, mask: bi, gamma: blending.textGamma, extent: canvas) }
-            return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed, picked: picked(l, out.masked, acc, l.blend), lab: isLab, extent: canvas)
+            return DocKernels.blendLayer(out.masked, onto: acc, mode: l.blend, fill: l.fill, opacity: l.opacity, mask: bi, seed: seed, picked: picked(l, out.masked, acc, l.blend), lab: isLab, light: isLight, extent: canvas)
         }
         let merge = adv.blendInteriorAsGroup && !out.styles.interior.isEmpty
         // Photoshop fades a text layer's effects by its Opacity twice, and in the text's gamma
@@ -883,7 +883,7 @@ final class DocumentRenderPass {
         if !merge, !out.styles.interior.isEmpty, l.blend != .dissolve {
             // content and interior effects at full strength, then the layer's shape fades them as one
             let full = FXKernels.apply("fxWithin", canvas, [out.masked, out.fxShape])
-            var inner = DocKernels.blendLayer(full, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, full, a, l.blend), lab: isLab, extent: canvas)
+            var inner = DocKernels.blendLayer(full, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, full, a, l.blend), lab: isLab, light: isLight, extent: canvas)
             inner = applyStyles(out.styles.interior(within: out.fxShape), onto: inner, opacity: k)
             let shape = DocKernels.alphaToGrey(out.fxShape)
             a = text ? DocKernels.mixText(a, inner, shape: shape, gamma: blending.textGamma, extent: canvas) : DocKernels.mix(a, inner, mask: shape, opacity: 1, extent: canvas)
@@ -891,7 +891,7 @@ final class DocumentRenderPass {
         }
         let own = merge ? mergeInterior(out) : out.masked
         a = text ? DocKernels.blendText(own, onto: a, opacity: l.fill, mask: bi, gamma: blending.textGamma, extent: canvas)
-            : DocKernels.blendLayer(own, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, own, a, l.blend), lab: isLab, extent: canvas)
+            : DocKernels.blendLayer(own, onto: a, mode: l.blend, fill: l.fill, opacity: 1, mask: bi, seed: seed, picked: picked(l, own, a, l.blend), lab: isLab, light: isLight, extent: canvas)
         return faded(applyStyles(merge ? out.styles.top : out.styles.overContent, onto: a, opacity: k, asText: text))
     }
 
@@ -901,7 +901,7 @@ final class DocumentRenderPass {
         guard k > 0 else { return acc }
         let g = rgbGamma, m = masks(l, below: acc, content: nil), done = adjusted(a, l, acc)
         let out = DocKernels.adjustMix(g.map { DocKernels.toBlend(acc, $0) } ?? acc, g.map { DocKernels.toBlend(done, $0) } ?? done, mask: m, opacity: k, mode: l.blend,
-                                       seed: DocKernels.seed(for: l.id), lab: isLab, extent: canvas)
+                                       seed: DocKernels.seed(for: l.id), lab: isLab, light: isLight, extent: canvas)
         return g.map { DocKernels.fromBlend(out, $0) } ?? out
     }
 
@@ -1089,7 +1089,7 @@ final class DocumentRenderPass {
         case .paint(let p):
             let size = CGSize(width: max(p.width, 1), height: max(p.height, 1))
             let w = max(1, Int((size.width * rb).rounded(.up))), h = max(1, Int((size.height * rb).rounded(.up)))
-            let wide = plane != nil ? doc.canvas.bitDepth == 16 : doc.canvas.pixelFormat.wide
+            let wide = plane != nil ? doc.canvas.bitDepth >= 16 : doc.canvas.pixelFormat.wide
             let cost = w * h * (wide ? 8 : 4)
             if plane != nil {
                 // drawn in the plane's numbers from the start

@@ -90,7 +90,7 @@ struct PSDFile {
     static func maxSide(large: Bool) -> Int { large ? 300_000 : maxSide }
 
     /// The file in the order it's written, each channel's pixels as they are. 8-bit layers are in the
-    /// layer info; 16-bit ones in the 'Lr16' block after it, where Photoshop keeps them.
+    /// layer info; 16- and 32-bit ones in the 'Lr16' or 'Lr32' block after it, where Photoshop keeps them.
     private func pieces() -> [Data] {
         var head = PSDBytes()
         head.key("8BPS"); head.u16(large ? 2 : 1); head.zeros(6)
@@ -119,12 +119,12 @@ struct PSDFile {
             var d = PSDBytes(); d.bytes(blk.data); d.align(4)
             tail.length(d.data.count, wide: large && Self.bigKeys.contains(blk.key)); tail.bytes(d.data)
         }
-        let apart = depth == 16 && !layers.isEmpty
+        let apart = depth >= 16 && !layers.isEmpty
         var before = PSDBytes(), after = PSDBytes()      // around the layer info
         before.length(apart ? 0 : raw + pad, wide: large)
         if apart {
             before.u32(0)                                // global layer mask info
-            before.key(large ? "8B64" : "8BIM"); before.key("Lr16"); before.length(raw + pad, wide: large)
+            before.key(large ? "8B64" : "8BIM"); before.key(depth == 32 ? "Lr32" : "Lr16"); before.length(raw + pad, wide: large)
         } else {
             after.u32(0)
         }
@@ -278,6 +278,7 @@ struct PSDFile {
 
     /// Raw planes (prediction undone) as 16-bit values.
     static func to16(_ p: [UInt8], w: Int, h: Int, depth: Int) throws -> [UInt16] {
+        if depth == 32 { return floats(p, w * h).map { UInt16((min(max($0, 0), 1) * 65535).rounded()) } }      // masks and alpha channels: plain fractions
         guard depth == 16 else { return try to8(p, w: w, h: h, depth: depth).map { UInt16($0) &* 257 } }
         var out = [UInt16](repeating: 0, count: w * h)
         for i in 0..<min(w * h, p.count / 2) { out[i] = UInt16(p[i * 2]) << 8 | UInt16(p[i * 2 + 1]) }

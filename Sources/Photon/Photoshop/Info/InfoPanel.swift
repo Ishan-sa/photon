@@ -109,7 +109,7 @@ struct InfoPanelBody: View {
         let c = doc.document.canvas
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 0) {
-                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: c.isGray ? "" : c.isCMYK ? totalInk(s) : "8-bit")
+                InfoBlock(symbol: "eyedropper", rows: rgbRows(s), footer: c.isGray ? "" : c.isCMYK ? totalInk(s) : c.isFloat ? "32-bit" : "8-bit")
                 Divider().frame(height: 52).padding(.horizontal, 8)
                 InfoBlock(symbol: "eyedropper.halffull", rows: hsbRows(s), footer: labLine(s))
             }
@@ -182,6 +182,11 @@ struct InfoPanelBody: View {
     }
 
     private func rgbRows(_ s: DocInfo.Sample?) -> [(String, String)] {
+        if doc.document.canvas.isFloat {
+            let l = s.flatMap { $0.alpha > 0 ? $0.light : nil }
+            func n(_ v: Double?) -> String { v.map { String(format: abs($0) >= 100 ? "%.1f" : "%.3f", $0) } ?? "" }
+            return doc.document.canvas.isGray ? [("K", n(l?.r))] : [("R", n(l?.r)), ("G", n(l?.g)), ("B", n(l?.b))]
+        }
         if doc.document.canvas.isGray { return [("K", s.flatMap { $0.alpha > 0 ? "\(DocumentPixels.inkPercent(number: $0.r))%" : nil } ?? "")] }
         if doc.document.canvas.isLab {
             let l = s?.ink?.lab

@@ -89,11 +89,13 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     public var height: Int
     public var ppi: Double = 300
     public var colorSpace: DocColorSpace = .sRGB
-    /// Image ▸ Mode's bits per channel: 8 or 16. Pixel layers' bitmaps are stored at this depth in
+    /// Image ▸ Mode's bits per channel: 8, 16 or 32 (floating point: Float32/). Pixel layers' bitmaps are stored at this depth in
     /// `colorSpace` (DocumentPixels.swift). Documents from before it are 8.
     public var bitDepth: Int = 8
     /// Bitmap, Indexed Color, Duotone or Multichannel (SpecialModes.swift); nil in every other document.
     public var special: SpecialMode?
+    /// View ▸ 32-bit Preview Options…; nil is as it comes (Exposure and Gamma at 0 and 1).
+    public var floatPreview: FloatPreview?
     /// The bitmap a Bitmap or Indexed document's pixels were last settled in (`SpecialModes.settle`).
     public var settled: String?
     public init(width: Int, height: Int, ppi: Double = 300, colorSpace: DocColorSpace = .sRGB, bitDepth: Int = 8) {
@@ -109,11 +111,14 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
         bitDepth = DocCanvas.validDepth((try? c.decodeIfPresent(Int.self, forKey: .bitDepth)) ?? 8)
         special = try? c.decodeIfPresent(SpecialMode.self, forKey: .special)
         settled = try? c.decodeIfPresent(String.self, forKey: .settled)
+        floatPreview = try? c.decodeIfPresent(FloatPreview.self, forKey: .floatPreview)
     }
-    /// 16 for 16 (and anything above), else 8.
-    public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
+    /// The depth nearest below: 8, 16 or 32.
+    public static func validDepth(_ b: Int) -> Int { b >= 32 ? 32 : b >= 16 ? 16 : 8 }
+    /// 32 Bits/Channel: the document's numbers are light, 1 is white, and brighter is more.
+    public var isFloat: Bool { bitDepth == 32 }
     /// Alpha channels, masks and selections have the document's depth, as in Photoshop.
-    public var deepMasks: Bool { bitDepth == 16 }
+    public var deepMasks: Bool { bitDepth >= 16 }          // (a 32-bit document's keep 16: they end at white)
     /// Image ▸ Mode ▸ Grayscale: the document has one Gray channel (DocumentGrayscale.swift).
     public var isGray: Bool { colorSpace.isGray }
     /// Photoshop's mode label for the tab title and status bar: "RGB/8", "Gray/16".

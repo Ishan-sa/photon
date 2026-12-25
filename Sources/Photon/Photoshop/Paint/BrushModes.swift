@@ -62,9 +62,11 @@ enum BrushMode: Hashable {
     /// Behind and Clear change transparency, so a layer with Lock Transparent Pixels paints them as Normal.
     var worksWithLockedTransparency: Bool { if case .blend = self { true } else { false } }
 
-    /// The Mode a stroke by `tool` paints in (Normal for tools without one).
+    /// The Mode a stroke by `tool` paints in (Normal for tools without one, and when it is one the front document hasn't got).
     @MainActor static func current(for tool: PSTool) -> BrushMode {
-        tools.contains(tool) ? PaintSettings.shared[mode: tool] : .normal
+        guard tools.contains(tool) else { return .normal }
+        let m = PaintSettings.shared[mode: tool]
+        return BlendMenu.has(m.blend) ? m : .normal
     }
 }
 

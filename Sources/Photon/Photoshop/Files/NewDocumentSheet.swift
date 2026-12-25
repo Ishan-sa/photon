@@ -15,7 +15,7 @@ struct NewDocumentSheet: View {
     @State private var background: DocumentBackground = .white
     @State private var color = Color(red: 0.9, green: 0.9, blue: 0.9)
     @State private var colorSpace: DocColorSpace = .sRGB
-    /// Color Mode's bit depth (Photoshop's "8 bit" / "16 bit" beside Grayscale or RGB Color, which `colorSpace` tells).
+    /// Color Mode's bit depth (Photoshop's "8 bit", "16 bit" and "32 bit" beside Grayscale or RGB Color, which `colorSpace` tells).
     @State private var bitDepth = 8
     @State private var suggestedName = ""
     /// Photoshop's Artboards checkbox: the document is made as one artboard.
@@ -75,13 +75,14 @@ struct NewDocumentSheet: View {
                 }
                 LabeledContent("Color Mode") {
                     HStack {
-                        Picker("", selection: Binding(get: { colorSpace.workingSibling }, set: { colorSpace = $0 })) {
+                        Picker("", selection: Binding(get: { colorSpace.workingSibling }, set: { colorSpace = $0; if $0.hasPlanes, bitDepth == 32 { bitDepth = 16 } })) {
                             ForEach([DocColorSpace.workingGray, .workingRGB, .workingCMYK, .lab], id: \.self) { Text($0.modeCommand).tag($0) }
                         }
                         .labelsHidden().fixedSize()
                         Picker("", selection: $bitDepth) {
                             Text("8 bit").tag(8)
                             Text("16 bit").tag(16)
+                            if !colorSpace.hasPlanes { Text("32 bit").tag(32) }
                         }
                         .labelsHidden().fixedSize()
                     }

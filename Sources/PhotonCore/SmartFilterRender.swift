@@ -46,9 +46,11 @@ extension DocumentRenderPass {
             if isLab, SmartFilterKind.worksOnTheLook.contains(f.kind) {
                 f.foreground = f.foreground.plain; f.background = f.background.plain
                 img = encode(DocKernels.decode(SmartFilterEngine.apply(f, to: DocKernels.encode(decodeLab(img)), ctx)))
+            } else if isLight, !f.kind.inFloat, f.kind != .liquify, f.kind != .puppetWarp {      // one these documents don't have, put on before
+                img = encode(DocKernels.decode(SmartFilterEngine.apply(f, to: DocKernels.encode(decode(img)), ctx)))
             } else {
                 if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }
-                ctx.lab = isLab
+                ctx.lab = isLab; ctx.light = isLight
                 img = SmartFilterEngine.apply(f, to: img, ctx)
                 // grey noise is Lightness's alone
                 if isLab, f.kind == .addNoise, f.value("mono") > 0.5 { img = ColorChannels.red.only(img, over: received, lab: true, extent: canvas) }
@@ -59,7 +61,7 @@ extension DocumentRenderPass {
         // no filter leaves a transparency or a colour past its ends (Reduce Noise rings below 0 at
         // edges); ones that only move pixels leave them exactly as they were
         if l.filters.contains(where: { $0.enabled && ($0.blend != .normal || ($0.kind != .liquify && $0.kind != .puppetWarp)) }) {
-            img = SmartFilterKernels.color("sfClampPremul", canvas, [img.cropped(to: canvas)]) ?? img
+            img = SmartFilterKernels.color("sfClampPremul" + (isLight ? SmartFilterKernels.open : ""), canvas, [img.cropped(to: canvas)]) ?? img
         }
         img = grayed(img)                                            // coloured noise, a Camera Raw tint
         if plane != nil, !isLab { img = InkMixKernels.color("inkClean").apply(extent: canvas, arguments: [img]) ?? img }

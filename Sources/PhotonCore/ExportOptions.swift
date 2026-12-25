@@ -7,10 +7,12 @@ public struct ExportOptions: Codable, Equatable, Sendable {
         case jpeg, heic, avif, png, tiff
         /// Documents only (`documentCases`): one page, the flattened picture.
         case pdf
+        /// 32 Bits/Channel documents only (Float32/FloatFiles.swift): the light itself.
+        case exr, hdr, pfm
         public static let allCases: [Format] = [.jpeg, .heic, .avif, .png, .tiff]
-        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "avif": "AVIF", "png": "PNG", "tiff": "TIFF", "pdf": "PDF"][rawValue]! }
-        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "avif": "avif", "png": "png", "tiff": "tif", "pdf": "pdf"][rawValue]! }
-        public var utType: UTType { switch self { case .jpeg: .jpeg; case .heic: .heic; case .avif: UTType("public.avif")!; case .png: .png; case .tiff: .tiff; case .pdf: .pdf } }
+        public var label: String { ["jpeg": "JPEG", "heic": "HEIC", "avif": "AVIF", "png": "PNG", "tiff": "TIFF", "pdf": "PDF", "exr": "OpenEXR", "hdr": "Radiance", "pfm": "Portable Bit Map"][rawValue]! }
+        public var fileExtension: String { ["jpeg": "jpg", "heic": "heic", "avif": "avif", "png": "png", "tiff": "tif", "pdf": "pdf", "exr": "exr", "hdr": "hdr", "pfm": "pfm"][rawValue]! }
+        public var utType: UTType { switch self { case .jpeg: .jpeg; case .heic: .heic; case .avif: UTType("public.avif")!; case .png: .png; case .tiff: .tiff; case .pdf: .pdf; case .exr: .exr; case .hdr: UTType("public.radiance") ?? .image; case .pfm: UTType(filenameExtension: "pfm") ?? .image } }
         public var mimeType: String { self == .pdf ? "application/pdf" : "image/" + rawValue }
         public var isLossy: Bool { self == .jpeg || self == .heic || self == .avif }
         /// Maximize Compatibility is a choice: an SDR picture with a gain map, or the HDR one alone.

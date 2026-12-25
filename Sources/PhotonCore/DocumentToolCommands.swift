@@ -308,6 +308,9 @@ public enum DocumentClipboard {
             let at = CGAffineTransform(translationX: -ci.minX, y: -ci.minY)
             return DocumentPixels.cgImage(img.keepingInk { $0.cropped(to: canvasRect).cropped(to: ci).transformed(by: at) }, c.pixelFormat).map { ($0, bounds) }
         }
+        if c.isFloat {                                                          // light, brighter than white too
+            return DocumentPixels.cgImage(img.cropped(to: canvasRect).cropped(to: ci), c.pixelFormat).map { ($0, bounds) }
+        }
         // a 16 Bits/Channel document copies 16-bit pixels
         guard let cg = DocumentRenderer.context.createCGImage(img.cropped(to: canvasRect).cropped(to: ci), from: ci, format: c.bitDepth == 16 ? .RGBA16 : .RGBA8,
                                                               colorSpace: c.colorSpace.cgSpace) else { return nil }

@@ -34,6 +34,8 @@ struct GrayProfile: Sendable {
 
     static let gamma22 = GrayProfile("Gray Gamma 2.2", 563)
     static let gamma18 = GrayProfile("Gray Gamma 1.8", 461)
+    /// A 32 Bits/Channel grey document's numbers: light itself.
+    static let linear = GrayProfile("Gray Linear", 256)
 
     private init(_ name: String, _ g: UInt16) {
         self.name = name
@@ -231,7 +233,7 @@ extension Adjustment.Kind {
         default: false
         }
     }
-    public func available(in canvas: DocCanvas) -> Bool { available(in: canvas.colorSpace) }
+    public func available(in canvas: DocCanvas) -> Bool { available(in: canvas.colorSpace) && (!canvas.isFloat || inFloat) }
 }
 
 /// A command a Grayscale (or CMYK) document doesn't have (the app dims it).

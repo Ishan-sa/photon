@@ -52,6 +52,14 @@ enum PSDChannels {
             for y in 0..<v.height { b.append(deep[(y * v.width)..<((y + 1) * v.width)].flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] }) }
             return b
         }
+        if bits == 32 {
+            var scratch = [UInt8](repeating: 0, count: v.width * 4)
+            for y in 0..<v.height {
+                let r = (y * v.width)..<((y + 1) * v.width)
+                FloatPSD.append(v.deep.map { d in d[r].map { Float($0) / 65535 } } ?? v.pixels[r].map { Float($0) / 255 }, v.width, plain: true, &scratch, to: &b)
+            }
+            return b
+        }
         v.pixels.withUnsafeBufferPointer { p in
             for y in 0..<v.height {
                 let row = UnsafeBufferPointer(rebasing: p[(y * v.width)..<((y + 1) * v.width)])
@@ -68,7 +76,7 @@ enum PSDChannels {
         let first = f.colorCount + (f.mergedTransparency ? 1 : 0)
         guard f.channels > first else { return [] }
         let planes: [SelectionBitmap]
-        if f.depth == 16 { planes = (try f.decodeComposite16() ?? []).dropFirst(first).map { SelectionBitmap(width: f.width, height: f.height, deep: $0) } }
+        if f.depth >= 16 { planes = (try f.decodeComposite16() ?? []).dropFirst(first).map { SelectionBitmap(width: f.width, height: f.height, deep: $0) } }
         else { planes = (try f.decodeComposite() ?? []).dropFirst(first).map { SelectionBitmap(width: f.width, height: f.height, pixels: $0) } }
         guard !planes.isEmpty else { return [] }
         let n = planes.count

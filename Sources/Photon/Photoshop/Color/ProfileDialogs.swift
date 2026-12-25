@@ -355,7 +355,7 @@ struct ColorModeQuestion: View {
     }
 }
 
-/// Image ▸ Mode: Photoshop's list and the bit depths, the current ones checked. 32 Bits/Channel is listed but off: Photon has no 32-bit documents.
+/// Image ▸ Mode: Photoshop's list and the bit depths, the current ones checked.
 struct ImageModeMenu: View {
     let doc: DocumentModel?
 
@@ -370,13 +370,12 @@ struct ImageModeMenu: View {
             mode(.lab).psKey("image.labColor")
             special(.multichannel, "image.multichannel")
             Divider()
-            ForEach([8, 16], id: \.self) { b in
+            ForEach([8, 16, 32], id: \.self) { b in
                 Toggle("\(b) Bits/Channel", isOn: Binding(get: { doc?.canvas.bitDepth == b },
-                                                          set: { on in if on { doc?.setBitDepth(b) } }))
+                                                          set: { on in if on, let doc { BitDepthCommand.run(doc, to: b) } }))
                     .psKey("image.bits\(b)")
-                    .disabled(b == 16 && doc?.canvas.special != nil)
+                    .disabled(doc.map { !BitDepthCommand.available(b, $0.canvas) } ?? true)
             }
-            Toggle("32 Bits/Channel", isOn: .constant(false)).disabled(true)
             Divider()
             PSMenuItem(id: "image.colorTable")
         }
@@ -386,7 +385,7 @@ struct ImageModeMenu: View {
     private func mode(_ space: DocColorSpace) -> some View {
         Toggle(space.modeCommand, isOn: Binding(get: { doc?.canvas.modeName == space.modeName },
                                                 set: { on in if on, let doc { ColorModeCommand.run(doc, to: space) } }))
-            .disabled(doc?.canvas.isBitmap == true && !space.isGray)
+            .disabled(doc?.canvas.isBitmap == true && !space.isGray || doc?.canvas.isFloat == true && space.hasPlanes)
     }
 
     /// Checked in its own mode, where Duotone… opens its options again.

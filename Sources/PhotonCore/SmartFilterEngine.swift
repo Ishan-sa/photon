@@ -27,6 +27,8 @@ struct SmartFilterContext {
     var neural: ((SmartFilter) -> CIImage?)? = nil
     /// The numbers are a Lab document's (LabDocument.swift).
     var lab = false
+    /// The numbers are a 32-bit document's: light, which doesn't end at white.
+    var light = false
 }
 
 enum SmartFilterKernels {
@@ -44,7 +46,7 @@ enum SmartFilterKernels {
         float3 d = uo - ub;
         float m = max(abs(d.r), max(abs(d.g), abs(d.b)));
         if (m * 255.0 < threshold) { return o; }
-        float3 c = clamp(uo + amount * d, 0.0, 1.0);
+        float3 c = clamp(uo + amount * d, 0.0, TOP);
         return float4(c * o.a, o.a);
     }
 
@@ -56,7 +58,7 @@ enum SmartFilterKernels {
 
     // High Pass: the detail around mid grey.
     [[stitchable]] float4 sfHighPass(coreimage::sample_t o, coreimage::sample_t b) {
-        float3 c = clamp(unpre(o) - unpre(b) + 0.5, 0.0, 1.0);
+        float3 c = clamp(unpre(o) - unpre(b) + 0.5, 0.0, TOP);
         return float4(c * o.a, o.a);
     }
 
@@ -65,7 +67,7 @@ enum SmartFilterKernels {
                                   float amount, float mono, float gauss) {
         float3 v = gauss > 0.5 ? (n1.rgb + n2.rgb + n3.rgb - 1.5) * 1.6 : (n1.rgb - 0.5) * 2.0;
         if (mono > 0.5) { v = float3(v.r); }
-        float3 c = clamp(s.rgb + v * amount * s.a, 0.0, s.a);
+        float3 c = clamp(s.rgb + v * amount * s.a, 0.0, s.a * TOP);
         return float4(c, s.a);
     }
 
@@ -142,7 +144,7 @@ enum SmartFilterKernels {
         float4 c = src.sample(src.transform(p));
         float3 lit = unpre(src.sample(src.transform(p - d)));
         float3 away = unpre(src.sample(src.transform(p + d)));
-        float3 g = clamp(0.5 + (lit - away) * amount, 0.0, 1.0);
+        float3 g = clamp(0.5 + (lit - away) * amount, 0.0, TOP);
         return float4(g * c.a, c.a);
     }
 
@@ -187,7 +189,7 @@ enum SmartFilterKernels {
 
     [[stitchable]] float4 sfClampPremul(coreimage::sample_t s) {
         float a = clamp(s.a, 0.0, 1.0);
-        return float4(clamp(s.rgb, 0.0, a), a);
+        return float4(clamp(s.rgb, 0.0, a * TOP), a);
     }
 
     // An opaque result (halftone) put back on the original's alpha.
@@ -216,12 +218,18 @@ enum SmartFilterKernels {
     nonisolated(unsafe) private static var compiled: [String: CIKernel] = [:]
     private static let lock = NSLock()
 
+    /// `name + open` is the same kernel for a 32-bit document's numbers: where the others end at white (TOP), it goes on.
+    static let open = ".light"
+    static func top(_ name: String) -> String { "#define TOP \(name.hasSuffix(open) ? "65504.0" : "1.0")\n" }
+    static func plain(_ name: String) -> String { name.hasSuffix(open) ? String(name.dropLast(open.count)) : name }
+
     static func kernel(_ name: String) -> CIKernel {
         lock.lock(); defer { lock.unlock() }
         if let k = compiled[name] { return k }
         do {
-            let ks = try CIKernel.kernels(withMetalString: "// photon smart filter kernel: \(name)\n" + source)
-            guard let k = ks.first(where: { $0.name == name }) else { fatalError("No kernel named \(name)") }
+            let ks = try CIKernel.kernels(withMetalString: "// photon smart filter kernel: \(name)\n" + top(name) + source)
+            let function = plain(name)
+            guard let k = ks.first(where: { $0.name == function }) else { fatalError("No kernel named \(name)") }
             compiled[name] = k
             return k
         } catch {
@@ -261,14 +269,14 @@ public enum SmartFilterEngine {
         if f.blend == .normal {
             return f.opacity >= 1 ? out : DocKernels.mix(img, out, mask: nil, opacity: f.opacity, extent: ext)
         }
-        return DocKernels.blend(out, onto: img, mode: f.blend, opacity: f.opacity, lab: ctx.lab, extent: ext)
+        return DocKernels.blend(out, onto: img, mode: f.blend, opacity: f.opacity, lab: ctx.lab, light: ctx.light, extent: ext)
     }
 
     // MARK: Kinds
 
     static func run(_ f: SmartFilter, _ img: CIImage, _ ctx: SmartFilterContext) -> CIImage {
         let s = ctx.scale, ext = ctx.extent
-        let clamped = edge(img, ext)
+        let clamped = edge(img, ext), open = ctx.light ? SmartFilterKernels.open : ""
         func px(_ key: String) -> CGFloat { CGFloat(f.value(key)) * s }
         switch f.kind {
         case .plugIn:
@@ -328,7 +336,7 @@ public enum SmartFilterEngine {
             let r = px("radius")
             guard r >= 0.05 else { return img }
             let blur = gaussian(img, sigma: r)
-            return SmartFilterKernels.color("sfUnsharp", ext, [img, blur, f.value("amount") / 100, f.value("threshold")]) ?? img
+            return SmartFilterKernels.color("sfUnsharp" + open, ext, [img, blur, f.value("amount") / 100, f.value("threshold")]) ?? img
 
         case .smartSharpen:
             let r = px("radius")
@@ -340,7 +348,7 @@ public enum SmartFilterEngine {
             }
             guard r >= 0.05 else { return base }
             let blur = gaussian(base, sigma: r * 0.85)
-            let sharp = SmartFilterKernels.color("sfUnsharp", ext, [base, blur, f.value("amount") / 100, 0.0]) ?? base
+            let sharp = SmartFilterKernels.color("sfUnsharp" + open, ext, [base, blur, f.value("amount") / 100, 0.0]) ?? base
             // Smart Sharpen's halo control: overshoot stays within a quarter of the local range
             let reach = max(1, r.rounded(.up))
             let lo = edge(base, ext).applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: reach]).cropped(to: ext)
@@ -382,7 +390,7 @@ public enum SmartFilterEngine {
 
         case .highPass:
             let blur = gaussian(img, sigma: max(px("radius"), 0.05))
-            return SmartFilterKernels.color("sfHighPass", ext, [img, blur]) ?? img
+            return SmartFilterKernels.color("sfHighPass" + open, ext, [img, blur]) ?? img
 
         case .minimum, .maximum:
             let r = px("radius")
@@ -405,7 +413,7 @@ public enum SmartFilterEngine {
         case .emboss:
             let a = f.value("angle") * .pi / 180, h = px("height")
             let d = CIVector(x: cos(a) * h, y: sin(a) * h)
-            return SmartFilterKernels.general("sfEmboss", ext, reach: h, [clamped, d, f.value("amount") / 100]) ?? img
+            return SmartFilterKernels.general("sfEmboss" + open, ext, reach: h, [clamped, d, f.value("amount") / 100]) ?? img
 
         case .findEdges:
             return SmartFilterKernels.general("sfEdges", ext, reach: 1, [clamped]) ?? img
@@ -516,7 +524,7 @@ public enum SmartFilterEngine {
             return n.cropped(to: ext)
         }
         let amount = f.value("amount") / 100 * 0.5 * Double(min(s, 1))
-        return SmartFilterKernels.color("sfNoise", ext, [img, noise(0), noise(1), noise(2), amount,
+        return SmartFilterKernels.color("sfNoise" + (ctx.light ? SmartFilterKernels.open : ""), ext, [img, noise(0), noise(1), noise(2), amount,
                                                          f.value("mono"), f.value("distribution")]) ?? img
     }
 }

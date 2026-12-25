@@ -29,6 +29,7 @@ public struct Tool: Sendable {
         if VideoTools.photosOnly.contains(command), let p = args["photo"]?.string, PhotoScanner.isVideo(VirtualCopy.master(of: Operations.path(p))) {
             throw AgentError.badArgument("\(command) is for photos, and \((p as NSString).lastPathComponent) is a video.")
         }
+        try DocFloatTools.check(command, a)
         let out = try await turn(a) { try await run(a) }
         return out.noting(ignored: a.unread)
     }
@@ -279,7 +280,8 @@ public enum Tools {
         + CollectionTools.all   // collections, smart collections, collection sets
         + PublishTools.all      // Publish Services
         + DocProfileTools.all   // Convert to Profile / Assign Profile
-        + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
+        + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 / 32 Bits/Channel
+        + DocFloatTools.all     // HDR Toning, 32-bit Preview Options
         + DocSpecialModeTools.all   // Color Table
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices

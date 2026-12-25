@@ -36,7 +36,7 @@ import Testing
         } else { Issue.record("flattened pixels") }
         r = try await Sandbox.call("photon_doc_mode", ["doc": .string(url.path), "bits": 16])
         #expect(r["after"] == "RGB/16")
-        await #expect(throws: AgentError.self) { try await cli(["doc", "mode", url.path, "32"]) }
+        await #expect(throws: AgentError.self) { try await cli(["doc", "mode", url.path, "24"]) }
         await #expect(throws: AgentError.self) { try await cli(["doc", "new", url.path, "--width", "4", "--height", "4", "--bits", "12", "--replace"]) }
     }
 

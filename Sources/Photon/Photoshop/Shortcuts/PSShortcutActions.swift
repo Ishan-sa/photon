@@ -88,7 +88,7 @@ import SwiftUI
     /// ones that need layers or a full picture are off (SpecialModes.swift).
     static func action(_ id: String) -> Action? {
         guard let a = plainAction(id) else { return nil }
-        guard let c = doc?.canvas, c.special != nil else { return a }
+        guard let c = doc?.canvas, c.special != nil || c.isFloat else { return a }
         return Action(enabled: { SpecialModes.allows(id, in: c, onChannels: doc?.targetsAlpha == true) && a.enabled() }, run: a.run)
     }
 

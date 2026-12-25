@@ -83,6 +83,7 @@ public enum SpecialModes {
     /// Whether Image ▸ Mode offers `kind` for a document like this one (Photoshop's rules: Bitmap and
     /// Duotone start from Grayscale; Indexed Color from RGB or Grayscale).
     public static func available(_ kind: SpecialMode.Kind, for c: DocCanvas) -> Bool {
+        if c.isFloat { return false }
         if c.special?.kind == kind { return kind == .duotone || kind == .multichannel }     // Duotone Options again
         switch kind {
         case .bitmap: return c.isGray && (c.special == nil || c.duotone != nil)
@@ -122,10 +123,11 @@ public enum SpecialModes {
     /// layers in Bitmap, Indexed Color and Multichannel, and there the filters and adjustments, which
     /// Multichannel has for the channels that are selected (`onChannels`).
     public static func allows(_ id: String, in c: DocCanvas, onChannels: Bool = false) -> Bool {
+        if c.isFloat { return FloatCommands.allows(id) }
         guard let kind = c.special?.kind else { return true }
-        if kind == .duotone { return id != "image.bits16" }
+        if kind == .duotone { return !["image.bits16", "image.bits32", "image.hdrToning"].contains(id) }
         let family = String(id.prefix { $0 != "." })
-        if ["image.bits16", "file.placeEmbedded", "file.placeLinked", "file.cropAndStraighten", "edit.puppetWarp", "edit.skyReplacement", "edit.contentAwareScale", "edit.generativeFill", "edit.generateImage",
+        if ["image.bits16", "image.bits32", "image.hdrToning", "file.placeEmbedded", "file.placeLinked", "file.cropAndStraighten", "edit.puppetWarp", "edit.skyReplacement", "edit.contentAwareScale", "edit.generativeFill", "edit.generateImage",
             "selection.contentAwareFill", "image.applyImage", "image.autoTone", "image.autoContrast", "image.autoColor", "image.matchColor", "image.replaceColor"].contains(id) { return false }
         if ["layer.opacity", "layer.fill"].contains(id) || id.hasPrefix("layer.blend") { return true }           // the painting tools' own
         if ["layer", "layers", "layerMask", "vectorMask", "fillLayer", "adjustmentLayer", "smartObject", "rasterize", "style", "fx", "type", "align", "distribute"].contains(family) { return false }

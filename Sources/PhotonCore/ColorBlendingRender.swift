@@ -31,12 +31,12 @@ extension DocumentRenderPass {
     /// Text mixes its soft edges in its own gamma, in Normal mode, unless Color Settings turns that off. Ink and Lab
     /// numbers are no light, so text there mixes as every other layer does.
     func blendsAsText(_ l: DocLayer) -> Bool {
-        if blending.blendsText, plane == nil, !isLab, case .text = l.content { return l.blend == .normal }
+        if blending.blendsText, plane == nil, !isLab, !isLight, case .text = l.content { return l.blend == .normal }
         return false
     }
 
     /// Blend RGB Colors Using Gamma's, nil when off or in a document whose colours aren't RGB.
-    var rgbGamma: Double? { doc.canvas.isGray || doc.canvas.hasPlanes || plane != nil ? nil : blending.rgb }
+    var rgbGamma: Double? { doc.canvas.isGray || doc.canvas.hasPlanes || isLight || plane != nil ? nil : blending.rgb }
 
     /// `mix` of two pictures in their numbers, as colours mix.
     func mixColors(_ a: CIImage, _ b: CIImage, mask: CIImage?, opacity: Double) -> CIImage {

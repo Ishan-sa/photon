@@ -60,6 +60,7 @@ public enum ChannelDocuments {
     /// Split Channels: a Grayscale document for each of `parts(of:)`, each in a package from `package`.
     public static func split(_ doc: PhotonDocument, renderer: DocumentRenderer, into package: (Int) throws -> DocumentPackage) throws -> [(doc: PhotonDocument, package: DocumentPackage)] {
         guard isFlat(doc) else { throw Failure.notFlat("Split Channels") }
+        guard !doc.canvas.isFloat else { throw FloatDocumentError.command("Split Channels") }
         let parts = parts(of: doc), c = doc.canvas
         guard parts.count > 1 else { throw Failure.oneChannel }
         let canvas = DocCanvas(width: c.width, height: c.height, ppi: c.ppi, colorSpace: .workingGray, bitDepth: c.bitDepth)
