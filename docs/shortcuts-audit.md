@@ -122,6 +122,7 @@ Rows: 213 — works 100, fixed 13, new feature 100, not applicable 0
 | ⇧⌘B | Auto Color | new feature | A clipped Levels layer: per-channel points plus gammas that pull the midtones neutral (Find Dark & Light Colors, Snap Neutral Midtones). |
 | ⌥⌘I | Image Size… | works |  |
 | ⌥⌘C | Canvas Size… | works |  |
+| ⇧⌘M | Record Measurements | new feature | Image ▸ Analysis: the selection, the Ruler's line or the counted markers, into Window ▸ Measurement Log. |
 
 ## Layer
 

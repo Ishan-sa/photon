@@ -47,6 +47,7 @@ import PhotonCore
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
         await ScriptsHarness.run(a)                   // File ▸ Scripts, Stack Mode, the rest of Automate (Scripts/)
+        await ImageMenuHarness.run(a)                 // Image ▸ Variables, Trap, Analysis (ImageMenu/)
         await AlignHarness.run(a)                     // Auto-Align, Auto-Blend, Load Files into Stack, Photomerge (Automate/)
         await FilterMenuHarness.run(a)
         await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)

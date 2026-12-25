@@ -545,6 +545,35 @@ Curves, Brightness/Contrast and Hue/Saturation's ranges use Photoshop's own arit
 
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize. **Image ▸ Apply Image** blends a layer, the merged image or a single channel into the active layer or its mask, with Photoshop's Add and Subtract (Scale and Offset): frequency separation and luminosity masks. **Image ▸ Calculations** blends two channels into a new one: a channel (saved selection), a new document or the selection.
 
+**One design, many files: Variables.** For a card or a sheet that is the same every time but for the address, the price and the photo:
+
+1. **Image ▸ Variables ▸ Define…** Pick a layer in the pop-up and tick what changes: **Visibility** (any layer or group), **Pixel Replacement** (a pixel layer or a smart object, whose box the new picture goes in: Fit, Fill, As Is or Conform, with where it sits and *Clip to Bounding Box*) or **Text Replacement** (a type layer, which keeps its style). Give each a name, such as `price`. Two layers with the same name change together.
+2. Make a spreadsheet with those names in the first row and a listing in each row under it, and save it as CSV or tab-delimited text:
+
+   ```
+   listing,address,price,photo,sold
+   Maple,"12 Maple Way, Faketown","$899,000",photos/maple.jpg,false
+   Oak,9 Oak Row,"$1,250,000",photos/oak.jpg,true
+   ```
+
+   A picture is its file, from the text file's own folder unless it's a full path; an empty one leaves the layer's picture. Visibility is `true` or `false`.
+3. **File ▸ Import ▸ Variable Data Sets…** reads it. *Use First Column For Data Set Names* names the sets after the first column, which then needn't be a variable.
+4. **Image ▸ Variables ▸ Data Sets…** steps through them with a preview, and adds, changes or removes them by hand. **Image ▸ Apply Data Set…** puts one's values in the layers, as one step in History.
+5. **File ▸ Export ▸ Data Sets as Files…** writes a PSD for each, named from up to six parts (the document, the set, numbers, the date). The document stays as it is.
+
+Photon's documents keep the variables and data sets; a PSD doesn't. On the command line: `doc variables`.
+
+**Image ▸ Trap…** is for a CMYK document that goes on a press, where the four plates never line up exactly. Where two colours meet, the lighter one goes on a little way under the darker: every colour under black, yellow under cyan and magenta, and cyan and magenta equally under each other. Give the width in pixels, points or millimetres (at most 10 pixels), and only when the printer asks for it. It flattens the layers, so do it to a copy. On the command line: `doc trap`.
+
+**Measuring: Image ▸ Analysis.** For a floor plan, a site photo or a scan where a pixel stands for something:
+
+- **Set Measurement Scale ▸ Custom…** says how many pixels are how many metres, feet or anything else. With the dialog open the Ruler is on: drag along a wall whose length you know, then type that length. A scale can be kept as a preset, and the document remembers its own; **Default** goes back to pixels.
+- **Record Measurements** (⇧⌘M) writes down the selection (a row for all of it, then one for each separate area), the Ruler's line, or the Count tool's markers, whichever tool you're using. **Window ▸ Measurement Log** lists them: length, angle, area, perimeter, circularity, height, width, and the darkest, lightest, mean and median grey. Click a heading to sort. The buttons at its corner select all, select none, export the selected rows as tab-delimited text for a spreadsheet, and delete them.
+- **Select Data Points ▸ Custom…** picks which numbers are recorded.
+- **Place Scale Marker…** draws a bar of a length you give, with its label, as a group of two layers.
+
+The log is one list for the app and the command line (`doc measurement`), and stays until you delete its rows.
+
 **Finding layers.** The bar over the blend mode filters the Layers panel by kind, name, effect, mode, attribute, colour, smart object state or artboard; the switch at its end turns it off and on. **Select ▸ Find Layers** (⌥⇧⌘F) goes straight to the name, and **Select ▸ Isolate Layers** lists only the selected ones until you choose it again. The picture never changes. **Layer ▸ Delete ▸ Hidden Layers** clears out what's hidden, and **Layer ▸ Arrange ▸ Reverse** turns the selected layers' order over.
 
 **Select ▸ Grow** adds the pixels next to the selection whose colour is within the Magic Wand's Tolerance of the ones selected; **Similar** adds them anywhere in the picture.

@@ -53,6 +53,8 @@ import SwiftUI
         case "file.artboardsToFiles": return Action(enabled: { doc?.document.hasArtboards == true }, run: d { ArtboardsToFilesDialog.present($0) })
         case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
         case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
+        case "file.importDataSets": return Action(enabled: { doc.map { !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { ImportDataSetsDialog.present($0) })
+        case "file.dataSetsToFiles": return Action(enabled: { doc.map { !$0.document.dataSets.isEmpty && !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { DataSetsAsFilesDialog.present($0) })
         case "file.batch": return Action { _ in ActionsBatchDialog.present(action: nil) }
         case "filter.neuralFilters": return Action(enabled: { NeuralWorkspace.canOpen(doc) }) { _ in NeuralWorkspace.open(in: doc) }
         case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
@@ -135,6 +137,16 @@ import SwiftUI
             return Action(enabled: { doc?.canRunFilter(.shadowsHighlights) == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
+        case "image.variables": return Action(enabled: { VariablesDialog.canOpen(doc, .define) }, run: d { VariablesDialog.present($0, .define) })
+        case "image.dataSets": return Action(enabled: { VariablesDialog.canOpen(doc, .dataSets) }, run: d { VariablesDialog.present($0, .dataSets) })
+        case "image.applyDataSet": return Action(enabled: { ApplyDataSetDialog.canOpen(doc) }, run: d { ApplyDataSetDialog.present($0) })
+        case "image.trap": return Action(enabled: { TrapDialog.canOpen(doc) }, run: d { TrapDialog.present($0) })
+        case "image.measurementScaleDefault": return Action(enabled: { doc != nil }, run: d { $0.setMeasurementScale(.standard) })
+        case "image.measurementScaleCustom": return Action(enabled: { MeasurementScaleDialog.canOpen(doc) }, run: d { MeasurementScaleDialog.present($0) })
+        case "image.measurementDataPoints": return Action(enabled: { !PSDialog.isOpen }) { _ in DataPointsDialog.present() }
+        case "image.rulerTool": return Action(enabled: { doc != nil }) { _ in DocumentSession.shared.tool = .ruler }
+        case "image.countTool": return Action(enabled: { doc != nil }) { _ in DocumentSession.shared.tool = .count }
+        case "image.placeScaleMarker": return Action(enabled: { doc.map { !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { ScaleMarkerDialog.present($0) })
         case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isRGB == true }) { _ in PixelAdjustCommands.present(.match, doc) }
         case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }
@@ -375,6 +387,7 @@ import SwiftUI
         case "toolBar": return Action { _ in ws.update(animated: false) { $0.toolBarVisible.toggle() } }
         case "optionsBar": return Action { _ in ws.update(animated: false) { $0.optionsBarVisible.toggle() } }
         case "timeline": return Action { _ in TimelineUI.toggle() }
+        case "measurementLog": return Action { _ in MeasurementLogUI.toggle() }
         default: return PanelID.photoshop.contains(name) ? Action { _ in ws.toggle(name) } : nil
         }
     }

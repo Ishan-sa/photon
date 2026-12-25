@@ -26,6 +26,7 @@ enum Sandbox {
         CustomShapeLibrary.shared = CustomShapeLibrary(folder: tmp.appendingPathComponent("shapes"))   // never the user's custom shapes
         StylePresetLibrary.shared = StylePresetLibrary(file: tmp.appendingPathComponent("Styles.json"))        // nor their styles
         GradientPresetLibrary.shared = GradientPresetLibrary(file: tmp.appendingPathComponent("Gradients.json"))   // nor their gradients
+        MeasurementLog.shared = MeasurementLog(file: tmp.appendingPathComponent("MeasurementLog.json"))       // nor their measurements
         SwatchLibrary.shared = SwatchLibrary(file: tmp.appendingPathComponent("Swatches.json"))         // nor their swatches
         BrushLibrary.shared = BrushLibrary(file: tmp.appendingPathComponent("Brushes.json"))            // nor their brushes
     }()

@@ -49,6 +49,11 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var animation: FrameAnimation?
     /// Its video timeline (VideoTimeline.swift); a document has one or the other. nil = none.
     public var video: VideoTimeline?
+    /// Image ▸ Variables' data sets, and the one applied last (ImageMenu/LayerVariables.swift).
+    public var dataSets: [DataSet] = []
+    public var appliedDataSet: UUID?
+    /// Image ▸ Analysis ▸ Set Measurement Scale (ImageMenu/Measurement.swift); nil = Default.
+    public var measurementScale: MeasurementScale?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -79,6 +84,9 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
         animation = (try? c.decodeIfPresent(FrameAnimation.self, forKey: .animation)) ?? nil
         video = (try? c.decodeIfPresent(VideoTimeline.self, forKey: .video)) ?? nil
+        dataSets = (try? c.decodeIfPresent(LossyArray<DataSet>.self, forKey: .dataSets))?.values ?? []
+        appliedDataSet = (try? c.decodeIfPresent(UUID.self, forKey: .appliedDataSet)) ?? nil
+        measurementScale = (try? c.decodeIfPresent(MeasurementScale.self, forKey: .measurementScale)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }
@@ -282,6 +290,8 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var link: UUID?
     /// ⇧-click on the link icon: the link is off for this layer until ⇧-clicked again.
     public var linkDisabled = false
+    /// Image ▸ Variables ▸ Define (ImageMenu/LayerVariables.swift); nil = none.
+    public var variables: LayerVariables?
     public var content: LayerContent
 
     public init(_ content: LayerContent, name: String? = nil) {
@@ -314,6 +324,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         filterMask = try? c.decodeIfPresent(LayerMask.self, forKey: .filterMask)
         link = try? c.decodeIfPresent(UUID.self, forKey: .link)
         linkDisabled = (try? c.decodeIfPresent(Bool.self, forKey: .linkDisabled)) ?? false
+        variables = (try? c.decodeIfPresent(LayerVariables.self, forKey: .variables)) ?? nil
     }
 
     public var isGroup: Bool { if case .group = content { return true }; return false }

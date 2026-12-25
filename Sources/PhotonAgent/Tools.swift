@@ -289,6 +289,9 @@ public enum Tools {
         + DocArtboardTools.all  // artboards and slices
         + DocContactSheetTools.all
         + DocStraightenTools.all + DocStackTools.all + DocScriptTools.all + DocAutomateTools.all
+        + DocVariablesTools.all     // Image ▸ Variables
+        + DocTrapTools.all          // Image ▸ Trap
+        + DocMeasurementTools.all   // Image ▸ Analysis
         + DocAutoAlignTools.all     // Edit ▸ Auto-Align Layers
         + DocAutoBlendTools.all     // Edit ▸ Auto-Blend Layers
         + DocLoadStackTools.all     // File ▸ Scripts ▸ Load Files into Stack
