@@ -66,6 +66,9 @@ struct PSCommands: Commands {
                 Divider()
                 PSMenuItem(id: "file.cropAndStraighten")
             }
+            Menu("Scripts") {                                                           // Automate/
+                PSMenuItem(id: "file.loadFilesIntoStack")
+            }
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")

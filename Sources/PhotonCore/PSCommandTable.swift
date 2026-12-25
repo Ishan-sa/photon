@@ -79,6 +79,7 @@ public enum PSCommandTable {
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
         ]),
+        .menu("Scripts", [p("file.loadFilesIntoStack", "Load Files into Stack…")]),
         k("file.print"),
     ]
 

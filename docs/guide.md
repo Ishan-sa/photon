@@ -687,6 +687,8 @@ The reference is the layer whose position is locked, or else the one with most i
 
 Both work on RGB and Grayscale documents of 8 or 16 bits.
 
+**File ▸ Scripts ▸ Load Files into Stack…** opens photos, documents or a folder of them as one document with a layer per file, the first on top, each named after its file. Photos come in with their edits. *Attempt to Automatically Align Source Images* runs Auto-Align on them, and *Create Smart Object after Loading Layers* puts them all in one smart object. For a focus stack, load the photos with aligning on, then use Auto-Blend Layers with Stack Images.
+
 ## Other keys
 
 | Key | What it does |
