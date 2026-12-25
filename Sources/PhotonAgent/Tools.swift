@@ -287,6 +287,7 @@ public enum Tools {
         + DocArtboardTools.all  // artboards and slices
         + DocContactSheetTools.all
         + DocStraightenTools.all
+        + DocAutoAlignTools.all     // Edit ▸ Auto-Align Layers
         + DocLayerCompTools.all
         + LocationTools.all     // Lightroom's Map: locations, tracklogs, saved locations
         + SlideshowTools.all    // Lightroom's Slideshow

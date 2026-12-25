@@ -50,6 +50,13 @@ public enum PanoSolver {
                 pairs.append(PairMatches(i: i, j: j, p: keep.map { p[$0] }, q: keep.map { q[$0] }, H: r.H))
             }
         }
+        return try solve(pairs: pairs, sizes: sizes, focal35: focal35)
+    }
+
+    /// From matches already found (`p` in photo i's pixels, `q` in photo j's). `centres` are where the
+    /// photos' optical axes meet them: their middles unless given.
+    static func solve(pairs: [PairMatches], sizes: [(Int, Int)], centres given: [(Double, Double)]? = nil, focal35: Double?, straightened: Bool = true) throws -> Solution {
+        let n = sizes.count
         // every photo must connect to the others
         var parent = Array(0..<n)
         func find(_ x: Int) -> Int { var x = x; while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
@@ -58,7 +65,7 @@ public enum PanoSolver {
         guard roots.count == 1 else {
             throw PhotoMergeError.cantStitch("Some photos don't overlap the others enough to be matched (\(roots.count) separate groups).")
         }
-        let centres = sizes.map { (Double($0.0) / 2, Double($0.1) / 2) }
+        let centres = given ?? sizes.map { (Double($0.0) / 2, Double($0.1) / 2) }
         let longEdge = Double(sizes.map { max($0.0, $0.1) }.max() ?? 1000)
 
         // focal length
@@ -86,7 +93,7 @@ public enum PanoSolver {
         rots = adjusted
         f = fAdj
 
-        rots = straighten(rots)
+        if straightened { rots = straighten(rots) }
         return Solution(cameras: (0..<n).map { Camera(R: rots[$0], cx: centres[$0].0, cy: centres[$0].1) }, focal: f,
                         rmsError: rms, pairs: pairs.count, matches: pairs.reduce(0) { $0 + $1.p.count })
     }

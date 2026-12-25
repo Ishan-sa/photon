@@ -120,6 +120,7 @@ enum InkSweep {
             c("clip", ["layer": "Art"]),
             c("arrange", ["action": "duplicate", "layers": "Art"]), c("arrange", ["action": "group", "layers": ["Art", "Word"]]),
             c("link_layers", ["layers": ["Art", "Word"]]), c("align", ["layers": ["Word", "Box"], "align": "left"]),
+            c("auto_align", ["layers": ["Art", "Art copy"]], .refuses("isn't available in a "), after: [("arrange", ["action": "duplicate", "layers": "Art"])]),
             c("artboard", ["action": "add", "rect": "0,0,120,100", "layers": ["Art"], "background": "$grey"]),
             c("artboard", ["action": "export", "folder": "$out", "format": "tif"], after: [("artboard", ["action": "add", "rect": "0,0,120,100", "layers": ["Art"], "background": "white"])]),
             c("layer_comp", ["action": "add", "name": "One"]),

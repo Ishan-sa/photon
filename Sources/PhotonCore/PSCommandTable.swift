@@ -94,6 +94,7 @@ public enum PSCommandTable {
             p("transform.perspective", "Perspective"), p("transform.warp", "Warp"), p("transform.rotate180", "Rotate 180°"), p("transform.rotateCW", "Rotate 90° Clockwise"),
             p("transform.rotateCCW", "Rotate 90° Counter Clockwise"), p("transform.flipH", "Flip Horizontal"), p("transform.flipV", "Flip Vertical"),
         ]),
+        p("edit.autoAlign", "Auto-Align Layers…"),
         k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
     ]
 

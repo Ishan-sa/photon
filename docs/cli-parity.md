@@ -43,6 +43,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Generate · Generate Similar | `photon_doc_variations` | A Generative Layer's Properties: `list`, `select`, `delete`, `generate`, `similar`. In the dialogs, Generate is `photon_doc_generative_fill`, `photon_doc_generate_image` or `photon_doc_crop` |
 | `edit.contentAwareScale` | `photon_doc_content_aware_scale` | |
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
+| Auto-Align Layers… | `photon_doc_auto_align` | `reference` names the layer that stays, without locking it |
 | Define Pattern… | `photon_doc_patterns` | `define` |
 | Define Custom Shape… | `photon_doc_define_shape` | |
 | `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`…; an alpha channel: `photon_doc_channels` `transform` |
