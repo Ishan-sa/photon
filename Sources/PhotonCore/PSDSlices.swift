@@ -28,17 +28,18 @@ enum PSDSlices {
 
     /// The resource for `doc`'s user slices (with the whole-canvas auto slice first, as Photoshop
     /// writes it even when there are no user slices). `group` is the slice group's name
-    /// (Photoshop uses the document's name).
-    static func resource(_ doc: PhotonDocument, group: String = "") -> Data {
+    /// (Photoshop uses the document's name); `layerIDs` the layers' `lyid`s, for layer-based slices.
+    static func resource(_ doc: PhotonDocument, layerIDs: [UUID: Int] = [:], group: String = "") -> Data {
         var b = PSDBytes()
         let W = doc.canvas.width, H = doc.canvas.height
         b.u32(6)
         b.i32(0); b.i32(0); b.i32(H); b.i32(W)
         b.unicode(group)
         b.u32(UInt32(1 + doc.slices.count))
-        func entry(id: Int, origin: Int, name: String, type: Int, rect: (l: Int, t: Int, r: Int, b: Int),
+        func entry(id: Int, origin: Int, layer: Int? = nil, name: String, type: Int, rect: (l: Int, t: Int, r: Int, b: Int),
                    url: String = "", target: String = "", message: String = "", alt: String = "") {
             b.u32(UInt32(id)); b.u32(0); b.u32(UInt32(origin))
+            if let layer { b.u32(UInt32(layer)) }
             b.unicode(name)
             b.u32(UInt32(type))
             b.i32(rect.l); b.i32(rect.t); b.i32(rect.r); b.i32(rect.b)
@@ -49,26 +50,28 @@ enum PSDSlices {
         }
         entry(id: 0, origin: 0, name: "", type: 1, rect: (0, 0, W, H))
         for (i, s) in doc.slices.enumerated() {
-            entry(id: i + 1, origin: 2, name: s.name ?? "", type: s.kind == .image ? 1 : 0,
+            let layer = s.layer.flatMap { layerIDs[$0] }          // without its layer in the file it's a user slice
+            entry(id: i + 1, origin: layer == nil ? 2 : 1, layer: layer, name: s.name ?? "", type: s.kind == .image ? 1 : 0,
                   rect: (s.x, s.y, s.x + s.width, s.y + s.height), url: s.url, target: s.target, message: s.message, alt: s.altText)
         }
         return b.data
     }
 
-    /// The user (and layer-based) slices in a slices resource. Unknown versions give none.
-    static func read(_ data: Data) -> [DocSlice] {
+    /// The user and layer-based slices in a slices resource. Unknown versions give none. `layers` are
+    /// the document's layers by `lyid`; a layer-based slice whose layer isn't there is a user slice.
+    static func read(_ data: Data, layers: [UInt32: UUID] = [:]) -> [DocSlice] {
         var c = PSDCursor(data)
         guard let version = try? c.u32() else { return [] }
         switch version {
-        case 6: return (try? readV6(&c)) ?? []
+        case 6: return (try? readV6(&c, layers)) ?? []
         case 7, 8:
             guard let d = try? PSDDescriptor.read(block: data.subdata(in: (data.startIndex + 4)..<data.endIndex)) else { return [] }
-            return readDescriptor(d)
+            return readDescriptor(d, layers)
         default: return []
         }
     }
 
-    private static func readV6(_ c: inout PSDCursor) throws -> [DocSlice] {
+    private static func readV6(_ c: inout PSDCursor, _ layers: [UInt32: UUID]) throws -> [DocSlice] {
         _ = try c.i32(); _ = try c.i32(); _ = try c.i32(); _ = try c.i32()
         _ = try c.unicode()
         let n = Int(try c.u32())
@@ -77,7 +80,7 @@ enum PSDSlices {
         for _ in 0..<n {
             _ = try c.u32(); _ = try c.u32()
             let origin = Int(try c.u32())
-            if origin == 1 { _ = try c.u32() }
+            let layer = origin == 1 ? layers[try c.u32()] : nil
             let name = try c.unicode()
             let type = Int(try c.u32())
             let l = try c.i32(), t = try c.i32(), r = try c.i32(), btm = try c.i32()
@@ -93,13 +96,13 @@ enum PSDSlices {
             guard origin == 1 || origin == 2, r > l, btm > t else { continue }
             var s = DocSlice(rect: CGRect(x: l, y: t, width: r - l, height: btm - t), name: name.isEmpty ? nil : name)
             s.kind = type == 0 ? .noImage : .image
-            s.url = url; s.target = target; s.message = message; s.altText = alt
+            s.url = url; s.target = target; s.message = message; s.altText = alt; s.layer = layer
             out.append(s)
         }
         return out
     }
 
-    private static func readDescriptor(_ d: PSDDescriptor) -> [DocSlice] {
+    private static func readDescriptor(_ d: PSDDescriptor, _ layers: [UInt32: UUID]) -> [DocSlice] {
         guard case .list(let items)? = d["slices"] else { return [] }
         var out: [DocSlice] = []
         for case .object(let o) in items {
@@ -113,6 +116,7 @@ enum PSDSlices {
             var s = DocSlice(rect: CGRect(x: l, y: t, width: r - l, height: btm - t), name: name.isEmpty ? nil : name)
             if case .enumerated(_, let v)? = o["Type"], v == "noImage" { s.kind = .noImage }
             s.url = text("url "); s.target = text("null"); s.message = text("Msge"); s.altText = text("altTag")
+            if origin == "layerGenerated", let id = o.number("layerID"), id >= 0, id < 4e9 { s.layer = layers[UInt32(id)] }
             out.append(s)
         }
         return out

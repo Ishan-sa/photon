@@ -187,6 +187,7 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "layer.viaCopy")
                 PSMenuItem(id: "layer.viaCut")
             }
+            PSMenuItems(["layer.copyCSS", "layer.copySVG"])
             PSMenuItem(id: "layer.duplicate")
             Menu("Delete") { PSMenuItems(["layer.delete", "layer.deleteHidden"]) }
             PSMenuItem(id: "layer.rename")
@@ -237,6 +238,7 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "vectorMask.rasterize")
             }
             .disabled(doc?.activeLayer == nil)
+            PSMenuItem(id: "layer.maskObjects")
             Menu("Smart Objects") {                                                // linked agent
                 let _ = LinkedWatch.install
                 SmartObjectMenuItems()
@@ -247,6 +249,7 @@ struct PSMenus: Commands {
                 let _ = ShapeToolOptionsBar.install()
                 RasterizeMenuItems()                                               // track 3: Photoshop's whole submenu
             }
+            PSMenuItem(id: "layer.newSlice")
             PSMenuItem(id: "layer.clip", title: doc?.clippingReleases == true ? "Release Clipping Mask" : "Create Clipping Mask")
             Divider()
             PSMenuItem(id: "layer.group", title: "Group Layers")

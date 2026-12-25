@@ -31,6 +31,8 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var altText = ""
     /// The slice's own Save for Web settings (nil: the document's, which the auto slices use).
     public var web: WebSettings?
+    /// New Layer Based Slice: the layer whose box this is (LayerSlices.swift). nil = a user slice.
+    public var layer: UUID?
 
     public init(rect: CGRect, name: String? = nil) {
         let r = rect.standardized.integral
@@ -53,6 +55,7 @@ public struct DocSlice: Codable, Equatable, Hashable, Sendable, Identifiable {
         message = (try? c.decodeIfPresent(String.self, forKey: .message)) ?? ""
         altText = (try? c.decodeIfPresent(String.self, forKey: .altText)) ?? ""
         web = (try? c.decodeIfPresent(WebSettings.self, forKey: .web)) ?? nil
+        layer = (try? c.decodeIfPresent(UUID.self, forKey: .layer)) ?? nil
     }
 
     public var rect: CGRect {

@@ -41,6 +41,7 @@ public enum DocOperations {
         var d = d
         try DocChannelTools.putMasksBack(in: &d)
         if d.doc.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) { try DocumentLayerOps.settleBackgroundFills(in: &d.doc, renderer: DocumentRenderer(package: d.package)) }
+        SliceOps.follow(&d.doc, renderer: DocumentRenderer(package: d.package))
         try SpecialModes.settle(&d.doc, renderer: DocumentRenderer(package: d.package))
         try DocFloatTools.check(d.doc, from: d.opened)
         if let o = d.opened { d.doc.followComps(from: o) }

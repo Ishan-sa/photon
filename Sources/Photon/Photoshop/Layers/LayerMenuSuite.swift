@@ -71,6 +71,7 @@ import SwiftUI
         await layers(d)
         await filters(d)
         await smartFilters(d)
+        await webAndSlices(d)
         print("ps-layermenu-suite: \(passed) passed, \(failed) failed")
     }
 
@@ -195,5 +196,32 @@ import SwiftUI
         check("Delete Filter Mask", d.activeLayer?.filterMask == nil)
         await pick("Layer", "Smart Filter", "Clear Smart Filters")
         check("Clear Smart Filters", d.activeLayer?.filters.isEmpty == true)
+    }
+
+    /// Copy CSS, Copy SVG, New Layer Based Slice and Mask All Objects; the clipboard is a private one.
+    private func webAndSlices(_ d: DocumentModel) async {
+        let real = PSClipboard.pasteboard, pb = NSPasteboard(name: .init("photon-layermenu-suite"))
+        PSClipboard.pasteboard = pb
+        defer { PSClipboard.pasteboard = real; pb.releaseGlobally() }
+        let card = DocLayer(.shape(ShapeContent(path: .rectangle(CGRect(x: 0, y: 0, width: 200, height: 100)), fill: FillContent(.solid(RGB(0.2, 0.6, 0.4))),
+                                                transform: LayerTransform(x: 700, y: 120))), name: "Card")
+        d.change(label: "Card") { $0.layers.append(card) }
+        d.select([card.id]); await pause(200)
+        await pick("Layer", "Copy CSS")
+        let css = pb.string(forType: .string) ?? ""
+        check("Copy CSS puts the layer's rule on the clipboard", css.contains("Card") && css.contains("200px") && css.contains("100px"), css)
+        await pick("Layer", "Copy SVG")
+        let svg = pb.string(forType: .string) ?? ""
+        check("Copy SVG puts a drawing on it", svg.hasPrefix("<svg") && svg.contains("<path") && pb.types?.contains(.init("public.svg-image")) == true, svg)
+        let had = d.document.slices.count
+        await pick("Layer", "New Layer Based Slice")
+        check("New Layer Based Slice makes a slice round it", d.document.slices.count == had + 1 && d.document.slices.last?.layer == card.id && d.document.slices.last?.width == 200, "\(d.document.slices)")
+        d.change(label: "Move") { $0.update(card.id) { if case .shape(var s) = $0.content { s.transform.x -= 60; $0.content = .shape(s) } } }
+        await pause(200)
+        check("which follows the layer", d.document.slices.last?.x == 540, "\(d.document.slices)")
+        await picture("layer-slice.png")
+        d.undo(); await pause(200)
+        check("and goes back with undo", d.document.slices.last?.x == 600, "\(d.document.slices)")
+        do { let can = await enabled("Layer", "Mask All Objects"); check("Mask All Objects needs a picture", can == false) }
     }
 }

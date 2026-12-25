@@ -4,7 +4,7 @@ import SwiftUI
 
 // The Select and Layer menus' smaller commands: Deselect, Find and Isolate Layers, Grow and
 // Similar, Delete Hidden Layers, Rename Layer, Layer Content Options, From Transparency, Combine
-// Shapes and Matting.
+// Shapes, Matting, Copy CSS and SVG, Mask All Objects and New Layer Based Slice.
 
 @MainActor enum LayerMenuCommands {
     private static var panel: LayersPanelState { .shared }
@@ -45,7 +45,50 @@ import SwiftUI
             }
         case "smartFilter.maskEnable": return on({ $0.activeLayer?.filterMask != nil }) { d in if let id = d.activeLayerID { d.toggleFilterMaskEnabled(id) } }
         case "smartFilter.clear": return on(hasFilters) { d in if let id = d.activeLayerID { d.clearSmartFilters(id) } }
+        case "layer.copyCSS": return on(canCopyCode) { copyCode(.css, $0) }
+        case "layer.copySVG": return on(canCopyCode) { copyCode(.svg, $0) }
+        case "layer.maskObjects":
+            return on({ layered($0) && $0.selectedLayerIDs.count == 1 && ObjectMasks.canRun($0.activeLayer) && !$0.transformState.isActive }) { maskObjects($0) }
+        case "layer.newSlice": return on({ layered($0) && SliceOps.canSlice($0.selectedLayerIDs, in: $0.document) }) { $0.newLayerSlices() }
         default: return nil
+        }
+    }
+
+    private static func canCopyCode(_ d: DocumentModel) -> Bool {
+        !d.canvas.isFlat && !d.transformState.isActive && d.selectedLayers.contains(where: LayerWebCode.canCopy)
+    }
+
+    /// Copy CSS and Copy SVG: the selected layers as text on the clipboard.
+    static func copyCode(_ kind: LayerWebCode.Kind, _ doc: DocumentModel) {
+        let d = doc.document, ids = doc.selectedLayerIDs, r = doc.renderer
+        ContentAwareUI.shared.busy = kind == .css ? "Copy CSS…" : "Copy SVG…"
+        PixelAdjustCommands.lastTask = Task {
+            let text = await Task.detached(priority: .userInitiated) {
+                kind == .css ? LayerWebCode.css(ids, in: d, renderer: r) : LayerWebCode.svg(ids, in: d, renderer: r)
+            }.value
+            ContentAwareUI.shared.busy = nil
+            guard let text, !text.isEmpty else { DocumentSession.shared.alert = "The selected layers show nothing to copy."; return }
+            let pb = PSClipboard.pasteboard
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+            if kind == .svg { pb.setString(text, forType: NSPasteboard.PasteboardType("public.svg-image")) }
+        }
+    }
+
+    static func maskObjects(_ doc: DocumentModel) {
+        guard let id = doc.activeLayerID else { return }
+        let d = doc.document, r = doc.renderer
+        ContentAwareUI.shared.busy = "Mask All Objects…"
+        PixelAdjustCommands.lastTask = Task {
+            let found = await Task.detached(priority: .userInitiated) { Result { try ObjectMasks.groups(for: id, in: d, renderer: r) } }.value
+            ContentAwareUI.shared.busy = nil
+            switch found {
+            case .failure(let e): DocumentSession.shared.alert = e.localizedDescription
+            case .success(let g):
+                guard doc.document.layer(id) != nil else { return }                  // it was deleted meanwhile
+                doc.change(label: "Mask All Objects") { ObjectMasks.insert(g, above: id, in: &$0) }
+                doc.select(g.first.map { [$0.id] } ?? [])
+            }
         }
     }
 

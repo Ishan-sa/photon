@@ -60,7 +60,7 @@ public enum PSDImport {
         do { doc.savedSelections = try PSDChannels.read(file, into: package) } catch { b.warnings.append("The alpha channels couldn't be read.") }
         if let n = file.globalBlocks.first(where: { $0.key == PSDNotes.blockKey }) { doc.notes = PSDNotes.notes(n.data) }      // PSDNotes.swift
         if let c = file.resource(PSDNotes.countsResource) { doc.counts = PSDNotes.counts(c) }
-        if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s) }      // PSDSlices.swift
+        if let s = file.resource(PSDSlices.resourceID) { doc.slices = PSDSlices.read(s, layers: b.layerIDs) }      // PSDSlices.swift
         if let c = file.resource(PSDLayerComps.resourceID) {
             let lost = PSDLayerComps.read(c, layers: b.compSettings, into: &doc)
             if lost > 0 { b.warnings.append("\(lost == 1 ? "A layer comp" : "\(lost) layer comps") came in without the appearance; what shows and where it is came in.") }
@@ -95,6 +95,8 @@ public enum PSDImport {
         var compSettings: [UUID: [PSDDescriptor]] = [:]
         /// And in its animation's frames (PSDFrames.swift).
         var frameSettings: [UUID: [PSDDescriptor]] = [:]
+        /// The layers by their 'lyid'.
+        var layerIDs: [UInt32: UUID] = [:]
         let space: CGColorSpace
         /// A Grayscale file's numbers in the document's profile, when that isn't the file's.
         private var table: [UInt16]?
@@ -179,6 +181,7 @@ public enum PSDImport {
                 var l = l
                 if let s = PSDLayerComps.settings(file.layers[i]) { compSettings[l.id] = s }
                 if let s = PSDFrames.settings(file.layers[i]) { frameSettings[l.id] = s }
+                if let b = file.layers[i].blocks.first(where: { $0.key == "lyid" }) { var c = PSDCursor(b.data); if let n = try? c.u32() { layerIDs[n] = l.id } }
                 l.link = links[i].link; l.linkDisabled = links[i].link != nil && !links[i].enabled
                 return l
             }

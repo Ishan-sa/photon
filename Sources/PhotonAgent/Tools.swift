@@ -300,6 +300,7 @@ public enum Tools {
         + DocSaveForWebTools.all  // Save for Web (Legacy): GIF, JPEG, PNG-8, PNG-24
         + DocContentAwareTools.all  // Edit ▸ Content-Aware Fill
         + DocGenerativeTools.all    // Edit ▸ Generative Fill, Generate Image, a Generative Layer's variations
+        + DocLayerCodeTools.all // Copy CSS, Copy SVG, Mask All Objects
         + DocColorTools.all     // Color Lookup, Shadows/Highlights, Replace / Match Color, Equalize, Sky Replacement
         + UprightTools.all      // Transform's Upright: Auto, Level, Vertical, Full
         + PeopleTools.all       // Library ▸ People: faces, names and regions

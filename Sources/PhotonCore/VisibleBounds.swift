@@ -88,7 +88,7 @@ extension DocumentRenderer {
         return LayerRaster.visibleRect(one) != nil
     }
 
-    private static func union(_ rs: [CGRect]) -> CGRect? { rs.dropFirst().reduce(rs.first) { $0?.union($1) } }
+    static func union(_ rs: [CGRect]) -> CGRect? { rs.dropFirst().reduce(rs.first) { $0?.union($1) } }
 
     /// A pixel layer's picture at full size (smaller past 64 megapixels). nil while it's empty.
     private func pixels(_ p: PaintContent, _ doc: PhotonDocument) -> (CGImage, Int)? {

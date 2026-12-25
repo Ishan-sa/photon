@@ -524,6 +524,12 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 **Layer ▸ Combine Shapes** makes one shape layer of the selected ones (Unite, Subtract Front Shape, and the two for where they overlap); each outline stays, so the Path Selection tool can still move it.
 
+**Layer ▸ Mask All Objects** finds every object in a picture layer and puts an empty group for each above it, masked to the object. Put an adjustment or a fill in a group and it shows on that object only.
+
+**Copy CSS** and **Copy SVG** (Layer menu, or right-click a layer) put the selected layers on the clipboard as code. In an SVG, shapes stay shapes, gradients stay gradients and plain type stays type; anything SVG has no word for goes in as a picture.
+
+**Layer ▸ New Layer Based Slice** makes a slice round the selected layers that follows them as they move or change, their effects included. **Promote to User Slice**, in the Slice Select tool's options, lets go of the layer.
+
 **Edit ▸ Fill** (⇧F5) and **Edit ▸ Stroke** in Compose have a **Mode**, with the Brush's list: Multiply darkens what's there, Behind fills only where the layer is empty, Clear takes the pixels away. On a layer that can't be painted, such as a photo, the fill goes on a new layer above, and that layer gets the mode. **Contents ▸ History** fills with the source state set in the History panel: a pixel layer gets its own earlier pixels back, a mask or alpha channel its earlier greys, and any other layer the whole picture as it was, on a new layer at the top. With a layer mask selected, Fill (a pattern too) and Stroke go on the mask. The **Gradient** tool and the **Paint Bucket** have a Mode in the options bar as well, and the Brush's works on masks: Multiply builds a mask up in steps. While one of these tools is active, ⇧⌥ letters and ⇧+ / ⇧− change its Mode; with any other tool they change the layer's.
 
 **Window ▸ Channels** in Compose lists the picture's channels: RGB, Red, Green and Blue (only Gray in a Grayscale document; CMYK, Cyan, Magenta, Yellow and Black in a CMYK one; Lab, Lightness, a and b in a Lab one), the active layer's mask or the Quick Mask while there is one, then the alpha channels.

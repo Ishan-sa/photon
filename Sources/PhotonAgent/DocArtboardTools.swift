@@ -39,8 +39,8 @@ enum DocArtboardTools {
         Tool(name: "photon_doc_slice", command: "doc slice",
              summary: "Slices (Photoshop's Slice tool): rectangles exported as separate images. User slices are stored in the document; auto slices fill the rest and are numbered with them left to right, top to bottom. action add: a user slice at rect (name, url optional; guides: true replaces every slice with the cells between the guides, as Slices From Guides). list: every slice with its number (user and auto). export: Save for Web (Legacy): the user slices (all: true for every slice) as JPEG (quality 0–100) or PNG into folder, named <document>_<NN> or by the slice's name. set / delete / divide / combine / arrange: change the user slices given in `slices`: set a rect, name, url or type (Slice Options); divide one into rows × columns; combine several into one; arrange front, forward, backward or back. An auto slice named there becomes a user slice first (Promote). clear: remove every slice.",
              properties: [
-                "action": prop("string", "add, list, export, set, delete, divide, combine, arrange or clear.", ["enum": ["add", "list", "export", "set", "delete", "divide", "combine", "arrange", "clear"]]),
-                "slices": prop(["array", "string"], "set, delete, divide, combine, arrange: slices by number (as list shows them) or name.", ["items": ["type": ["integer", "string"]]]),
+                "action": prop("string", "add, list, export, set, delete, divide, combine, arrange, promote or clear.", ["enum": ["add", "list", "export", "set", "delete", "divide", "combine", "arrange", "promote", "clear"]]),
+                "slices": prop(["array", "string"], "set, delete, divide, combine, arrange, promote: slices by number (as list shows them) or name.", ["items": ["type": ["integer", "string"]]]),
                 "rows": prop("integer", "divide: rows (default 1)."), "columns": prop("integer", "divide: columns (default 1)."),
                 "type": prop("string", "set: image or noImage (left out of exports).", ["enum": ["image", "noImage"]]),
                 "to": prop("string", "arrange: front, forward, backward or back.", ["enum": .array(SliceOps.Arrange.allCases.map { .string($0.rawValue) })]),
@@ -49,6 +49,7 @@ enum DocArtboardTools {
                 "name": prop("string", "add, set: the slice's name (the exported file's name)."),
                 "url": prop("string", "add, set: the slice's URL (Slice Options)."),
                 "guides": prop("boolean", "add: Slices From Guides instead."),
+                "layer": prop("string", "add: New Layer Based Slice: a slice round this layer (name, id or number) and its effects that follows it. Moving, resizing, dividing, combining and arranging it need promote first."),
                 "folder": prop("string", "export: where the images go."), "existing": ExportArguments.existingProp,
                 "format": prop("string", "export: jpg (default) or png."),
                 "quality": prop("number", "export: JPEG quality 0–100 (default 60, Save for Web's High)."),
@@ -193,11 +194,12 @@ enum DocArtboardTools {
 
     static func describe(_ s: NumberedSlice, _ doc: PhotonDocument, name: String) -> JSON {
         var o: [String: JSON] = ["number": .number(Double(s.number)), "rect": DocOperations.rect(s.rect),
-                                 "kind": .string(s.isAuto ? "auto" : "user"), "name": .string(SliceOps.name(of: s, in: doc, documentName: name))]
+                                 "kind": .string(s.isAuto ? "auto" : doc.slices.first { $0.id == s.userID }?.layer == nil ? "user" : "layer"), "name": .string(SliceOps.name(of: s, in: doc, documentName: name))]
         if let id = s.userID, let u = doc.slices.first(where: { $0.id == id }) {
             o["id"] = .string(id.uuidString)
             if !u.url.isEmpty { o["url"] = .string(u.url) }
             if u.kind == .noImage { o["type"] = "noImage" }
+            if let l = u.layer.flatMap({ doc.layer($0) }) { o["layer"] = .string(l.name) }
             if let w = u.web { o["web"] = DocSaveForWebTools.describe(w) }
         }
         return .object(o)
@@ -228,8 +230,16 @@ enum DocArtboardTools {
         case "add":
             if try a.bool("guides") {
                 guard SliceOps.fromGuides(&d.doc) else { throw AgentError.badArgument("The document has no guides.") }
+            } else if let name = try a.optString("layer") {
+                let l = try DocOperations.resolve(d.doc, name)
+                guard !a.has("rect") else { throw AgentError.badArgument("A layer's slice takes its size from the layer: leave rect out.") }
+                guard !l.isBackground else { throw AgentError.badArgument("The Background can't have a layer-based slice.") }
+                guard let id = SliceOps.addLayerSlices([l.id], in: &d.doc, renderer: DocumentRenderer(package: d.package)).first,
+                      let i = d.doc.slices.firstIndex(where: { $0.id == id }) else { throw AgentError.badArgument("“\(l.name)” shows nothing on the canvas.") }
+                if let n = try a.optString("name") { d.doc.slices[i].name = n.isEmpty ? nil : n }
+                if let u = try a.optString("url") { d.doc.slices[i].url = u }
             } else {
-                guard let r = try rect(a) else { throw AgentError.badArgument("add needs rect x,y,w,h (or guides: true).") }
+                guard let r = try rect(a) else { throw AgentError.badArgument("add needs rect x,y,w,h (or layer, or guides: true).") }
                 guard d.doc.canvasRect.intersects(r) else { throw AgentError.badArgument("rect is outside the canvas.") }
                 var s = DocSlice(rect: r.intersection(d.doc.canvasRect), name: try a.optString("name"))
                 s.url = try a.optString("url") ?? ""
@@ -237,8 +247,11 @@ enum DocArtboardTools {
             }
             try DocOperations.save(d)
             return try DocOperations.result(d, ["slices": list()])
-        case "set", "delete", "divide", "combine", "arrange":
+        case "set", "delete", "divide", "combine", "arrange", "promote":
             let ids = try sliceRefs(a, &d.doc, docName: docName)
+            if ["divide", "combine", "arrange"].contains(action) || action == "set" && a.has("rect"), !SliceOps.free(ids, in: d.doc) {
+                throw AgentError.badArgument("A layer-based slice follows its layer. Promote it first (action promote).")
+            }
             switch action {
             case "set":
                 guard ids.count == 1, let i = d.doc.slices.firstIndex(where: { $0.id == ids[0] }) else { throw AgentError.badArgument("set changes one slice at a time.") }
@@ -255,6 +268,7 @@ enum DocArtboardTools {
                     d.doc.slices[i].kind = k
                 }
             case "delete": d.doc.slices.removeAll { ids.contains($0.id) }
+            case "promote": SliceOps.promote(layerSlices: ids, in: &d.doc)
             case "divide":
                 guard ids.count == 1 else { throw AgentError.badArgument("divide works on one slice.") }
                 let rows = try a.optInt("rows") ?? 1, columns = try a.optInt("columns") ?? 1

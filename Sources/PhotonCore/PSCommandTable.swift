@@ -126,6 +126,7 @@ public enum PSCommandTable {
             p("layer.artboard", "Artboard…"), p("layer.artboardFromGroup", "Artboard from Group…"), p("layer.artboardFromLayers", "Artboard from Layers…"),
             k("layer.viaCopy"), k("layer.viaCut"),
         ]),
+        p("layer.copyCSS", "Copy CSS"), p("layer.copySVG", "Copy SVG"),
         p("layer.duplicate", "Duplicate Layer…"), .menu("Delete", [p("layer.delete", "Layer"), p("layer.deleteHidden", "Hidden Layers")]),
         p("layer.rename", "Rename Layer…"),
         .menu("Layer Style", [p("style.blending", "Blending Options…")] + LayerStyleKind.allCases.map { p("style.\($0.rawValue)", $0.label + "…") } + [
@@ -148,6 +149,7 @@ public enum PSCommandTable {
             p("vectorMask.revealAll", "Reveal All"), p("vectorMask.hideAll", "Hide All"), p("vectorMask.currentPath", "Current Path"),
             p("vectorMask.delete", "Delete"), p("vectorMask.enable", "Disable"), p("vectorMask.rasterize", "Rasterize"),
         ]),
+        p("layer.maskObjects", "Mask All Objects"),
         .menu("Smart Objects", [
             p("smartObject.convert", "Convert to Smart Object"), p("smartObject.embed", "Embed Linked"), p("smartObject.toLinked", "Convert to Linked…"),
             p("smartObject.update", "Update Modified Content"), p("smartObject.edit", "Edit Contents"), p("smartObject.relink", "Relink to File…"),
@@ -155,6 +157,7 @@ public enum PSCommandTable {
         ]),
         .menu("Video Layers", [p("videoLayer.fromFile", "New Video Layer from File…")]),
         .menu("Rasterize", LayerRasterize.Kind.allCases.map { p("rasterize.\($0.rawValue)", $0.label) }),
+        p("layer.newSlice", "New Layer Based Slice"),
         k("layer.clip"), k("layer.group"), k("layer.ungroup"), k("layer.hide"),
         .menu("Arrange", [k("layer.front"), k("layer.forward"), k("layer.backward"), k("layer.back"), p("layer.reverse", "Reverse")]),
         .menu("Combine Shapes", [

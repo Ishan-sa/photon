@@ -90,6 +90,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `layer.viaCopy` · `layer.viaCut` | `photon_doc_area` | `copy-to-layer`, `cut-to-layer` |
 | Layer from Background… · Convert to Layer | `photon_doc_set` | `isBackground=false` |
 | Duplicate Layer · Duplicate Layer… · Duplicate Layers · Delete Layer · Delete Layers · Delete · Layer · Hidden Layers · Reverse · Unite Shapes · Subtract Front Shape · Unite Shapes at Overlap · Subtract Shapes at Overlap · `layer.group` · Group from Layers · Group from Layers… · `layer.ungroup` · Ungroup Layers · `layer.front` · `layer.forward` · `layer.backward` · `layer.back` | `photon_doc_arrange` | `reverse`, `delete-hidden`; Combine Shapes is `unite`, `subtract-front`, `intersect`, `exclude` |
+| Copy CSS · Copy SVG | `photon_doc_code` | the code is in the answer, or goes to `--out` |
+| Mask All Objects | `photon_doc_mask_objects` | |
 | `layer.hide` · `layer.lock` · `layer.lockTransparency` · `layer.blendNext` · `layer.blendPrevious` · Pass Through · Reset · Use Foreground Color | `photon_doc_set` | |
 | Rename Layer… · Layer Content Options… | `photon_doc_set` | `name=`, and the layer's own values |
 | Color Decontaminate… · Defringe… · Remove Black Matte · Remove White Matte | `photon_doc_matting` | |
@@ -156,7 +158,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Save Path… · Duplicate Path · Delete Path · `path.delete` · Fill Path · `path.fill` · Stroke Path · `path.stroke` · `path.deleteAnchor` · `path.addAnchor` | `photon_doc_path` | Points are edited as path data: `list <name>`, then `add` with `replace` |
 | New Guide… · Clear Guides | `photon_doc_guides` | |
 | Artboard… · Artboard from Group… · Artboard from Layers… | `photon_doc_artboard` | |
-| Clear Slices · `slice.delete` · `slice.options` · `slice.promote` · `slice.combine` · `slice.divide` · `slice.front` · `slice.forward` · `slice.backward` · `slice.back` | `photon_doc_slice` | |
+| Clear Slices · New Layer Based Slice · `slice.delete` · `slice.options` · `slice.promote` · `slice.combine` · `slice.divide` · `slice.front` · `slice.forward` · `slice.backward` · `slice.back` | `photon_doc_slice` | New Layer Based Slice is `add --layer` |
 
 ### Tools
 

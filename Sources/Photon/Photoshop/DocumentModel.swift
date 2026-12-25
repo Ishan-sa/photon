@@ -153,6 +153,7 @@ final class DocumentModel: Identifiable {
         let act = activeLayerID
         var d = document
         body(&d)
+        if gestureStart == nil { SliceOps.follow(&d, renderer: renderer) }              // LayerSlices.swift
         if d.canvas.isFlat, gestureStart == nil { d = settled(d) }                    // SpecialModeDialogs.swift
         guard d != document else { return }
         let before = document
@@ -252,6 +253,7 @@ final class DocumentModel: Identifiable {
                 var d = document
                 do { try DocumentLayerOps.settleBackgroundFills(in: &d, renderer: renderer); document = d } catch { DocumentSession.shared.alert = error.localizedDescription }
             }
+            if document.slices.contains(where: { $0.layer != nil }) { var d = document; SliceOps.follow(&d, renderer: renderer); if d != document { document = d } }
             if document.hasStates { var d = document; d.followComps(from: start); if d != document { document = d } }
             push(label: l, before: start, selection: gestureSelection)
             Self.stepObserver?(self, l, start, document, gestureActive)

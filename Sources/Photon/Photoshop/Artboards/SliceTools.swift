@@ -69,6 +69,28 @@ extension DocumentModel {
         SliceUI.shared.select([], in: self)
     }
 
+    /// Slices picked that stay put: a layer-based one follows its layer until it's promoted.
+    var selectedSlicesFree: Bool { SliceOps.free(Array(SliceUI.shared.selection(self)), in: document) }
+    /// Promote to User Slice has an auto or a layer-based slice to work on.
+    var canPromoteSlice: Bool {
+        let sel = selectedSlices
+        return sel.isEmpty ? SliceUI.shared.selectedAuto[id] != nil : sel.contains { $0.layer != nil }
+    }
+
+    func newLayerSlices() {
+        let ids = selectedLayerIDs, r = renderer
+        var made: [UUID] = []
+        change(label: "New Layer Based Slice") { made = SliceOps.addLayerSlices(ids, in: &$0, renderer: r) }
+        SliceUI.shared.show = true
+        SliceUI.shared.select(Set(made), in: self)
+    }
+
+    func promoteSlices() {
+        let ids = selectedSlices.filter { $0.layer != nil }.map(\.id)
+        guard !ids.isEmpty else { return promoteAutoSlice() }
+        sliceEdit("Promote to User Slice") { SliceOps.promote(layerSlices: ids, in: &$0) }
+    }
+
     func promoteAutoSlice() {
         guard let r = SliceUI.shared.selectedAuto[id] else { return }
         var made: UUID?
@@ -78,7 +100,7 @@ extension DocumentModel {
 
     func arrangeSlices(_ how: SliceOps.Arrange) {
         let sel = Array(SliceUI.shared.selection(self))
-        guard !sel.isEmpty else { return }
+        guard SliceOps.free(sel, in: document) else { return }
         let label: String = ["front": "Bring Slice to Front", "forward": "Bring Slice Forward", "backward": "Send Slice Backward",
                              "back": "Send Slice to Back"][how.rawValue]!
         sliceEdit(label) { SliceOps.arrange(sel, how, in: &$0) }
@@ -86,6 +108,7 @@ extension DocumentModel {
 
     func combineSlices() {
         let sel = Array(SliceUI.shared.selection(self))
+        guard SliceOps.free(sel, in: document) else { return }
         var out: UUID?
         sliceEdit("Combine Slices") { out = SliceOps.combine(sel, in: &$0) }
         if let out { SliceUI.shared.select([out], in: self) }
@@ -109,7 +132,7 @@ extension DocumentModel {
 
     func selectedHandle(at p: CGPoint, doc: DocumentModel) -> (UUID, TransformBox.Handle)? {
         let sel = doc.selectedSlices
-        guard sel.count == 1, let s = sel.first else { return nil }
+        guard sel.count == 1, let s = sel.first, s.layer == nil else { return nil }
         return QuadGesture.handle(at: p, in: ArtboardToolHandler.corners(s.rect), radius: handleRadius(doc)).map { (s.id, $0) }
     }
 
@@ -135,7 +158,7 @@ extension DocumentModel {
                     sel = [s.id]
                 }
                 ui.select(sel, in: doc)
-                guard !ui.locked, sel.contains(s.id) else { return }
+                guard !ui.locked, sel.contains(s.id), doc.selectedSlicesFree else { return }
                 doc.beginGesture(label: "Move Slice")
                 drag = .move(start: e.point, rects: Dictionary(uniqueKeysWithValues: doc.selectedSlices.map { ($0.id, $0.rect) }))
                 return
@@ -209,7 +232,7 @@ extension DocumentModel {
             doc.deleteSelectedSlices()
             return true
         }
-        guard let (dx, dy) = arrowDelta(event), !SliceUI.shared.locked else { return false }
+        guard let (dx, dy) = arrowDelta(event), !SliceUI.shared.locked, doc.selectedSlicesFree else { return false }
         doc.sliceEdit("Nudge Slice") { d in
             for i in d.slices.indices where sel.contains(d.slices[i].id) { d.slices[i].rect = d.slices[i].rect.offsetBy(dx: dx, dy: dy) }
         }
@@ -218,7 +241,7 @@ extension DocumentModel {
 
     func overlay(doc: DocumentModel, session: DocumentSession, mapping: CanvasMapping) -> AnyView? {
         let sel = doc.selectedSlices
-        guard sel.count == 1, let r = sel.first?.rect, session.tool == .sliceSelect else { return nil }
+        guard sel.count == 1, sel[0].layer == nil, let r = sel.first?.rect, session.tool == .sliceSelect else { return nil }
         let handles = TransformBox.Handle.allCases.map { mapping.toView(QuadGesture.position(of: $0, in: ArtboardToolHandler.corners(r))) }
         return AnyView(Canvas { ctx, _ in
             for h in handles {
@@ -295,18 +318,18 @@ struct SliceSelectOptionsBar: View {
     @Bindable private var ui = SliceUI.shared
 
     var body: some View {
-        let sel = doc.map { ui.selection($0) } ?? []
+        let sel = doc.map { ui.selection($0) } ?? [], free = doc?.selectedSlicesFree == true
         HStack(spacing: 8) {
             ForEach([(SliceOps.Arrange.front, "square.3.layers.3d.top.filled", "Bring to Front"),
                      (.forward, "square.2.layers.3d.top.filled", "Bring Forward"),
                      (.backward, "square.2.layers.3d.bottom.filled", "Send Backward"),
                      (.back, "square.3.layers.3d.bottom.filled", "Send to Back")], id: \.2) { how, symbol, help in
-                PSBarButton(title: "", symbol: symbol, help: help, disabled: sel.isEmpty) { doc?.arrangeSlices(how) }
+                PSBarButton(title: "", symbol: symbol, help: help, disabled: !free) { doc?.arrangeSlices(how) }
             }
             Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 18)
-            PSBarButton(title: "Promote", help: "Make the selected auto slice a user slice",
-                        disabled: doc.map { ui.selectedAuto[$0.id] == nil } ?? true) { doc?.promoteAutoSlice() }
-            PSBarButton(title: "Divide…", help: "Divide Slice", disabled: sel.count != 1) {
+            PSBarButton(title: "Promote", help: "Make the selected auto or layer-based slice a user slice",
+                        disabled: doc?.canPromoteSlice != true) { doc?.promoteSlices() }
+            PSBarButton(title: "Divide…", help: "Divide Slice", disabled: sel.count != 1 || !free) {
                 if let d = doc, let id = sel.first { DivideSliceDialog.present(d, slice: id) }
             }
             PSBarButton(title: ui.hideAuto ? "Show Auto Slices" : "Hide Auto Slices") { ui.hideAuto.toggle() }
@@ -368,6 +391,7 @@ struct SliceOptionsView: View {
                 }
                 .padding(4)
             }
+            .disabled(slice.layer != nil)                                      // its layer sets them
             HStack {
                 Spacer()
                 PSCancelButton(cancel: close, reset: { if let o = opening { slice = o; name = o.name ?? "" } })

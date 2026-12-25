@@ -116,7 +116,13 @@ struct ArtboardSliceOverlay: View {
                 var mark = Path()
                 mark.addRect(CGRect(x: box.maxX - 9, y: box.minY + 3, width: 6, height: box.height - 6))
                 ctx.stroke(mark, with: .color(.white.opacity(0.9)), lineWidth: 0.8)
-                if !s.isAuto, let id = s.userID, doc.document.slices.first(where: { $0.id == id })?.kind == .noImage {
+                let own = s.userID.flatMap { id in doc.document.slices.first { $0.id == id } }
+                if own?.layer != nil {                                           // a layer-based slice: a second sheet behind
+                    var back = Path(); let y = box.minY + 1.5
+                    back.move(to: CGPoint(x: box.maxX - 7, y: y)); back.addLine(to: CGPoint(x: box.maxX - 1.5, y: y)); back.addLine(to: CGPoint(x: box.maxX - 1.5, y: box.maxY - 5))
+                    ctx.stroke(back, with: .color(.white.opacity(0.9)), lineWidth: 0.8)
+                }
+                if own?.kind == .noImage {
                     var x = Path(); x.move(to: CGPoint(x: box.maxX - 9, y: box.minY + 3)); x.addLine(to: CGPoint(x: box.maxX - 3, y: box.maxY - 3))
                     ctx.stroke(x, with: .color(.white), lineWidth: 0.8)
                 }
@@ -143,18 +149,18 @@ struct ArtboardSliceOverlay: View {
         let sel = ui.selection(doc)
         let isAuto = sel.isEmpty && ui.selectedAuto[doc.id] != nil
         guard !sel.isEmpty || isAuto else { return nil }
-        let one = sel.count == 1
+        let one = sel.count == 1, free = SliceOps.free(Array(sel), in: doc.document)
         return [
             CanvasMenuItem(id: "slice.delete", title: sel.count > 1 ? "Delete Slices" : "Delete Slice", enabled: !sel.isEmpty),
             CanvasMenuItem(id: "slice.options", title: "Edit Slice Options…", enabled: one),
-            CanvasMenuItem(id: "slice.promote", title: "Promote to User Slice", enabled: isAuto),
-            CanvasMenuItem(id: "slice.combine", title: "Combine Slices", enabled: sel.count > 1),
-            CanvasMenuItem(id: "slice.divide", title: "Divide Slice…", enabled: one),
+            CanvasMenuItem(id: "slice.promote", title: "Promote to User Slice", enabled: isAuto || doc.canPromoteSlice),
+            CanvasMenuItem(id: "slice.combine", title: "Combine Slices", enabled: sel.count > 1 && free),
+            CanvasMenuItem(id: "slice.divide", title: "Divide Slice…", enabled: one && free),
             .separator,
-            CanvasMenuItem(id: "slice.front", title: "Bring to Front", enabled: !sel.isEmpty),
-            CanvasMenuItem(id: "slice.forward", title: "Bring Forward", enabled: !sel.isEmpty),
-            CanvasMenuItem(id: "slice.backward", title: "Send Backward", enabled: !sel.isEmpty),
-            CanvasMenuItem(id: "slice.back", title: "Send to Back", enabled: !sel.isEmpty),
+            CanvasMenuItem(id: "slice.front", title: "Bring to Front", enabled: free),
+            CanvasMenuItem(id: "slice.forward", title: "Bring Forward", enabled: free),
+            CanvasMenuItem(id: "slice.backward", title: "Send Backward", enabled: free),
+            CanvasMenuItem(id: "slice.back", title: "Send to Back", enabled: free),
         ]
     }
 
@@ -163,7 +169,7 @@ struct ArtboardSliceOverlay: View {
         switch id {
         case "slice.delete": doc.deleteSelectedSlices()
         case "slice.options": if let s = sel.first { SliceOptionsDialog.present(doc, slice: s) }
-        case "slice.promote": doc.promoteAutoSlice()
+        case "slice.promote": doc.promoteSlices()
         case "slice.combine": doc.combineSlices()
         case "slice.divide": if let s = sel.first { DivideSliceDialog.present(doc, slice: s) }
         case "slice.front": doc.arrangeSlices(.front)

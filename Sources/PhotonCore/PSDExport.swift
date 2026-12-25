@@ -67,7 +67,7 @@ public enum PSDExport {
         if let d = c.duotone { f.colorMode = 8; f.modeData = PSDDuotone.data(d) }
         f.large = large
         f.layers = b.records
-        f.resources = resources(doc) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
+        f.resources = resources(doc, layerIDs: b.layerIDs) + PSDEffects.globalLightResources(doc) + b.linkResources() + PSDExtras.guides(doc) + PSDNotes.counts(doc)
         if let c = PSDLayerComps.resource(doc) { f.resources.append((PSDLayerComps.resourceID, c)) }
         if let a = PSDFrames.resource(doc) { f.resources.append((PSDFrames.resourceID, a)) }
         if let r = PSDType.resource(b.typeRecord(f)) {                               // PSDType.swift
@@ -123,7 +123,7 @@ public enum PSDExport {
         }
     }
 
-    static func resources(_ doc: PhotonDocument) -> [(id: Int, data: Data)] {
+    static func resources(_ doc: PhotonDocument, layerIDs: [UUID: Int] = [:]) -> [(id: Int, data: Data)] {
         var res = PSDBytes()
         let fixed = UInt32(min(max(doc.canvas.ppi, 1), 30_000) * 65536)
         res.u32(fixed); res.u16(1); res.u16(1); res.u32(fixed); res.u16(1); res.u16(1)
@@ -132,7 +132,7 @@ public enum PSDExport {
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
         if !doc.canvas.isLab, let icc = (doc.canvas.isFloat ? doc.canvas.isGray ? CGColorSpace(name: CGColorSpace.linearGray)! : doc.canvas.colorSpace.lightSpace : doc.canvas.colorSpace.fileSpace).copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
-        out.append((PSDSlices.resourceID, PSDSlices.resource(doc)))      // slices (PSDSlices.swift)
+        out.append((PSDSlices.resourceID, PSDSlices.resource(doc, layerIDs: layerIDs)))      // slices (PSDSlices.swift)
         return out
     }
 
@@ -171,6 +171,8 @@ public enum PSDExport {
         private var nextID = 2
         /// Patterns the layer effects use (written as the global 'Patt' block).
         var effectPatterns: [PatternFill] = []
+        /// Each layer's 'lyid'.
+        var layerIDs: [UUID: Int] = [:]
         /// Linked layers by their record's 'lyid'.
         var links: [UInt32: (UUID?, Bool)] = [:]
 
@@ -218,6 +220,7 @@ public enum PSDExport {
             r.blocks.append(PSDFile.Block(key: "luni", data: luni.data))
             if l.link != nil { links[UInt32(nextID)] = (l.link, !l.linkDisabled) }   // LayerLinks.swift
             if let b = PSDLayerComps.block(l, layerID: nextID, in: doc) { r.blocks.append(b) }
+            layerIDs[l.id] = nextID
             var id = PSDBytes(); id.u32(UInt32(nextID)); nextID += 1
             r.blocks.append(PSDFile.Block(key: "lyid", data: id.data))
             // Blending Options: Blend If as the blending ranges, Advanced Blending as its blocks

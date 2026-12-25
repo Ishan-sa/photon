@@ -51,6 +51,8 @@ enum InkSweep {
         "lens_profiles": "lists profiles",
         "patterns": "lists patterns, or keeps one for later",
         "merge_hdr": "makes a new RGB document from photos",
+        "code": "writes sRGB text and leaves the document alone",
+        "mask_objects": "adds empty groups with masks, only where it finds an object: DocLayerCodeToolsTests",
         "hdr_presets": "lists HDR Toning's presets, or keeps one for later",
         "color_table": "Indexed Color documents only, which are RGB",
         "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
@@ -313,6 +315,7 @@ enum InkSweep {
             c("render", ["out": "$out/look.png"]), c("export", ["out": "$out/k.tif"]), c("export", ["out": "$out/k.jpg", "quality": 100]), c("export", ["out": "$out/k.tif", "width": 100]),
             c("export_psd", ["out": "$out/k.psd"]), c("export_psd", ["out": "$out/k.psb"]),
             c("slice", ["action": "export", "folder": "$out", "all": true], after: [("slice", ["action": "add", "rect": "20,20,90,90"])]),
+            c("slice", ["action": "add", "layer": "Art"]),
             c("save_for_web", ["out": "$out/web.jpg", "format": "jpg"]),
         ]
     }

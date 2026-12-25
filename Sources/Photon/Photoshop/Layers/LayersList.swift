@@ -870,6 +870,9 @@ struct LayerContextMenu: View {
         ArtboardLayerMenuItems(doc: doc, layerID: layerID)                                // artboards (Artboards/)
         if l?.isBackground == true { Button("Layer from Background…", action: on { doc.convertBackground() }) }
         Divider()
+        Button("Copy CSS", action: on { PSShortcutActions.perform("layer.copyCSS") }).disabled(l.map(LayerWebCode.canCopy) != true)
+        Button("Copy SVG", action: on { PSShortcutActions.perform("layer.copySVG") }).disabled(l.map(LayerWebCode.canCopy) != true)
+        Divider()
         Button("Quick Export as PNG", action: on { DocumentSession.shared.quickExportPNG(doc) })
         Button("Export As…", action: on { DocumentSession.shared.sheet = .exportAs })
         SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
