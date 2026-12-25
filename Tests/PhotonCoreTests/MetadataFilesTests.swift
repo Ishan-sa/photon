@@ -172,7 +172,8 @@ import Testing
         var m = LibraryMetadata(); m.texts.title = "New"
         try MetadataFiles.save(p, marks: m, settings: nil)
         #expect(PhotoTexts.inFiles(p.master).title == "New")
-        #expect(String(decoding: try Data(contentsOf: beside), as: UTF8.self).contains("Wohnzimmer"))
+        let file = String(decoding: try Data(contentsOf: beside), as: UTF8.self)
+        #expect(file.contains("Wohnzimmer"), "\(file)")
     }
 
     /// The same where the system drops them (macOS 26 does): they're put back.
@@ -187,6 +188,16 @@ import Testing
         var t = PhotoTexts(); t.title = "New"
         #expect(MetadataFiles.keeping(old, in: packet(new), but: t) == packet(new + de))
         #expect(MetadataFiles.keeping(old, in: packet(new + de), but: t) == packet(new + de), "not twice")
+        // whatever is written in its place: the default text in every language, no list, an attribute, nothing
+        #expect(MetadataFiles.keeping(old, in: packet(new + "<rdf:li xml:lang=\"de\">New</rdf:li>"), but: t) == packet(new + de))
+        func title(_ inside: String, _ attribute: String = "") -> String {
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"\(attribute)>\(inside)</rdf:Description></rdf:RDF></x:xmpmeta>"
+        }
+        for odd in [title("<dc:title>New</dc:title>"), title("<dc:title/>"), title("", " dc:title=\"New\""), title("")] {
+            let made = MetadataFiles.keeping(old, in: odd, but: t), l = MetadataFiles.languages("title", in: Data(made.utf8))
+            #expect(l.map(\.language) == ["x-default", "de"] && l.map(\.text) == ["New", "Küche & Bad"], "\(made)")
+            #expect(!made.contains("dc:title=") && CGImageMetadataCreateFromXMPData(Data(made.utf8) as CFData) != nil)
+        }
         t.title = ""
         #expect(MetadataFiles.keeping(old, in: packet(new), but: t) == packet(new), "a cleared title is cleared in all of them")
     }

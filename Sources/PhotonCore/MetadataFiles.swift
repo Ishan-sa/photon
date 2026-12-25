@@ -117,18 +117,26 @@ public enum MetadataFiles {
         return CGImageMetadataCreateFromXMPData(data as CFData) == nil ? nil : (data, left)
     }
 
-    /// `xml` with the texts in other languages that `old` has: macOS 26 drops them when the default one is set.
-    /// A text that was cleared goes in every language.
+    /// `xml` with the texts in other languages that `old` has: macOS 26 loses them when the default one is set.
+    /// Whatever it wrote instead, the text is written again whole. One that was cleared goes in every language.
     static func keeping(_ old: Data, in xml: String, but texts: PhotoTexts) -> String {
         var out = xml
         for (name, new) in [("title", texts.title), ("description", texts.caption), ("rights", texts.copyright)] {
             guard let new, !new.isEmpty else { continue }
-            let there = Set(languages(name, in: Data(out.utf8)).map(\.language))
-            let gone = languages(name, in: old).filter { $0.language != "x-default" && !there.contains($0.language) }
-            guard !gone.isEmpty, let open = out.range(of: "<dc:\(name)>"),
-                  let close = out.range(of: "</dc:\(name)>", range: open.upperBound..<out.endIndex),
-                  let end = out.range(of: "</rdf:Alt>", options: .backwards, range: open.upperBound..<close.lowerBound) else { continue }
-            out.insert(contentsOf: gone.map { "<rdf:li xml:lang=\"\(LibraryMetadataXMP.escape($0.language))\">\(LibraryMetadataXMP.escape($0.text))</rdf:li>" }.joined(), at: end.lowerBound)
+            let others = languages(name, in: old).filter { $0.language != "x-default" }
+            guard !others.isEmpty else { continue }
+            let want = [(language: "x-default", text: new)] + others
+            func said(_ l: [(language: String, text: String)]) -> [String] { l.map { "\($0.language)=\($0.text)" }.sorted() }
+            if said(languages(name, in: Data(out.utf8))) == said(want) { continue }
+            let whole = "<dc:\(name)><rdf:Alt>" + want.map { "<rdf:li xml:lang=\"\(LibraryMetadataXMP.escape($0.language))\">\(LibraryMetadataXMP.escape($0.text))</rdf:li>" }.joined() + "</rdf:Alt></dc:\(name)>"
+            if let r = out.range(of: "<dc:\(name)(\\s[^>]*)?/>|<dc:\(name)(\\s[^>]*)?>[\\s\\S]*?</dc:\(name)>", options: .regularExpression) {
+                out.replaceSubrange(r, with: whole)
+                continue
+            }
+            // as an attribute, or not there at all: it goes in a Description of its own
+            if let r = out.range(of: "\\sdc:\(name)\\s*=\\s*(\"[^\"]*\"|'[^']*')", options: .regularExpression) { out.removeSubrange(r) }
+            guard let end = out.range(of: "</rdf:RDF>", options: .backwards) else { continue }
+            out.insert(contentsOf: "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\(whole)</rdf:Description>", at: end.lowerBound)
         }
         return out
     }
