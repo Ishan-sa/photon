@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import Foundation
 import PhotonCore
+import UniformTypeIdentifiers
 
 /// Photoshop-mode documents (`.photon` packages) for agents: the operations behind
 /// `photon-cli doc …` and the `photon_doc_*` MCP tools.
@@ -1248,7 +1249,12 @@ public enum DocOperations {
         case "pdf": return .pdf
         case "avif": return .avif
         case "jpg", "jpeg": return .jpeg
-        default: return def
+        case "psd", "psb": throw AgentError.badArgument("doc export-psd (photon_doc_export_psd) writes Photoshop files.")
+        case let e?:
+            // another kind of picture isn't written as a JPEG with its name; “Living room 1.2” is only a name
+            guard let t = UTType(filenameExtension: e), t.isDeclared, t.conforms(to: .image) || t.conforms(to: .movie) else { return def }
+            throw AgentError.badArgument("Photon doesn't write .\(e) here: name the file .jpg, .png, .tif, .heic, .avif or .pdf, or give “format”.")
+        case nil: return def
         }
     }
 

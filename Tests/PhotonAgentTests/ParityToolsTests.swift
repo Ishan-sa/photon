@@ -408,6 +408,27 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).allSatisfy { !$0.hasPrefix(".") })       // nothing left behind
     }
 
+    /// A name another kind of file has isn't given to a JPEG.
+    @Test func anExportIsWhatItsNameSays() async throws {
+        let dir = Sandbox.dir(), doc = JSON.string(dir.appendingPathComponent("n.photon").path)
+        _ = try await Sandbox.call("photon_doc_new", ["doc": doc, "width": 40, "height": 30])
+        for tool in ["photon_doc_export", "photon_doc_render"] {
+            for (name, says) in [("a.psd", "export-psd"), ("a.PSB", "export-psd"), ("a.gif", ".gif"), ("a.webp", ".webp"), ("a.mp4", ".mp4")] {
+                let out = dir.appendingPathComponent(name)
+                var why = ""
+                do { _ = try await Sandbox.call(tool, ["doc": doc, "out": .string(out.path)]) } catch { why = error.localizedDescription }
+                #expect(why.contains(says), "\(tool) \(name): \(why)")
+                #expect(!FileManager.default.fileExists(atPath: out.path))
+            }
+        }
+        // a dot in a name, or a format of its own, is fine
+        for (name, more) in [("Living room 1.2", [:]), ("b.gif", ["format": "png"])] as [(String, [String: JSON])] {
+            let out = dir.appendingPathComponent(name)
+            _ = try await Sandbox.call("photon_doc_export", .object(["doc": doc, "out": .string(out.path)].merging(more) { a, _ in a }))
+            #expect(FileManager.default.fileExists(atPath: out.path))
+        }
+    }
+
     @Test func documentExportsKeepAFileThatsThere() async throws {
         let (u, d) = try await document(), dir = u.deletingLastPathComponent()
         let other = Sandbox.photo(dir, "shoot.jpg"), bytes = try Data(contentsOf: other)
