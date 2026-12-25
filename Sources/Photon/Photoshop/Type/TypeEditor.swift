@@ -63,14 +63,16 @@ final class TypeEditor: NSObject {
     private(set) var lastActivity = Date()
 
     /// The tool's settings for new text (Photoshop shows these with no text layer active).
-    var defaultRun: TextRun = {
+    var defaultRun = TypeEditor.standardRun
+    static let standardRun: TextRun = {
         var r = TextRun("")
         r.font = "MyriadPro-Regular"
         if NSFont(name: r.font, size: 12) == nil { r.font = "HelveticaNeue" }
         r.size = 36
         return r
     }()
-    var defaultParagraph = TextContent(runs: [], transform: LayerTransform(x: 0, y: 0))
+    var defaultParagraph = TypeEditor.standardParagraph
+    static let standardParagraph = TextContent(runs: [], transform: LayerTransform(x: 0, y: 0))
 
     @ObservationIgnored private weak var doc: DocumentModel?
     @ObservationIgnored private(set) var textView: TypeInputView?

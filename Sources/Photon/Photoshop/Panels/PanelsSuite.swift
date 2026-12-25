@@ -94,6 +94,7 @@ import Vision
         await navigator(d)
         await clone(d)
         await other(d)
+        await toolPresets(d)
         print("ps-panels-suite: \(passed) passed, \(failed) failed")
     }
 
@@ -185,6 +186,79 @@ import Vision
         await picture("overlay-whole.png")
         st.clipped = true; st.opacity = 1; st.blend = .normal
         h.hover(nil, doc: d, session: session)
+    }
+
+    private func toolPresets(_ d: DocumentModel) async {
+        let m = ToolPresets.shared, p = PaintSettings.shared
+        // every option has a place, holds what it's given and goes back
+        var lost: [String] = [], kept: [String] = [], back: [String] = []
+        for t in PSTool.allCases {
+            let all = ToolSettings.of(t.rawValue)
+            for s in all where ToolOptions.binding(s.key, for: t) == nil { lost.append("\(t).\(s.key)") }
+            var want: [String: PresetValue] = [:]
+            for s in all {
+                switch s.kind {
+                case .number(let r): want[s.key] = .number(min(max(((r.lowerBound + min(r.upperBound, 200)) / 2).rounded(), r.lowerBound), r.upperBound))
+                case .flag: want[s.key] = .flag(s.standard?.flag != true)
+                case .choice(let l): want[s.key] = .text(l.last!)
+                case .object: break
+                }
+            }
+            ToolOptions.write(want, to: t)
+            let got = ToolOptions.read(t)
+            for (k, v) in want where got[k] != v { kept.append("\(t).\(k) \(v) → \(String(describing: got[k]))") }
+            ToolOptions.reset(t)
+            let r = ToolOptions.read(t)
+            for s in all { if let v = s.standard, case .object = s.kind {} else if let v = s.standard, r[s.key] != v { back.append("\(t).\(s.key) \(String(describing: r[s.key]))") } }
+        }
+        check("every tool option has its place in the app", lost.isEmpty, lost.joined(separator: ", "))
+        check("each holds what a preset gives it", kept.isEmpty, kept.joined(separator: ", "))
+        check("Reset Tool puts each back", back.isEmpty, back.joined(separator: ", "))
+        ToolOptions.resetAll()
+
+        await menu("Tool Presets")
+        check("Window ▸ Tool Presets opens it", WorkspaceController.shared.layout.isShowing(PanelID.toolPresets))
+        m.currentOnly = true; session.tool = .dodge; await pause(400)
+        var read = await words()
+        check("it lists the tool's presets", read.contains("Lift Shadows") && !read.contains("Hard Line"), read)
+        await click("Tool preset Lift Shadows")
+        check("a click sets the options", session.brushSize == 300 && session.brushOpacity == 6 && p.toneRange == .shadows, "\(session.brushSize) \(session.brushOpacity) \(p.toneRange)")
+        await picture("tool-presets.png")
+
+        await click("Current Tool Only")
+        await pause(300); read = await words()
+        check("unticked, it lists every tool's", read.contains("Hard Line") && !m.currentOnly, read)
+        await click("Tool preset Hard Line")
+        check("one of another tool takes that tool", session.tool == .brush && session.brushSize == 8 && session.brushHardness == 100 && p.smoothing == 40, "\(session.tool) \(session.brushSize)")
+
+        session.brushSize = 77; session.foreground = RGB(1, 0, 0); p.brushMode = .blend(.multiply)
+        let made = m.add("Suite Red", color: true)
+        check("New Tool Preset keeps the options and the colour", made?.settings["size"] == .number(77) && made?.settings["mode"] == .text("multiply") && made?.foreground == RGB(1, 0, 0), "\(String(describing: made?.settings))")
+        session.brushSize = 10; session.foreground = .black; p.brushMode = .normal; session.tool = .move
+        await pause(300)
+        await click("Tool preset Suite Red")
+        check("picked, they're back", session.tool == .brush && session.brushSize == 77 && session.foreground == RGB(1, 0, 0) && p.brushMode == .blend(.multiply), "\(session.tool) \(session.brushSize)")
+        if let q = made { m.rename(q, to: "Suite Crimson") }
+        await pause(300)
+        await picture("tool-presets-all.png")
+        check("renamed", m.saved.map(\.name) == ["Suite Crimson"])
+        await click("Delete tool preset")
+        check("the bin deletes it", m.saved.isEmpty && ToolPresetLibrary.shared.saved.isEmpty)
+        m.picked = ToolPreset.builtIn[0].id
+        await click("Delete tool preset")
+        check("but not Photon's own", ToolPreset.builtIn.count == m.shown(for: .move).count)
+
+        let was = NSApp.windows.filter(\.isVisible).count
+        await click("Tool preset picker"); await pause(500)
+        check("the options bar's tool opens them too", NSApp.windows.filter(\.isVisible).count == was + 1, "\(NSApp.windows.filter(\.isVisible).count) windows, \(was) before")
+        if let w = NSApp.windows.first(where: { $0.isVisible && $0 !== window && $0.className.contains("Popover") }), let v = w.contentView, let folder, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("tool-picker.png"))
+        }
+        await click("Tool preset picker")
+        ToolOptions.resetAll(); m.currentOnly = true; session.tool = .move; session.foreground = .black
+        await menu("Tool Presets")
+        check("and closes it", !WorkspaceController.shared.layout.isShowing(PanelID.toolPresets))
     }
 
     private func other(_ d: DocumentModel) async {

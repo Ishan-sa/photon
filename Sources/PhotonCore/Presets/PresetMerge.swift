@@ -75,6 +75,17 @@ extension PresetSet {
                 }
             }.result)
         }
+        if !tools.isEmpty {
+            for t in tips.values { try BrushTips.save(t, in: home.brushes.tips) }
+            let list = try PatternReferences.renamed(tools, ids)
+            done(try home.tools.change { mine in
+                merged(.tools, list, into: &mine, theirs: ToolPreset.builtIn, name: \.name, same: { PresetLikeness.alike($0.bare, $1.bare) }) { p, n in
+                    var q = p
+                    q.id = UUID().uuidString; q.name = n
+                    return q
+                }
+            })
+        }
         return out
     }
 

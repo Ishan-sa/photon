@@ -23,6 +23,7 @@ public enum PresetLibraries {
         case .crops: s.crops = home.crops.saved
         case .toning: s.toning = home.toning.saved()
         case .actions: s.actions = DocActionStore.load(from: home.actions)
+        case .tools: s.tools = home.tools.saved
         }
         return s
     }
@@ -58,6 +59,7 @@ public enum PresetLibraries {
         case .shapes: try home.shapes.rename(id, to: n)
         case .crops: try home.crops.change { l in l.firstIndex { $0.id == id }.map { l[$0].name = n } }
         case .toning: try home.toning.change { l in l.firstIndex { $0.id == id }.map { l[$0].name = n } }
+        case .tools: try home.tools.change { l in l.firstIndex { $0.id == id }.map { l[$0].name = n } }
         case .actions: try DocActionStore.update(home.actions) { l in l.firstIndex { $0.id.uuidString == id }.map { l[$0].name = n } }
         }
     }
@@ -74,6 +76,7 @@ public enum PresetLibraries {
         case .shapes: try home.shapes.change { $0.removeAll { gone.contains($0.id) } }
         case .crops: try home.crops.change { $0.removeAll { gone.contains($0.id) } }
         case .toning: try home.toning.change { $0.removeAll { gone.contains($0.id) } }
+        case .tools: try home.tools.change { $0.removeAll { gone.contains($0.id) } }
         case .actions: try DocActionStore.update(home.actions) { $0.removeAll { gone.contains($0.id.uuidString) } }
         }
     }
@@ -111,6 +114,7 @@ public enum PresetLibraries {
         case .patterns: try home.patterns.reorder { reorder(&$0, \.id) }
         case .shapes: try home.shapes.change { reorder(&$0, \.id) }
         case .crops: try home.crops.change { reorder(&$0, \.id) }
+        case .tools: try home.tools.change { reorder(&$0, \.id) }
         case .actions: try DocActionStore.update(home.actions) { reorder(&$0) { $0.id.uuidString } }
         case .toning: break
         }

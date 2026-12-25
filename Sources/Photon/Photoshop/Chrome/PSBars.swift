@@ -96,13 +96,7 @@ struct PSOptionsBar: View {
         let t = session.tool
         let doc = session.active
         return HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Image(systemName: t.symbol).font(.system(size: 13))
-                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
-            }
-            .frame(width: 34, height: 24)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
-            .help(t.label)
+            ToolPresetButton(session: session)
             divider
             if let doc, doc.transformState.isActive {
                 TransformOptionsView(doc: doc)

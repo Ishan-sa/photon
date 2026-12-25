@@ -39,6 +39,7 @@ enum PanelRegistry {
         case PanelID.brushes: "Brushes"
         case PanelID.brushSettings: "Brush Settings"
         case PanelID.cloneSource: "Clone Source"
+        case PanelID.toolPresets: "Tool Presets"
         case PanelID.patterns: "Patterns"
         case PanelID.info: "Info"
         case PanelID.actions: "Actions"
@@ -104,6 +105,7 @@ struct PanelContent: View {
         case PanelID.brushes: BrushesPanel(session: session)
         case PanelID.brushSettings: BrushSettingsPanel(session: session)
         case PanelID.cloneSource: CloneSourcePanel(session: session)
+        case PanelID.toolPresets: ToolPresetsPanel(session: session)
         case PanelID.patterns: PatternsPanel(session: session)
         case PanelID.info: DocInfoPanel(session: session)
         case PanelID.actions: DocActionsPanel(session: session)

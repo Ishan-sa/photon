@@ -7,7 +7,7 @@ import ImageIO
 // Export/Import Presets dialog, photon-cli and photon-mcp all work with it.
 
 public enum PresetKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case brushes, swatches, gradients, styles, patterns, shapes, crops, toning, actions
+    case brushes, swatches, gradients, styles, patterns, shapes, crops, toning, actions, tools
 
     public var id: String { rawValue }
     public var label: String {
@@ -21,6 +21,7 @@ public enum PresetKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .crops: "Crop Tool Presets"
         case .toning: "HDR Toning"
         case .actions: "Actions"
+        case .tools: "Tools"
         }
     }
     /// One of them, in a sentence.
@@ -35,6 +36,7 @@ public enum PresetKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .crops: "crop preset"
         case .toning: "HDR Toning preset"
         case .actions: "action"
+        case .tools: "tool preset"
         }
     }
     public func count(_ n: Int) -> String {
@@ -123,6 +125,7 @@ public struct PresetSet: Sendable {
     public var crops: [CropPreset] = []
     public var toning: [HDRToningPreset] = []
     public var actions: [DocAction] = []
+    public var tools: [ToolPreset] = []
 
     /// The pictures of the brushes' sampled tips.
     var tips: [String: BrushTipImage] = [:]
@@ -153,6 +156,7 @@ public struct PresetSet: Sendable {
         case .crops: return crops.map { item($0.id, $0.name) }
         case .toning: return toning.map { item($0.id, $0.name) }
         case .actions: return actions.map { item($0.id.uuidString, $0.name) }
+        case .tools: return ToolBarLayout.allTools.flatMap { t in tools.filter { $0.tool == t }.map { item($0.id, $0.name, ToolBarLayout.name(t)) } }
         }
     }
 
@@ -180,14 +184,21 @@ public struct PresetSet: Sendable {
         s.crops.removeAll { !on(.crops, $0.id) }
         s.toning.removeAll { !on(.toning, $0.id) }
         s.actions.removeAll { !on(.actions, $0.id.uuidString) }
-        let need = PatternReferences.ids(in: s.brushes).union(PatternReferences.ids(in: s.styles)).union(PatternReferences.ids(in: s.actions))
+        s.tools.removeAll { !on(.tools, $0.id) }
+        let need = s.tiles
         s.patterns.removeAll { !on(.patterns, $0.id) }
         let have = Set(s.patterns.map(\.id))
         s.carried = (patterns + carried).filter { need.contains($0.id) && !have.contains($0.id) }
-        let samples = Set(s.brushes.all.flatMap(\.brush.samples))
+        let samples = s.samples
         s.tips = tips.filter { samples.contains($0.key) }
         return s
     }
+
+    /// The tiles the presets draw with, and the sampled tips they paint with.
+    var tiles: Set<String> {
+        PatternReferences.ids(in: brushes).union(PatternReferences.ids(in: styles)).union(PatternReferences.ids(in: actions)).union(PatternReferences.ids(in: tools))
+    }
+    var samples: Set<String> { Set(brushes.all.flatMap(\.brush.samples) + tools.compactMap(\.brush).flatMap(\.samples)) }
 
     /// Everything of these kinds.
     public func only(_ kinds: [PresetKind]) -> PresetSet {
@@ -206,7 +217,7 @@ public struct PresetSet: Sendable {
         swatches.loose += o.swatches.loose
         gradients += o.gradients
         for g in o.gradientGroups where !gradientGroups.contains(g) { gradientGroups.append(g) }
-        styles += o.styles; shapes += o.shapes; crops += o.crops; toning += o.toning; actions += o.actions
+        styles += o.styles; shapes += o.shapes; crops += o.crops; toning += o.toning; actions += o.actions; tools += o.tools
         var have = Set(patterns.map(\.id))
         patterns += o.patterns.filter { have.insert($0.id).inserted }
         carried = (carried + o.carried).filter { have.insert($0.id).inserted }
@@ -223,11 +234,12 @@ public struct PresetHome: Sendable {
     public var brushes: BrushLibrary, swatches: SwatchLibrary, gradients: GradientPresetLibrary, styles: StylePresetLibrary
     public var patterns: PatternLibrary, shapes: CustomShapeLibrary, crops: CropPresetLibrary, toning: HDRToningPresetStore
     public var actions: URL
+    public var tools: ToolPresetLibrary
 
     /// The app's own libraries.
     public static var user: PresetHome {
         PresetHome(brushes: .shared, swatches: .shared, gradients: .shared, styles: .shared, patterns: .shared, shapes: .shared, crops: .shared,
-                   toning: HDRToningPresetStore(), actions: DocActionStore.defaultURL)
+                   toning: HDRToningPresetStore(), actions: DocActionStore.defaultURL, tools: .shared)
     }
 }
 
@@ -238,7 +250,8 @@ extension PresetHome {
                   gradients: GradientPresetLibrary(file: f.appendingPathComponent("Gradients.json")), styles: StylePresetLibrary(file: f.appendingPathComponent("Styles.json")),
                   patterns: PatternLibrary(folder: f.appendingPathComponent("Patterns")), shapes: CustomShapeLibrary(folder: f.appendingPathComponent("Shapes")),
                   crops: CropPresetLibrary(file: f.appendingPathComponent("CropPresets.json")),
-                  toning: HDRToningPresetStore(file: f.appendingPathComponent("HDR Toning Presets.json")), actions: f.appendingPathComponent("Actions.json"))
+                  toning: HDRToningPresetStore(file: f.appendingPathComponent("HDR Toning Presets.json")), actions: f.appendingPathComponent("Actions.json"),
+                  tools: ToolPresetLibrary(file: f.appendingPathComponent("Tool Presets.json")))
     }
 }
 
@@ -257,6 +270,7 @@ extension PresetSet {
             case .crops: s.crops = home.crops.saved
             case .toning: s.toning = home.toning.saved()
             case .actions: s.actions = DocActionStore.load(from: home.actions)
+            case .tools: s.tools = home.tools.saved
             }
         }
         s.gather(home)
@@ -277,6 +291,7 @@ extension PresetSet {
             case .shapes: s.shapes = CustomShapes.builtIns
             case .crops: s.crops = CropPreset.ratios + CropPreset.sizes
             case .toning: s.toning = HDRToningPreset.builtIn
+            case .tools: s.tools = ToolPreset.builtIn
             case .brushes, .swatches, .actions: break
             }
         }
@@ -285,8 +300,8 @@ extension PresetSet {
 
     /// Finds the tips and tiles the presets need in the user's folders.
     private mutating func gather(_ home: PresetHome) {
-        for id in Set(brushes.all.flatMap(\.brush.samples)) where tips[id] == nil { tips[id] = BrushTips.image(id) }
-        let need = PatternReferences.ids(in: brushes).union(PatternReferences.ids(in: styles)).union(PatternReferences.ids(in: actions))
+        for id in samples where tips[id] == nil { tips[id] = BrushTips.image(id) }
+        let need = tiles
         let have = Set((patterns + carried).map(\.id)), l = home.patterns
         carried += l.entries.filter { need.contains($0.id) && !have.contains($0.id) }.compactMap(l.preset)
     }

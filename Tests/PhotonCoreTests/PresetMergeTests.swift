@@ -46,6 +46,7 @@ struct PresetMergeTests {
         var toning = HDRToning(); toning.radius = 77
         try h.toning.save(HDRToningPreset(name: "Mine", toning: toning))
         try DocActionStore.save([DocAction(name: "Flat", steps: [DocActionStep(.flatten)])], to: h.actions)
+        try h.tools.add(ToolPreset("Dry Brush", tool: "brush", ["brush": PresetValue(encoding: chalk), "size": .number(80)], foreground: RGB(1, 0, 0)))
         return h
     }
 
@@ -89,7 +90,7 @@ struct PresetMergeTests {
         for k in PresetKind.allCases { #expect(again[k].skipped.count == Self.names(a, k).count, "\(k)") }
         let after = PresetSet.library(in: b)
         #expect(after.brushes == before.brushes && after.swatches == before.swatches && after.gradients == before.gradients && after.styles == before.styles)
-        #expect(after.shapes == before.shapes && after.crops == before.crops && after.toning == before.toning && after.actions == before.actions)
+        #expect(after.shapes == before.shapes && after.crops == before.crops && after.toning == before.toning && after.actions == before.actions && after.tools == before.tools)
         #expect(after.patterns.map(\.id) == before.patterns.map(\.id))
         // into the library it came from, too
         #expect(try s.merge(into: a).added == 0)
@@ -163,7 +164,7 @@ struct PresetMergeTests {
     @Test func photonsOwnAreSkippedAndCanBeExported() throws {
         let b = try Self.empty(), f = Self.folder().appendingPathComponent("Built-in.photonpresets")
         let own = PresetSet.builtIn()
-        #expect(own.kinds == [.gradients, .styles, .patterns, .shapes, .crops, .toning])
+        #expect(own.kinds == [.gradients, .styles, .patterns, .shapes, .crops, .toning, .tools])
         try PresetFile.write(own, to: f)
         let m = try PresetFile.read(f).merge(into: b)
         #expect(m.added == 0 && m[.gradients].skipped.count == own.gradients.count && m[.patterns].skipped.count == own.patterns.count)
@@ -200,7 +201,7 @@ struct PresetMergeTests {
         try Data("mine".utf8).write(to: dir.appendingPathComponent("Brushes.abr"))
         let files = try PresetFile.write(.library(in: a), toFolder: dir)
         #expect(files.map(\.lastPathComponent) == ["Brushes-2.abr", "Swatches.ase", "Gradients.grd", "Styles.photonpresets", "Patterns.photonpresets", "Custom Shapes.photonpresets",
-                                                    "Crop Tool Presets.photonpresets", "HDR Toning.photonpresets", "Actions.photonpresets"])
+                                                    "Crop Tool Presets.photonpresets", "HDR Toning.photonpresets", "Actions.photonpresets", "Tools.photonpresets"])
         #expect(try Data(contentsOf: dir.appendingPathComponent("Brushes.abr")) == Data("mine".utf8))
         let s = try PresetFile.read(dir)
         #expect(s.notes.count == 1)                                          // the damaged one is told about, and the rest read
@@ -274,6 +275,7 @@ struct PresetMergeTests {
             var t = HDRToning(); t.radius = 20 + Double(i)
             s.toning = [HDRToningPreset(name: "N\(i)", toning: t)]
             s.actions = [DocAction(name: "N\(i)", steps: (0...i).map { _ in DocActionStep(.flatten) })]
+            s.tools = [ToolPreset("N\(i)", tool: "brush", ["size": .number(Double(i))])]
             try s.merge(into: h)
         }
         for k in PresetKind.allCases {

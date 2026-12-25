@@ -866,11 +866,21 @@ Save them as presets, and tick several to export all of them at once, each into 
 
 **RAW:** camera RAW files open directly. A RAW and JPEG with the same name show as one photo, and you edit the RAW. The starting look matches the camera's own JPEG.
 
+## Tool presets
+
+A tool preset is a tool with its options as they were: a crop at 4 : 5, a dodge at 6 % for the shadows, a brush with its tip and colour. **Window ▸ Tool Presets** lists them, and so does a click on the tool at the left of the options bar.
+
+- **Click one** to take that tool with those options.
+- **+** keeps the tool in hand as a new preset. **Include Color** adds the colours, for the tools that paint with them.
+- **Current Tool Only** hides the other tools' presets.
+- Double-click renames, the bin deletes. Photon's own stay.
+- **Reset Tool** and **Reset All Tools**, in the panel's menu and with a right-click on the tool in the options bar, put the options back to Photon's.
+
 ## Presets and the tool bar
 
-**Edit ▸ Presets ▸ Preset Manager…** shows one library at a time: brushes, swatches, gradients, styles, patterns, custom shapes, crop presets, HDR Toning presets and actions. Select several with ⌘ or ⇧ to delete them, move them up or down, or save them with **Save Set…**; drag to reorder. **Load…** adds a file's presets after yours. Photon's own are listed apart: they can be saved to a file, not changed.
+**Edit ▸ Presets ▸ Preset Manager…** shows one library at a time: brushes, swatches, gradients, styles, patterns, custom shapes, crop presets, HDR Toning presets, actions and tool presets. Select several with ⌘ or ⇧ to delete them, move them up or down, or save them with **Save Set…**; drag to reorder. **Load…** adds a file's presets after yours. Photon's own are listed apart: they can be saved to a file, not changed.
 
-**Edit ▸ Presets ▸ Export/Import Presets…** takes any of them to another Mac. Tick what you want and export one `.photonpresets` file, or a folder with a file for each kind (`.abr`, `.grd` and `.ase`, which Photoshop reads, and Photon's format for the rest). Brushes take their tips along, and styles, brushes and actions the patterns they use. Importing only adds: a preset you have already is skipped, and one that has the name of another of yours goes beside it as “Name 2”. [The file format](presets-format.md) is documented.
+**Edit ▸ Presets ▸ Export/Import Presets…** takes any of them to another Mac. Tick what you want and export one `.photonpresets` file, or a folder with a file for each kind (`.abr`, `.grd` and `.ase`, which Photoshop reads, and Photon's format for the rest). Brushes and tool presets take their tips along, and styles, brushes, tool presets and actions the patterns they use. Importing only adds: a preset you have already is skipped, and one that has the name of another of yours goes beside it as “Name 2”. [The file format](presets-format.md) is documented.
 
 **Edit ▸ Toolbar…** (also behind the tool bar's **…**) arranges the tools. Drag them between groups, to a gap for a group of their own, or to **Extra Tools** to put them away: those are behind the **…** and keep their letters unless you tick **Disable Shortcuts for Hidden Toolbar Extras**. The boxes under the lists show or hide the **…**, the colours, Quick Mask and the screen modes at the bottom of the bar. Keep arrangements as sets, or in files with **Save Preset…** and **Load Preset…**; **Restore Defaults** brings Photon's bar back.
 

@@ -75,6 +75,7 @@ public enum PresetFile {
         var crops: [CropPreset]?
         var toning: [HDRToningPreset]?
         var actions: [DocAction]?
+        var tools: [ToolPreset]?
 
         init() {}
         init(from d: Decoder) throws {
@@ -90,7 +91,7 @@ public enum PresetFile {
             func list<T: Decodable>(_ k: CodingKeys) -> [T]? { some(k, LossyArray<T>.self)?.values }
             brushes = some(.brushes, BrushSheet.self); tips = some(.tips, [String: Data].self); swatches = some(.swatches, SwatchSheet.self)
             gradients = list(.gradients); gradientGroups = some(.gradientGroups, [String].self); styles = list(.styles); patterns = list(.patterns)
-            shapes = list(.shapes); crops = list(.crops); toning = list(.toning); actions = list(.actions)
+            shapes = list(.shapes); crops = list(.crops); toning = list(.toning); actions = list(.actions); tools = list(.tools)
         }
     }
 
@@ -119,6 +120,7 @@ public enum PresetFile {
         s.crops = d.crops ?? []
         s.toning = (d.toning ?? []).map { HDRToningPreset(name: $0.name, toning: $0.toning.clamped) }
         s.actions = d.actions ?? []
+        s.tools = d.tools ?? []
         if lost { s.notes.append("Some of “\(name)” couldn't be read.") }
         guard !s.isEmpty else { throw PresetProblem(lost ? "None of the presets in “\(name)” could be read." : "“\(name)” has no presets in it.") }
         return s
@@ -131,10 +133,11 @@ public enum PresetFile {
         var d = Document()
         if !s.brushes.all.isEmpty {
             d.brushes = s.brushes
-            // Photon's own tips are in every Photon
-            let t = s.tips.filter { BuiltInBrushTip.find($0.key) == nil }.compactMapValues { $0.image.flatMap(PNGWriter.data) }
-            if !t.isEmpty { d.tips = t }
         }
+        if !s.tools.isEmpty { d.tools = s.tools }
+        // Photon's own tips are in every Photon
+        let t = s.tips.filter { BuiltInBrushTip.find($0.key) == nil }.compactMapValues { $0.image.flatMap(PNGWriter.data) }
+        if !t.isEmpty { d.tips = t }
         if !s.swatches.all.isEmpty { d.swatches = s.swatches }
         if !s.gradients.isEmpty { d.gradients = s.gradients; d.gradientGroups = s.gradientGroups }
         if !s.styles.isEmpty { d.styles = s.styles }

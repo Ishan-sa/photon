@@ -7,8 +7,9 @@ import SwiftUI
 @MainActor enum PresetManagerDialog {
     static private(set) var model: PresetManagerModel?
 
-    static func present() {
+    static func present(_ kind: PresetKind? = nil) {
         let m = PresetManagerModel()
+        if let kind { m.kind = kind }
         if PSDialog.present({ close in PresetManagerView(model: m) { model = nil; close() } }) { model = m }
     }
     static func close() { model = nil; PSDialog.closeCurrent() }

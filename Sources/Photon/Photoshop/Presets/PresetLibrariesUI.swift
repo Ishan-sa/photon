@@ -26,6 +26,9 @@ enum PresetPicture {
         case .crops: return pair(s.crops.map { _ in .symbol("crop") })
         case .toning: return pair(s.toning.map { _ in .symbol("circle.lefthalf.filled") })
         case .actions: return pair(s.actions.map { _ in .symbol("play.rectangle") })
+        case .tools:
+            let names = Dictionary(PSTool.allCases.map { ($0.label, $0.symbol) }, uniquingKeysWith: { a, _ in a })
+            return pair(s.items(k).map { .symbol($0.group.flatMap { names[$0] } ?? "wrench") })
         }
     }
 }
@@ -66,6 +69,7 @@ struct PresetPictureView: View {
             case .patterns: PatternUI.shared.libraryChanged()
             case .crops: CropToolOptions.shared.reloadPresets()
             case .actions: ActionsModel.shared.reload()
+            case .tools: ToolPresets.shared.reload()
             case .shapes, .toning: break                       // read when they're shown
             }
         }

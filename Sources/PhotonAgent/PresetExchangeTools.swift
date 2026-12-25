@@ -6,6 +6,7 @@ import PhotonCore
 ///
 ///     photon-cli compose-presets export "All.photonpresets"
 ///     photon-cli compose-presets import "All.photonpresets"
+///     photon-cli compose-presets add --tool dodge --name "Lift Shadows" --set size=300,opacity=6,range=shadows
 ///     photon-cli menus hide "Filter ▸ Pixelate"
 ///     photon-cli toolbar extras "Note Tool,Count Tool"
 enum PresetExchangeTools {
@@ -19,7 +20,7 @@ enum PresetExchangeTools {
         prop("string", "\(a[0]) (default), \(a.dropFirst().dropLast().joined(separator: ", ")) or \(a.last!).\(what)", ["enum": .array(a.map { .string($0) })])
     }
 
-    static let presetActions = ["list", "export", "import", "rename", "delete", "move"]
+    static let presetActions = ["list", "export", "import", "rename", "delete", "move", "options", "add"]
     static let menuActions = ["list", "sets", "hide", "show", "color", "use", "save", "delete", "reset", "load", "export"]
     static let barActions = ["list", "sets", "extras", "toolbar", "group", "clear", "widgets", "shortcuts", "use", "save", "delete", "reset", "load", "export"]
     private static let kinds = PresetKind.allCases.map(\.rawValue).joined(separator: ", ")
@@ -30,17 +31,21 @@ enum PresetExchangeTools {
              Compose's preset libraries, as Edit ▸ Presets ▸ Preset Manager… and Export/Import Presets… work on them: \(kinds). \
              list (default); export: all of the user's, or the ones named, to one file (.photonpresets holds every kind; .abr, .grd, .ase and .aco one kind for Photoshop) or, for a path without an extension, a folder with a file for each kind; \
              import: from such a file or folder. Importing only adds: a preset that's there already is skipped, and one with the name of a different one is kept beside it as “Name 2”. \
-             rename, delete and move change the user's own (Photon's stay). Brushes take their tips along, patterns their tiles, and styles, brushes and actions the patterns they use.
+             rename, delete and move change the user's own (Photon's stay). A tool preset is a tool with its options: options lists what `tool` has, add makes a preset of it, and list with `presets` shows theirs. Brushes and tool presets take their tips along, patterns their tiles, and styles, brushes, tool presets and actions the patterns they use.
              """,
              properties: [
                 "action": actions(presetActions),
                 "file": prop("string", "export, import: the file or folder."),
                 "kind": prop(["string", "array"], "Only these kinds, comma-separated: \(kinds). rename, delete, move: the one kind."),
                 "presets": prop(["string", "array"], "Only these presets, by name or by the id from list, comma-separated. rename, delete, move: the ones to change."),
-                "to": prop("string", "rename: the new name."),
+                "to": prop("string", "rename: the new name. add: the preset's name (left out, the tool's name and a number)."),
+                "tool": prop("string", "options, add: the tool, by name (Dodge Tool) or id (dodge)."),
+                "set": prop(["array", "object", "string"], "add: its options as key=value strings, or an object {key: value}. brush, gradient and customShape take a preset's name; fill and stroke a colour or none. One that's left out stays as it is when the preset is picked.", ["items": ["type": "string"]]),
+                "foreground": prop("string", "add: the foreground colour it brings (Include Color), for the tools that paint with it."),
+                "background": prop("string", "add: the background colour it brings."),
                 "before": prop("string", "move: the preset to put them in front of; left out, they go to the end."),
              ],
-             required: [], positionals: ["action", "file"], aliases: ["type": "kind", "preset": "presets", "out": "file"], run: presets),
+             required: [], positionals: ["action", "file"], aliases: ["type": "kind", "preset": "presets", "out": "file", "name": "to"], run: presets),
         Tool(name: "photon_menus", command: "menus",
              summary: """
              Which of Compose's menu commands show, and in which colour, as Edit ▸ Menus… sets it. \
@@ -116,6 +121,73 @@ enum PresetExchangeTools {
         return .object(o)
     }
 
+    // MARK: Tool presets
+
+    private static func value(_ v: PresetValue) -> JSON { (try? JSON(encoding: v)) ?? .null }
+
+    /// A tool preset with its options.
+    private static func whole(_ i: PresetItem) -> JSON {
+        guard case .object(var o) = json(i), let p = (ToolPresetLibrary.shared.saved + ToolPreset.builtIn).first(where: { $0.id == i.id }) else { return json(i) }
+        o["group"] = nil
+        o["tool"] = .string(p.tool)
+        o["options"] = .object(p.settings.mapValues(value))
+        if let c = p.foreground { o["foreground"] = .string(DocOperations.hex(c)) }
+        if let c = p.background { o["background"] = .string(DocOperations.hex(c)) }
+        return .object(o)
+    }
+
+    private static func made(_ a: Arguments) throws -> ToolPreset {
+        let t = try ToolBarLayout.tool(named: a.string("tool")), all = ToolSettings.of(t), name = ToolBarLayout.name(t)
+        guard !all.isEmpty else { throw AgentError.badArgument("The \(name) has no options to keep.") }
+        var given: [(String, JSON)] = []
+        if case .object(let o)? = a.raw["set"] { given = o.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } } else {
+            for w in try words(a, "set") {
+                guard let eq = w.firstIndex(of: "=") else { throw AgentError.badArgument("“\(w)”: write key=value.") }
+                given.append((w[..<eq].trimmingCharacters(in: .whitespaces), .string(w[w.index(after: eq)...].trimmingCharacters(in: .whitespaces))))
+            }
+        }
+        var set: [String: PresetValue] = [:]
+        for (k, v) in given {
+            guard let s = all.first(where: { $0.key.lowercased() == k.lowercased() }) else { throw AgentError.badArgument("The \(name) has no “\(k)”. It has \(all.map(\.key).joined(separator: ", ")).") }
+            let x = try read(v, for: s)
+            guard let y = s.fitted(x), s.kind.isObject || y == x || y.text != nil else { throw AgentError.badArgument("\(s.key) is \(s.says), not \(v.string ?? v.serialized()).") }
+            set[s.key] = y
+            // a brush brings its own size along
+            if s.key == "brush", let b: BrushSettings = y.decoded() {
+                for (n, w) in [("size", Optional(b.tip.diameter)), ("hardness", b.tip.sample == nil ? b.tip.hardness * 100 : nil), ("spacing", b.tip.spacing.map { $0 * 100 })] {
+                    if let w, let z = all.first(where: { $0.key == n }), !given.contains(where: { $0.0.lowercased() == n }) { set[n] = z.fitted(.number(w)) }
+                }
+            }
+        }
+        let fore = try a.optString("foreground").map(DocOperations.color), back = try a.optString("background").map(DocOperations.color)
+        if fore != nil || back != nil, !ToolSettings.colored.contains(t) { throw AgentError.badArgument("The \(name) doesn't paint with the foreground colour.") }
+        guard !set.isEmpty || fore != nil || back != nil else { throw AgentError.badArgument("add needs `set`: the options to keep, such as \(all[0].key)=…. options lists them.") }
+        return ToolPreset(try a.optString("to") ?? ToolPreset.suggestedName(t, among: (ToolPresetLibrary.shared.saved + ToolPreset.builtIn).map(\.name)), tool: t, set, foreground: fore, background: back)
+    }
+
+    private static func read(_ v: JSON, for s: ToolSetting) throws -> PresetValue {
+        guard let t = v.string else { return PresetValue(encoding: v) }
+        switch s.kind {
+        case .number: return Double(t).map { .number($0) } ?? .text(t)
+        case .flag: return ["true", "on", "yes"].contains(t.lowercased()) ? .flag(true) : ["false", "off", "no"].contains(t.lowercased()) ? .flag(false) : .text(t)
+        case .choice: return .text(t)
+        case .object: break
+        }
+        if t.hasPrefix("{") || t.hasPrefix("["), let j = try? JSON.parse(t) { return PresetValue(encoding: j) }
+        switch s.key {
+        case "brush": return PresetValue(encoding: try BrushTools.find(brush: t, in: nil, BrushLibrary.shared.sheet).brush)
+        case "gradient": return GradientChoice.named(t).map(ToolGradient.value) ?? .text(t)
+        case "customShape":
+            guard let c = CustomShapeLibrary.shared.find(t) else { throw AgentError.notFound("There's no custom shape “\(t)”.") }
+            return .text(c.id)
+        case "fill", "stroke": return t.lowercased() == "none" ? .null : PresetValue(encoding: FillContent(.solid(try DocOperations.color(t))))
+        case "crop": return PresetLibraries.listed(.crops).crops.first { $0.name.caseInsensitiveCompare(t) == .orderedSame }.map { PresetValue(encoding: $0.spec) } ?? .text(t)
+        default: return .text(t)
+        }
+    }
+
+    // MARK: Presets
+
     private static func presets(_ a: Arguments) throws -> ToolOutput {
         let act = try action(a, presetActions)
         let named = try words(a, "kind").map { n in
@@ -130,7 +202,20 @@ enum PresetExchangeTools {
                     let s = try PresetFile.read(Operations.path(try a.string("file")))
                     return ToolOutput(["presets": .object(Dictionary(uniqueKeysWithValues: which.filter { !s.items($0).isEmpty }.map { ($0.rawValue, .array(s.items($0).map(json))) })), "notes": .array(s.notes.map { .string($0) })])
                 }
-                return ToolOutput(["presets": .object(Dictionary(uniqueKeysWithValues: which.map { ($0.rawValue, .array(PresetLibraries.items($0).map(json))) }))])
+                let only = try picked(a, which) { PresetLibraries.items($0) }
+                return ToolOutput(["presets": .object(Dictionary(uniqueKeysWithValues: which.filter { only == nil || only?[$0] != nil }.map { k in
+                    (k.rawValue, .array((only?[k] ?? PresetLibraries.items(k)).map { k == .tools && only != nil ? whole($0) : json($0) }))
+                }))])
+            case "options":
+                let t = try ToolBarLayout.tool(named: a.string("tool"))
+                return ToolOutput(["tool": .string(ToolBarLayout.name(t)), "id": .string(t), "options": .array(ToolSettings.of(t).map { s in
+                    var o: [String: JSON] = ["key": .string(s.key), "label": .string(s.label), "values": .string(s.says)]
+                    if let d = s.standard, d != .null { o["default"] = value(d) }
+                    return .object(o)
+                }), "color": .bool(ToolSettings.colored.contains(t))])
+            case "add":
+                let p = try ToolPresetLibrary.shared.add(made(a))
+                return ToolOutput(["preset": PresetLibraries.items(.tools).first { $0.id == p.id }.map(whole) ?? .null])
             case "export":
                 let url = Operations.path(try a.string("file"))
                 let choice = try picked(a, which) { PresetLibraries.items($0) }

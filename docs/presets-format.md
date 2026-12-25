@@ -21,15 +21,16 @@ A `.photonpresets` file is UTF-8 JSON, one object:
 | `format` | Always `photon-presets`. Anything else is refused. |
 | `version` | `1`. A newer version is refused with a message that says so. |
 | `brushes` | Brush presets in groups, as in `Brushes.json`. |
-| `tips` | The brushes' tip pictures: a PNG in base64 (8 or 16 bits, dark paints) by the id `brushes` uses. The id comes from the picture, so a tip that doesn't match its id is left out. |
+| `tips` | The tip pictures of the brushes and tool presets: a PNG in base64 (8 or 16 bits, dark paints) by the id they use. The id comes from the picture, so a tip that doesn't match its id is left out. |
 | `swatches` | Swatches in groups, as in `Swatches.json`. |
 | `gradients`, `gradientGroups` | Gradients, each with its group, and the groups in order. |
 | `styles` | Layer styles. |
-| `patterns` | `id`, `name` and `files`: the tile as a PNG in base64 under `png`, and any others the pattern has (its ink plates, for CMYK documents). `needed: true` marks a pattern that wasn't chosen itself but that a brush, style or action in the file uses. |
+| `patterns` | `id`, `name` and `files`: the tile as a PNG in base64 under `png`, and any others the pattern has (its ink plates, for CMYK documents). `needed: true` marks a pattern that wasn't chosen itself but that a brush, style, tool preset or action in the file uses. |
 | `shapes` | Custom shapes, as paths. |
 | `crops` | Crop tool presets. |
 | `toning` | HDR Toning presets. |
 | `actions` | Actions with their steps. |
+| `tools` | Tool presets: `tool`, its `settings` by name (`photon-cli compose-presets options --tool brush` lists them), and `foreground` and `background` when it has colours. |
 
 Every key but the first two is optional. An entry that can't be read is left out and the import says so.
 

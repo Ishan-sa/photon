@@ -58,6 +58,28 @@ import Testing
         #expect(await refusal("photon_compose_presets", ["action": "swap"]).contains("not “swap”"))
     }
 
+    @Test func toolPresetsAreMadeAndShown() async throws {
+        let tag = "TP \(UUID().uuidString.prefix(6))"
+        let o = try await presets(["action": "options", "tool": "Dodge Tool"])
+        #expect(o["id"]?.string == "dodge" && o["options"]?.array?.compactMap { $0["key"]?.string } == ["size", "hardness", "opacity", "range"])
+        let r = try await presets(["action": "add", "tool": "dodge", "to": .string("\(tag) Lift"), "set": "size=300,Range=Shadows"])
+        #expect(r["preset"]?["options"] == ["size": 300, "range": "shadows"] && r["preset"]?["tool"]?.string == "dodge")
+        let g = try await presets(["action": "add", "tool": "gradient", "to": .string("\(tag) Fade"), "set": ["gradient": "Foreground to Transparent", "reverse": true], "foreground": "#ff0000"])
+        #expect(g["preset"]?["options"] == ["gradient": "foregroundToTransparent", "reverse": true] && g["preset"]?["foreground"]?.string == "#FF0000")
+        // a brush by name brings its size; a size that's given wins
+        let brush = try #require(BrushLibrary.shared.sheet.all.first)
+        let b = try await presets(["action": "add", "tool": "brush", "to": .string("\(tag) Named"), "set": ["brush": .string(brush.name), "hardness": 40]])
+        #expect(b["preset"]?["options"]?["size"]?.number == min(max(brush.brush.tip.diameter, 1), 5000) && b["preset"]?["options"]?["hardness"]?.number == 40)
+        let l = try await presets(["kind": "tools", "presets": .string("\(tag) Lift")])
+        #expect(l["presets"]?["tools"]?.array?.first?["options"]?["size"]?.number == 300)
+        #expect(await refusal("photon_compose_presets", ["action": "add", "tool": "dodge", "set": "size=0"]).contains("size is 1…5000"))
+        #expect(await refusal("photon_compose_presets", ["action": "add", "tool": "dodge", "set": "wet=1"]).contains("It has size"))
+        #expect(await refusal("photon_compose_presets", ["action": "add", "tool": "hand", "set": "size=1"]).contains("no options"))
+        #expect(await refusal("photon_compose_presets", ["action": "add", "tool": "dodge", "set": "size=1", "foreground": "#ff0000"]).contains("foreground"))
+        _ = try await presets(["action": "delete", "kind": "tools", "presets": .string(["Lift", "Fade", "Named"].map { "\(tag) \($0)" }.joined(separator: ","))])
+        #expect(!ToolPresetLibrary.shared.saved.contains { $0.name.hasPrefix(tag) })
+    }
+
     /// Photoshop's .abr holds the patterns its brushes use: Import takes them along, and an export has them again.
     @Test func aBrushFileBringsItsPatternAlong() async throws {
         let tag = "PB \(UUID().uuidString.prefix(6))"
