@@ -191,6 +191,16 @@ Stacks go by how a face looks overall, hair and light included, because macOS ha
 
 Regions are read from a photo's own XMP and from a RAW's `.xmp`, where Lightroom and others write them, and written into a RAW's `.xmp` when it has one. Exports carry them along, moved to where the crop leaves each face. **Remove person info** in the export settings leaves out both the regions and the names.
 
+## Metadata files
+
+**Metadata ▸ Save Metadata to File** (⌘S) writes what Photon keeps about the selected photos where other programs look for it: rating, colour label, keywords, title, caption, creator, copyright, location, faces and the develop settings. **Read Metadata from File** takes the same from the file, over what Photon has. Use it when a photo was rated, tagged or edited in Lightroom, Bridge or Camera Raw after Photon already had it.
+
+- Photon writes the `.xmp` beside the photo, never the photo. A RAW gets `IMG_1.xmp`, as in Lightroom. Any other photo gets `IMG_1.JPG.xmp`; Lightroom keeps a JPEG's metadata inside the JPEG and doesn't read that file.
+- Whatever else an `.xmp` holds stays in it.
+- Masks, healing, Remove, Point Color, Guided Upright and Photon's own profiles aren't written: a message names the ones a photo has. Reading leaves them on the photo, unless the file has masks of its own.
+- The flag, Quick Collection and stacks stay as they are, and a photo with no metadata in it or beside it is left alone.
+- One ⌘Z takes a Read back from all the photos.
+
 ## Map
 
 **Map** (⌥⌘3) shows where photos were taken. A pin stands for one photo, or for several with their number on it; pins join when you zoom out and come apart when you zoom in. Click a pin to select its photos (⌘-click adds them). Pins with a selected photo are yellow.

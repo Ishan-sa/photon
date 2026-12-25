@@ -231,6 +231,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Add Keywords… · Edit Keywords… · Add this Keyword to Selected Photos · Remove this Keyword from Selected Photos | `photon_keywords` | |
 | Next Keyword Set · Previous Keyword Set · Edit Set… · Change · Restore Defaults · Delete Set… | `photon_keyword_sets` | `use` picks the set, `apply` puts its keyword `slot` on photos |
 | Set Keyword Shortcut… · Set · Use This as Keyword Shortcut · Toggle Keyword “%” · Toggle Keyword Shortcut | `photon_keyword_shortcut` | |
+| Save Metadata to File · Read Metadata from File | `save_xmp` `read_xmp` | |
 | Enable Painting | `photon_keywords` `photon_label` `photon_flag` `photon_rate` `rotate` `photon_quick_collection` | The Painter puts the same marks, preset or turn on each photo it crosses: give the tool those photos. A preset is `apply_preset`, a collection `collections` |
 | Create Keyword Tag… · Create Keyword Tag Inside “%”… · Edit Keyword Tag… · Move to Top of List · Delete… · Show Photos with this Keyword · Purge Unused Keywords · Import Keywords… · Export Keywords… | `photon_keyword_list` | |
 | Group into Stack · Unstack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `collapse` and `expand` take the photos: all of a folder's for the last two |

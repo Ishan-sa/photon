@@ -75,6 +75,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌘G / ⇧⌘G | Group into stack / unstack |
 | S | Collapse/expand stack |
 | ⌘R | Show in Finder |
+| ⌘S | Save metadata to file |
 | ⌃⌥I | Enhance… (Denoise, Raw Details, Super Resolution) |
 | ⌘F | Find (library filter text) |
 | \ | Library filter bar (Grid) |

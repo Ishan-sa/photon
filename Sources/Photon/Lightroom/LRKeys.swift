@@ -218,6 +218,7 @@ import PhotonCore
         case .unstack: m.unstack()
         case .toggleStack: m.toggleStackCollapsed()
         case .showInFinder: m.showInFinder()
+        case .saveMetadata: m.saveMetadataToFile()
         case .enhance: m.openEnhance()
         case .find:
             if m.viewLayout == .grid { m.gridFilterBar = true } else if !ws.layout.filmstripVisible { ws.update(animated: false) { $0.filmstripVisible = true } }

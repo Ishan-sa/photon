@@ -95,10 +95,9 @@ import UniformTypeIdentifiers
 
     @Test func savesAnXMP() async throws {
         let d = Sandbox.dir(), p = Sandbox.photo(d)
-        await #expect(throws: (any Error).self) { _ = try await Sandbox.call("save_xmp", ["photo": .string(p.path)]) }
         _ = try await Sandbox.call("hdr", ["photo": .string(p.path), "limit": 3])
-        let r = try await Sandbox.call("save_xmp", ["photo": .string(p.path)])
-        let x = try #require(r["xmp"]?.string)
+        let r = try await Sandbox.call("save_xmp", ["photos": [.string(p.path)]])
+        let x = try #require(r["photos"]?.array?.first?["xmp"]?.string)
         #expect(XMPDevelop.settings(xmp: try Data(contentsOf: URL(fileURLWithPath: x)), isRAW: false)?.hdr.limit == 3)
     }
 }

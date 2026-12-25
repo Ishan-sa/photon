@@ -13,7 +13,9 @@ public enum LibraryMetadataXMP {
         let dir = photo.deletingLastPathComponent()
         let stem = photo.deletingPathExtension().lastPathComponent
         if PhotoScanner.isVideo(photo) { return clipSidecar(photo) }
-        for name in [stem + ".xmp", stem + ".XMP", photo.lastPathComponent + ".xmp", photo.lastPathComponent + ".XMP"] {
+        // (IMG_1.xmp is a RAW's; a JPEG with one of its own beside it goes by that)
+        let own = [photo.lastPathComponent + ".xmp", photo.lastPathComponent + ".XMP"], shared = [stem + ".xmp", stem + ".XMP"]
+        for name in PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()) ? shared + own : own + shared {
             let u = dir.appendingPathComponent(name)
             if fm.fileExists(atPath: u.path) { return u }
         }

@@ -147,7 +147,8 @@ public enum PhotoImporter {
     public static let sidecarExtensions = ["xmp", "thm", "wav"]
 
     /// The sidecars of `photo` among `names` (its folder's listing): `<stem>.xmp|thm|wav` and
-    /// `<file>.xmp`, any case. A JPEG next to a RAW of its name leaves them to the RAW.
+    /// `<file>.xmp`, any case. A JPEG next to a RAW of its name leaves the RAW its own
+    /// and has only `IMG_1.JPG.xmp`.
     public static func sidecars(of photo: URL, in names: [String]) -> [URL] {
         sidecars(of: photo, in: FolderListing(names))
     }
@@ -172,7 +173,7 @@ public enum PhotoImporter {
             // a clip leaves them to a photo of its name (a Live Photo's), but not its own `IMG_1.MOV.xmp`
             if PhotoScanner.rawExtensions.union(PhotoScanner.rasterExtensions).contains(where: { listing.lower[stem + "." + $0] != nil }) { shared = [] }
         } else if !PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased()),
-           PhotoScanner.rawExtensions.contains(where: { listing.lower[stem + "." + $0] != nil }) { return [] }
+           PhotoScanner.rawExtensions.contains(where: { listing.lower[stem + "." + $0] != nil }) { shared = [] }
         let wanted = Set(shared + [file + ".xmp"])
         return wanted.flatMap { listing.lower[$0] ?? [] }.sorted().map { dir.appendingPathComponent($0) }
     }

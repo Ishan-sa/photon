@@ -302,7 +302,8 @@ public enum Tools {
         + CleanupTools.all      // Remove ▸ Distraction Removal: dust, people, reflections; Visualize Spots
         + SyncTools.all         // Auto Sync
         + LensBlurTools.all    // Develop's Lens Blur, its depth model
-        + HDRTools.all         // HDR editing, Lens Blur and HDR in an .xmp
+        + HDRTools.all         // HDR editing
+        + MetadataFileTools.all // Metadata ▸ Save Metadata to File, Read Metadata from File
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ExternalEditTools.all // Photo ▸ Edit In, Settings ▸ External Editing
         + PlugInTools.all       // Filter ▸ Plug-ins…

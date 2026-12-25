@@ -110,7 +110,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case quickCollection, showQuickCollection
     case saveQuickCollection, clearQuickCollection, quickCollectionTarget, newCollection
     // selection and library
-    case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, find, filterBar
+    case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, saveMetadata, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
     case triggerCapture, toggleTetherBar, newShot
@@ -265,6 +265,7 @@ public enum LRShortcuts {
                   [b(.cmd(K.g), .groupStack), b(LRKey(K.g, command: true, shift: true), .unstack)]),
             LRRow("S", "Collapse/expand stack", .library, [b(LRKey(K.s), .toggleStack)]),
             LRRow("⌘R", "Show in Finder", .library, [b(.cmd(K.r), .showInFinder)]),
+            LRRow("⌘S", "Save metadata to file", .library, [b(.cmd(K.s), .saveMetadata)]),
             LRRow("⌃⌥I", "Enhance… (Denoise, Raw Details, Super Resolution)", .library, [b(LRKey(K.i, option: true, control: true), .enhance)]),
             LRRow("⌘F", "Find (library filter text)", .library, [b(.cmd(K.f), .find)]),
             LRRow("\\", "Library filter bar (Grid)", .library, [b(LRKey(K.backslash), .filterBar, .grid)]),

@@ -6,7 +6,6 @@ import PhotonCore
 ///
 ///     photon-cli hdr a.heic --limit 2 --sdr-brightness 10
 ///     photon-cli export a.heic --hdr-output --format avif
-///     photon-cli save-xmp a.dng
 enum HDRTools {
     private static func prop(_ type: JSON, _ description: String) -> JSON { .object(["type": type, "description": .string(description)]) }
 
@@ -24,9 +23,6 @@ enum HDRTools {
                 "limit": prop("number", "HDR Limit: how many stops above SDR white the photo may go, 0–4 (default 4)."),
              ].merging(sdr.map { ($0.0, prop("number", "The SDR look's \($0.1), −100…100.")) }) { a, _ in a },
              required: ["photo"], positionals: ["photo"], aliases: [:], run: hdr),
-        Tool(name: "save_xmp", command: "save-xmp",
-             summary: "Writes the photo's Lens Blur and HDR settings into the .xmp sidecar beside it, as Lightroom and Camera Raw keep them (making the sidecar when there is none, leaving everything else in it). Only these two: Photon's other edits stay in its own sidecar.",
-             properties: ["photo": prop("string", "Path to a photo.")], required: ["photo"], positionals: ["photo"], aliases: [:], run: saveXMP),
     ]
 
     static func hdr(_ a: Arguments) throws -> ToolOutput {
@@ -51,18 +47,5 @@ enum HDRTools {
         let h = HDRHistogram.compute(Pipeline.render(src, Upright.resolved(e, src), maxDimension: Histogram.maxEdge, hdr: .hdr), limit: e.hdr.limit, context: Operations.histogramContext)
         func r(_ v: Double, _ k: Double) -> JSON { .number((v * k).rounded() / k) }
         return .object(["aboveSDRWhitePercent": r(Double(h.aboveSDR) * 100, 100), "atHDRLimitPercent": r(Double(h.clipped) * 100, 100), "stopsAboveSDRWhite": r(Double(h.topStops), 100)])
-    }
-
-    static func saveXMP(_ a: Arguments) throws -> ToolOutput {
-        let ref = try PhotoRef.resolve(try a.string("photo"))
-        guard !ref.item.isVirtualCopy else { throw AgentError.badArgument("A virtual copy has no .xmp of its own: that's the photo's.") }
-        let e = try ref.settings()
-        guard !e.lensBlur.strokes.isEmpty || e.lensBlur != LensBlurParams() || !e.hdr.isDefault || LibraryMetadataXMP.sidecar(for: ref.master) != nil else {
-            throw AgentError.badArgument("\(ref.master.lastPathComponent) has no Lens Blur or HDR settings to write.")
-        }
-        let url = try XMPLensBlurHDR.save(e, besides: ref.master)
-        var o: [String: JSON] = ["xmp": .string(url.path)]
-        if !e.lensBlur.strokes.isEmpty { o["warnings"] = [.string("Refine's brush strokes aren't written: Lightroom keeps them in a form of its own.")] }
-        return ToolOutput(Operations.result(ref, o))
     }
 }

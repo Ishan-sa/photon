@@ -97,6 +97,11 @@ public enum XMPLensBlurHDR {
             guard let m = CGImageMetadataCreateFromXMPData(old as CFData), let c = CGImageMetadataCreateMutableCopy(m) else { return nil }
             meta = c
         } else { meta = CGImageMetadataCreateMutable() }
+        put(e, into: meta)
+        return CGImageMetadataCreateXMPData(meta, nil) as Data?
+    }
+
+    static func put(_ e: EditSettings, into meta: CGMutableImageMetadata) {
         let ns = XMPDevelop.namespace as CFString, prefix = "crs" as CFString
         CGImageMetadataRegisterNamespaceForPrefix(meta, ns, prefix, nil)
         func put(_ name: String, _ type: CGImageMetadataType, _ value: CFTypeRef) {
@@ -112,7 +117,6 @@ public enum XMPLensBlurHDR {
         }
         for k in hdrKeys { remove(k) }
         for (k, v) in fields(e.hdr) { put(k, .string, v as CFString) }
-        return CGImageMetadataCreateXMPData(meta, nil) as Data?
     }
 
     /// Writes them to the `.xmp` beside a photo (made if there's none; the rest of one that's there stays).

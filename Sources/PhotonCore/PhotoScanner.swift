@@ -216,6 +216,7 @@ extension PhotoScanner {
                 && lists(ext)
         }
         if !shared { out += PhotoImporter.sidecars(of: item.master, in: names) }
+        if let c = item.companion { out += PhotoImporter.sidecars(of: c, in: names).filter { !out.contains($0) } }
         return out.filter { fm.fileExists(atPath: $0.path) }
     }
 

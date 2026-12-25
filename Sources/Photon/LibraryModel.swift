@@ -1160,7 +1160,7 @@ final class LibraryModel {
     /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
     /// keywords and stacks, and settings put on several photos at once.
     private struct LibraryStep {
-        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]); case keywords(KeywordStep) }
+        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]); case keywords(KeywordStep); indirect case several([Change]) }
         let stamp: Int, name: String, change: Change
     }
     private var libraryUndo: [LibraryStep] = []
@@ -1207,6 +1207,31 @@ final class LibraryModel {
         libraryRedo = []
         libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .marks(made)))
         return failure
+    }
+
+    /// Read Metadata from File: marks and develop settings together, taken back by one ⌘Z.
+    func readMetadata(_ found: [(PhotoItem, MetadataFiles.Found)]) {
+        if isChanging { endChange() }
+        let name = "Read Metadata from File", steps = libraryUndo.count
+        if let f = changeMarks(found.map { ($0.0, $0.1.marks) }, name: name) { alert = f }
+        var changes: [LibraryStep.Change] = []
+        if libraryUndo.count > steps { changes.append(libraryUndo.removeLast().change) }
+        stepCount += 1
+        batch = stepCount
+        var new: [URL: EditSettings] = [:]
+        for (item, f) in found {
+            let before = settings(for: item.id)
+            guard let after = f.settings, after != before else { continue }
+            record(item.id, from: before, to: after, label: name)
+            new[item.id] = after
+        }
+        setSettings(new)
+        batch = nil
+        if let cur = currentID, let s = new[cur] { dropGoneSelections(s) }
+        if !new.isEmpty { changes.append(.settings(Array(new.keys))) }
+        guard !changes.isEmpty else { return }
+        libraryRedo = []
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .several(changes)))
     }
 
     /// The marks changed since step `stamp` as one step (a stroke of the Painter).
@@ -1293,6 +1318,8 @@ final class LibraryModel {
             setSettings(new)
             if let cur = currentID, let s = new[cur] { dropGoneSelections(s) }
             return !new.isEmpty
+        case .several(let list):
+            return list.map { take(LibraryStep(stamp: step.stamp, name: step.name, change: $0), back: back) }.contains(true)
         case .keywords(let k):
             let order = visibleItems.map(\.id)
             keywords.put(k, back: back, model: self)

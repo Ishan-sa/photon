@@ -5,7 +5,7 @@ import ImageIO
 /// Photon's settings, the same way a Lightroom catalog's are (`LightroomDevelop`): the sliders both have,
 /// Lens Blur and HDR here, and masks, healing spots, curves, colour grading, the crop with its angle and Transform there. Read from the `.xmp` sidecar next to the photo first, then XMP inside the
 /// file (DNG, JPEG, TIFF). Photon writes `crs:` settings only when
-/// asked, and only Lens Blur and HDR (`XMPLensBlurHDR.save`).
+/// asked (`MetadataFiles.save`, by `XMPDevelopWriter`).
 ///
 /// Used for a photo that has no Photon edits of its own yet: Lightroom's import reads the
 /// develop settings an earlier Lightroom (or Bridge / Camera Raw) left with the photo.
@@ -20,6 +20,16 @@ public enum XMPDevelop {
         if let src = CGImageSourceCreateWithURL(photo as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
            let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil), let e = settings(meta, isRAW: raw, photo: photo) { return e }
         return nil
+    }
+
+    /// The `tree` of the packet `settings(for:)` takes its settings from.
+    static func tree(for photo: URL) -> [String: LuaValue] {
+        let raw = PhotoScanner.rawExtensions.contains(photo.pathExtension.lowercased())
+        if let s = LibraryMetadataXMP.sidecar(for: photo), let d = try? Data(contentsOf: s),
+           let meta = CGImageMetadataCreateFromXMPData(d as CFData), settings(meta, isRAW: raw) != nil { return tree(meta) }
+        guard let src = CGImageSourceCreateWithURL(photo as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let meta = CGImageSourceCopyMetadataAtIndex(src, 0, nil) else { return [:] }
+        return tree(meta)
     }
 
     /// The settings in an XMP packet (nil when it has no `crs:` develop values).
@@ -46,7 +56,8 @@ public enum XMPDevelop {
         guard !v.isEmpty || !blur.isEmpty, v["AlreadyApplied"]?.lowercased() != "true" else { return nil }
         var found = settings(v, isRAW: isRAW)
         if let p = XMPLensBlurHDR.lensBlur(blur), p != LensBlurParams() { found = found ?? EditSettings(); found?.lensBlur = p }
-        guard let sliders = found else { return nil }
+        // (a file saved with every slider at its start, or with only a curve, says so)
+        guard let sliders = found ?? (v["HasSettings"]?.lowercased() == "true" ? EditSettings() : nil) else { return nil }
         guard let photo, let about = LightroomDevelop.Photo(photo, isRAW: isRAW, shown: orientation(meta)) else { return sliders }
         return LightroomDevelop.convert(tree(meta), photo: about)?.settings ?? sliders
     }

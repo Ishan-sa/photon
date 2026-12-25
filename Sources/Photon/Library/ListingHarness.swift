@@ -65,7 +65,52 @@ enum ExportHarness {
         await whileAutoSyncIsOn()
         await cancelAndFailures(d)
         await export(d)
+        await metadataFiles()
         print("listing suite: \(passed) passed, \(failures) failed")
+    }
+
+    /// Metadata ▸ Save Metadata to File, a change to everything, Read Metadata from File, and one ⌘Z.
+    func metadataFiles() async {
+        let two = Array(m.items.filter { !$0.isVirtualCopy && !$0.isVideo }.prefix(2)), ids = Set(two.map(\.id))
+        guard two.count == 2 else { check(false, "two photos to save"); return }
+        let was = Dictionary(uniqueKeysWithValues: two.map { ($0.id, try? Data(contentsOf: $0.master)) })
+        m.select(two[0].id); m.selection = ids
+        func marks(_ rating: Int, _ keyword: String, _ title: String) -> [(PhotoItem, LibraryMetadata)] {
+            two.map { var x = m.metadata($0.id); x.rating = rating; x.keywords = [keyword]; x.texts.title = title; return ($0, x) }
+        }
+        m.changeMarks(marks(4, "Listing", "Kitchen"), name: "Marks")
+        m.changeEach(ids, label: "Exposure") { _, e in var e = e; e.light.exposure = 0.4; e.light.shadows = 30; return e }
+        m.saveMetadataToFile()
+        await wait("the .xmp files") { two.allSatisfy { FileManager.default.fileExists(atPath: MetadataFiles.file(for: $0.master).path) } }
+        await settle(300)
+        check(m.catalog.toast?.text.hasPrefix("Saved metadata to 2 files") == true && m.alert == nil, "both saved: \(m.catalog.toast?.text ?? "-")")
+        check(two.allSatisfy { (try? Data(contentsOf: $0.master)) == was[$0.id] }, "the photos themselves are as they were")
+        let files = two.map { MetadataFiles.file(for: $0.master) }, saved = files.map { try? Data(contentsOf: $0) }
+        m.changeMarks(marks(1, "Other", "Hall"), name: "Marks")
+        m.changeEach(ids, label: "Exposure") { _, e in var e = e; e.light.exposure = -1; return e }
+        // (a rating changed here goes into a RAW's .xmp at once: another program has written these since)
+        LibraryCatalog.finishWrites()
+        for (f, d) in zip(files, saved) { try? d?.write(to: f) }
+        m.readMetadataFromFile()
+        func isRead(_ i: PhotoItem) -> Bool { let x = m.metadata(i.id); return x.rating == 4 && x.keywords == ["Listing"] && m.settings(for: i.id).light.exposure == 0.4 }
+        func isChanged(_ i: PhotoItem) -> Bool { let x = m.metadata(i.id); return x.rating == 1 && x.keywords == ["Other"] && x.texts.title == "Hall" && m.settings(for: i.id).light.exposure == -1 }
+        await wait("the reading") { two.allSatisfy(isRead) }
+        check(two.allSatisfy(isRead) && two.allSatisfy { m.settings(for: $0.id).light.shadows == 30 }, "rating, keywords and sliders come back")
+        check(two.allSatisfy { m.metadata($0.id).texts.title == nil && m.photoInfo($0).texts.title == "Kitchen" }, "and the title: \(m.photoInfo(two[0]).texts.title ?? "-")")
+        await settle(500)
+        snap("metadata-read")
+        m.undoLast()
+        check(two.allSatisfy(isChanged), "one ⌘Z takes all of it back")
+        m.redoLast()
+        check(two.allSatisfy(isRead), "and ⇧⌘Z puts it back")
+        // one with nothing beside it stays as it is
+        if let third = m.items.first(where: { !ids.contains($0.id) && !$0.isVirtualCopy && LibraryMetadataXMP.sidecar(for: $0.master) == nil }) {
+            m.select(third.id); m.selection = [third.id]
+            let before = m.metadata(third.id)
+            m.readMetadataFromFile()
+            await settle(400)
+            check(m.metadata(third.id) == before && m.catalog.toast?.text.contains("has no metadata") == true, "a photo with none says so: \(m.catalog.toast?.text ?? "-")")
+        }
     }
 
     func autoStack() async {
