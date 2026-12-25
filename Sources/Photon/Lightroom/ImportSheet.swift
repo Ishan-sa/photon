@@ -7,6 +7,7 @@ import SwiftUI
 struct ImportSheet: View {
     @Bindable var model: LibraryModel
     @Bindable var session: ImportSession
+    @FocusState private var typing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -188,6 +189,8 @@ struct ImportSheet: View {
                     }
                 }
                 Divider()
+                applying
+                Divider()
                 Text("RAW + JPEG").font(.caption.bold()).foregroundStyle(.secondary)
                 Text("A RAW shot with a JPEG shows as one photo, marked RAW: the RAW is the one you edit, and the JPEG is its partner.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -200,13 +203,45 @@ struct ImportSheet: View {
         }
     }
 
+    /// Lightroom's Apply During Import panel.
+    @ViewBuilder private var applying: some View {
+        Text("Apply During Import").font(.headline)
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                Text("Develop Settings").font(.caption).foregroundStyle(.secondary)
+                Picker("", selection: $session.developPreset) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(session.developPresets) { Text($0.name).tag(UUID?.some($0.id)) }
+                }
+                .labelsHidden()
+            }
+            GridRow {
+                Text("Metadata").font(.caption).foregroundStyle(.secondary)
+                MetadataPresetPicker(chosen: $session.metadataPreset).labelsHidden()
+            }
+        }
+        .controlSize(.small)
+        Text("Keywords").font(.caption).foregroundStyle(.secondary)
+        TextField("Commas between", text: $session.keywords, axis: .vertical).textFieldStyle(.roundedBorder).controlSize(.small).lineLimit(2...5)
+            .focused($typing)
+            .onAppear { DispatchQueue.main.async { typing = false } }      // the keys are the photos' (⌘A, ⌘D) until it's clicked
+        if session.developPreset != nil {
+            Text("Photos that are edited already keep their edits.").font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     // MARK: Bottom
 
     private var footer: some View {
         HStack(spacing: 10) {
             if session.running {
-                ProgressView(value: Double(session.progress.done), total: Double(max(session.progress.total, 1))).frame(width: 200)
-                Text("Copying \(session.progress.done) of \(session.progress.total)…").font(.caption)
+                if session.progress.done < session.progress.total {
+                    ProgressView(value: Double(session.progress.done), total: Double(max(session.progress.total, 1))).frame(width: 200)
+                    Text("Copying \(session.progress.done) of \(session.progress.total)…").font(.caption)
+                } else {
+                    ProgressView().controlSize(.small)
+                    Text("Applying…").font(.caption)
+                }
             } else if let p = session.problem, !session.candidates.isEmpty {
                 Text(p).font(.caption).foregroundStyle(.red).lineLimit(2)
             } else if session.copy, session.skipDuplicates, !session.duplicates.isEmpty {

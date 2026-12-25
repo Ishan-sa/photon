@@ -14,6 +14,7 @@ To bring in photos from a memory card, a drive or any folder, use **File ▸ Imp
 - **Pick the photos:** every photo has a check mark. Click to leave one out, ⇧-click for a range, ⌘A or **Check All** / **Uncheck All**. Sort by capture time or file name.
 - **Add** uses the photos where they are. **Copy** copies them into a destination folder first, optionally into `yyyy/yyyy-mm-dd` subfolders by capture date, and skips suspected duplicates (same name and size already there). Copying only reads the source: nothing on the card is moved, changed or deleted, and no file in the destination is replaced. Photos edited in Photon already bring their edits, virtual copies and Remove fills along.
 - **RAW + JPEG:** a RAW shot with a JPEG is one photo, marked **RAW**. The RAW is what you edit; only it is copied unless you tick **Also copy the JPEG next to each RAW**.
+- **Apply During Import** puts a develop preset, a metadata preset and keywords on every photo as it comes in. A photo that's edited already keeps its edits.
 - **Import** then shows just the imported photos ("Previous Import"), or adds them to the ones already open.
 
 ### Tethered capture
@@ -60,7 +61,7 @@ Two files count as the same photo only when every byte is the same. If another p
 
 Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
 
-The Metadata panel shows each photo's **Title**, **Caption**, **Copyright** and **Creator**. Type to change one; empty it to take it away. They're written into exports.
+The Metadata panel shows each photo's **Title**, **Caption**, **Copyright** and **Creator**. Type to change one; empty it to take it away. They're written into exports. **Preset**, above them, puts a metadata preset (your copyright, name and keywords, say) on the selected photos; so does right-click ▸ Metadata Presets. Make and change them with Metadata ▸ Edit Metadata Presets….
 
 Which file you're editing is always shown: a pair's thumbnail says **RAW** (hover for "Editing DSC09305.ARW · DSC09305.JPG is its JPEG partner"), and the panel header reads "RAW + JPEG partner".
 
@@ -177,7 +178,7 @@ The Library module's Keywording panel puts keywords on the selected photos. Type
 
 **The keyword shortcut** is one keyword on ⇧K. Set it with Metadata ▸ Set Keyword Shortcut… (⌥⇧⌘K), or right-click a keyword and choose Use This as Keyword Shortcut; the Keyword List shows a + beside it.
 
-**The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
+**The Painter** puts the same thing on many photos in the Grid. Click the spray can in the toolbar, or press ⌥⌘K. Choose what to paint: keywords, a label, a flag, a rating, a metadata preset, a develop preset, a turn or the target collection. Then click photos, or drag across them. Hold ⌥ for an eraser that takes it off again; with Rotation it turns the other way, and develop settings have no eraser. ⌘Z takes a whole drag back, except in a target collection of your own. Press Esc or Done to put the can down.
 
 ## People
 

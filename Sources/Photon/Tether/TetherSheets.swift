@@ -239,12 +239,13 @@ struct MetadataPresetsSheet: View {
     }
     private func save() {
         preset.keywords = LibraryMetadata.parseKeywords(keywords)
-        do { try MetadataPresetStore().save(preset); chosen = preset.name.trimmingCharacters(in: .whitespacesAndNewlines); dismiss() } catch { problem = error.localizedDescription }
+        do { try MetadataPresetStore().save(preset); MetadataPresetList.shared.reload(); chosen = preset.name.trimmingCharacters(in: .whitespacesAndNewlines); dismiss() } catch { problem = error.localizedDescription }
     }
     private func remove() {
         do {
             try MetadataPresetStore().delete(preset.name)
             if chosen?.lowercased() == preset.id { chosen = nil }
+            MetadataPresetList.shared.reload()
             list = MetadataPresetStore().list()
             show("")
         } catch { problem = error.localizedDescription }

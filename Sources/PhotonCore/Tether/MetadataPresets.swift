@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lightroom's metadata preset: a name for the words put on photos as they come in (creator, copyright…).
+/// Lightroom's metadata preset: a name for the words put on photos (creator, copyright…), as they come in or later.
 public struct MetadataPreset: Codable, Equatable, Sendable, Identifiable {
     public var name: String
     public var texts: PhotoTexts
@@ -16,6 +16,40 @@ public struct MetadataPreset: Codable, Equatable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(name: try c.decode(String.self, forKey: .name), texts: (try? c.decodeIfPresent(PhotoTexts.self, forKey: .texts)) ?? PhotoTexts(),
                   keywords: (try? c.decodeIfPresent([String].self, forKey: .keywords)) ?? [])
+    }
+}
+
+extension MetadataPreset {
+    public var isEmpty: Bool { texts.isEmpty && keywords.isEmpty }
+
+    /// The photo's metadata with the preset on it: its texts in place of the photo's, its keywords added.
+    public func on(_ m: LibraryMetadata) -> LibraryMetadata {
+        var m = m
+        m.texts = texts.over(m.texts)
+        m.keywords += keywords
+        return m
+    }
+
+    /// With the preset taken off again (the Painter's eraser): only what's still as the preset has it goes.
+    public func off(_ m: LibraryMetadata) -> LibraryMetadata {
+        var m = m
+        for f in PhotoTexts.fields { if let t = texts[keyPath: f.path], m.texts[keyPath: f.path] == t { m.texts[keyPath: f.path] = nil } }
+        let gone = Set(keywords.map(Self.last))
+        m.keywords.removeAll { gone.contains($0.lowercased()) }
+        return m
+    }
+
+    /// Whether the photo has all of it. `texts`: what the photo shows, its file's own included.
+    public func isOn(_ m: LibraryMetadata, texts shown: PhotoTexts) -> Bool {
+        guard !isEmpty else { return false }
+        let has = Set(m.keywords.map { $0.lowercased() })
+        return keywords.allSatisfy { has.contains(Self.last($0)) }
+            && PhotoTexts.fields.allSatisfy { f in texts[keyPath: f.path].map { $0 == shown[keyPath: f.path] } ?? true }
+    }
+
+    /// The keyword itself of "Places > Dubai", which is what a photo has.
+    private static func last(_ k: String) -> String {
+        (k.split(separator: ">").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? k).lowercased()
     }
 }
 

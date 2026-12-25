@@ -317,6 +317,7 @@ private struct LibrarySheets: ViewModifier {
             .sheet(item: Bindable(model.keywords.sets).dialog) { d in
                 if d == .edit { KeywordSetSheet(model: model) } else { KeywordShortcutSheet(model: model) }
             }
+            .sheet(isPresented: Bindable(MetadataPresetList.shared).editing) { MetadataPresetsSheet(chosen: .constant(nil)) }
             .sheet(item: Bindable(model.collections).dialog) { CollectionDialogView(model: model, dialog: $0) }
             .sheet(item: Bindable(model.publish).dialog) { PublishDialogView(model: model, dialog: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }

@@ -31,11 +31,23 @@ enum ImportTools {
                 "separate_jpegs": prop("boolean", "Treat JPEG files next to raw files as separate photos (default: the app's Settings ▸ General preference, off unless changed)."),
                 "dry_run": prop("boolean", "Show where each photo would go without copying anything."),
                 "sort": prop("string", "Order: captureTime (default) or name.", ["enum": ["captureTime", "name"]]),
+                "preset": prop("string", "Apply During Import: a develop preset's name or id. A photo that comes with edits of its own keeps them."),
+                "metadata_preset": prop("string", "Apply During Import: a metadata preset's name (see photon_metadata_presets)."),
+                "keywords": prop(["array", "string"], "Apply During Import: keywords to add, comma-separated or a list.", ["items": ["type": "string"]]),
+                "subject_engine": SubjectTools.engineProp,
              ],
              required: ["source"], positionals: ["source"], aliases: ["with-jpg": "with_jpeg", "dest": "to"], run: run),
     ]
 
-    static func run(_ a: Arguments) throws -> ToolOutput {
+    /// Apply During Import; the keywords join the Keyword List.
+    private static func recipe(_ a: Arguments) throws -> ArrivalRecipe {
+        let m = try a.optString("metadata_preset").map(LibraryExtrasTools.metadataPreset)
+        let typed = try a.strings("keywords").joined(separator: ", ")
+        let words = LibraryMetadata.parseKeywords(typed).isEmpty ? [] : try KeywordStore().update { $0.take(typed) }
+        return ArrivalRecipe(texts: m?.texts ?? PhotoTexts(), keywords: (m?.keywords ?? []) + words, develop: try a.optString("preset").map(Operations.findPreset))
+    }
+
+    static func run(_ a: Arguments) async throws -> ToolOutput {
         let sources = try a.strings("source").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL }
         guard !sources.isEmpty else { throw AgentError.badArgument("Name a folder or photos to import from.") }
         let sortName = try a.optString("sort") ?? "captureTime"
@@ -51,6 +63,7 @@ enum ImportTools {
         list = PhotoImporter.sorted(list, by: sort)
 
         guard let toPath = try a.optString("to") else {
+            if let k = ["preset", "metadata_preset", "keywords"].first(where: a.has) { throw AgentError.badArgument("`\(k)` is put on photos as they're copied: give `to` as well. For photos already in place use apply_preset, photon_texts and photon_keywords.") }
             return ToolOutput(["source": .array(sources.map { .string($0.path) }), "count": .number(Double(list.count)),
                                "photos": .array(list.map(describe)),
                                "note": "Nothing copied: give `to` (photon-cli import … --to <folder>) to copy these photos there."])
@@ -75,8 +88,19 @@ enum ImportTools {
                                }),
                                "duplicates": .array(dupes)])
         }
+        let recipe = try recipe(a), engine = try SubjectTools.choice(a, "subject_engine")
         let r = PhotoImporter.perform(plan)
-        return ToolOutput(["destination": .string(dest.path), "count": .number(Double(r.imported.count)),
+        var unsaved: [JSON] = recipe.apply(to: r.imported).map { .object(["photo": .string($0.photo.path), "error": .string($0.reason)]) }
+        // a preset with layers masked to the subject gets its masks here, as preset apply does
+        if recipe.develop?.apply(to: EditSettings()).layers.contains(where: { $0.mask != nil }) == true {
+            for u in r.imported {
+                do {
+                    let ref = try PhotoRef.resolve(u.path)
+                    _ = try await SubjectTools.prepareLayers(ref, before: EditSettings(), after: try ref.settings(), engine: engine)
+                } catch { unsaved.append(.object(["photo": .string(u.path), "error": .string(error.localizedDescription)])) }
+            }
+        }
+        return ToolOutput(["notApplied": .array(unsaved), "destination": .string(dest.path), "count": .number(Double(r.imported.count)),
                            "imported": .array(r.imported.map { .string($0.path) }),
                            "partners": .array(r.partners.map { .string($0.path) }),
                            "sidecars": .array(r.sidecars.map { .string($0.path) }),

@@ -57,7 +57,7 @@ enum TetherTools {
                 "existing": prop("boolean", "Take the photos already in the folder too."),
              ]) { a, _ in a }, required: ["folder", "to"], positionals: ["folder"], aliases: [:], run: watch),
         Tool(name: "photon_metadata_presets", command: "metadata-presets",
-             summary: "The metadata presets of Tethered Capture and Auto Import: lists them, or saves one (its other fields stay when it exists), or deletes one.",
+             summary: "Lightroom's metadata presets (texts and keywords under a name): lists them, or saves one (its other fields stay when it exists), or deletes one. photon_texts puts one on photos; photon_import, photon_tether and photon_watch_folder put one on photos coming in.",
              properties: [
                 "save": prop("string", "Name of the preset to make or change."),
                 "title": prop("string", "Title."), "caption": prop("string", "Caption."),

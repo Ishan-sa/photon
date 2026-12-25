@@ -40,7 +40,8 @@ enum LibraryExtrasTools {
         Tool(name: "photon_texts", command: "texts",
              summary: "Title, caption, copyright and creator of photos, as in Lightroom's Metadata panel. With none given, says what each photo has (Photon's own, else its file's). An empty text takes it away; reset goes back to what the photo's file says. Saved in the photo's sidecar and written into its exports (IPTC and XMP).",
              properties: ["photos": photos, "title": prop("string", "Title."), "caption": prop("string", "Caption."), "copyright": prop("string", "Copyright notice."),
-                          "creator": prop("string", "Creator (the photographer)."), "reset": prop("boolean", "Back to the texts in the photo's own file.")],
+                          "creator": prop("string", "Creator (the photographer)."), "reset": prop("boolean", "Back to the texts in the photo's own file."),
+                          "preset": prop("string", "The panel's Preset: puts this metadata preset's texts and keywords on the photos (see photon_metadata_presets).")],
              required: ["photos"], positionals: ["photos"], aliases: [:], run: texts),
     ]
 
@@ -49,7 +50,11 @@ enum LibraryExtrasTools {
         guard !refs.isEmpty else { throw AgentError.badArgument("Name at least one photo.") }
         var new = PhotoTexts()
         for f in PhotoTexts.fields { new[keyPath: f.path] = try a.optString(f.name.lowercased()) }
-        if try a.bool("reset") {
+        if let n = try a.optString("preset") {
+            guard new.isEmpty, !(try a.bool("reset")) else { throw AgentError.badArgument("Give a preset, texts or reset: one of them.") }
+            let p = try metadataPreset(n)
+            _ = try used(p.keywords, apply(.metadataPreset(p), to: refs))
+        } else if try a.bool("reset") {
             guard new.isEmpty else { throw AgentError.badArgument("Give texts or reset, not both.") }
             _ = try save(refs) { $0.texts = PhotoTexts() }
         } else if !new.isEmpty {
@@ -61,6 +66,13 @@ enum LibraryExtrasTools {
             for f in PhotoTexts.fields { o[f.name.lowercased()] = .string(t[keyPath: f.path] ?? "") }
             return .object(o)
         })])
+    }
+
+    /// A metadata preset by name, its keywords as the Keyword List has them.
+    static func metadataPreset(_ name: String) throws -> MetadataPreset {
+        guard var p = MetadataPresetStore().named(name) else { throw AgentError.notFound("There's no metadata preset “\(name)” (photon_metadata_presets lists them).") }
+        if !p.keywords.isEmpty { let k = p.keywords.joined(separator: ", "); p.keywords = try KeywordStore().update { $0.take(k) } }
+        return p
     }
 
     static func keywords(_ a: Arguments) throws -> ToolOutput {

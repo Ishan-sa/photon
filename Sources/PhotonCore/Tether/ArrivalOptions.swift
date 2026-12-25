@@ -64,6 +64,27 @@ public struct ArrivalRecipe: Equatable, Sendable {
     public var keywords: [String]
     public var develop: Preset?
     public init(texts: PhotoTexts = PhotoTexts(), keywords: [String] = [], develop: Preset? = nil) { self.texts = texts; self.keywords = keywords; self.develop = develop }
+    public var isEmpty: Bool { texts.isEmpty && keywords.isEmpty && develop == nil }
+
+    /// Import's Apply During Import, on photos already in their place. A photo edited before keeps its edits:
+    /// the develop preset is for the ones that have none. Returns the photos it couldn't be saved for.
+    public func apply(to photos: [URL]) -> [(photo: URL, reason: String)] {
+        guard !isEmpty else { return [] }
+        var failed: [(photo: URL, reason: String)] = []
+        for photo in photos {
+            do {
+                let edits = Sidecar.peek(for: photo)            // (asked first: saving the words keeps what an .xmp says as edits)
+                if !keywords.isEmpty || !texts.isEmpty {
+                    let m = Sidecar.metadata(for: photo) ?? LibraryMetadataXMP.read(photo, companion: nil) ?? LibraryMetadata()
+                    try Sidecar.saveMetadata(MetadataPreset(name: "", texts: texts, keywords: keywords).on(m), for: photo)
+                }
+                if let develop, edits == nil || edits == EditSettings() {
+                    try Sidecar.save(develop.apply(to: try Sidecar.loadOrXMP(for: photo) ?? EditSettings()).fitting(photo), for: photo)
+                }
+            } catch { failed.append((photo, error.localizedDescription)) }
+        }
+        return failed
+    }
 }
 
 /// Both dialogs' settings as they were left.

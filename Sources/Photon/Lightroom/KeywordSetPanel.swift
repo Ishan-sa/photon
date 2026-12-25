@@ -99,6 +99,8 @@ struct KeywordMetadataMenu: View {
         Button((model.painter.isActive(model) ? "✓ " : "") + "Enable Painting") { model.painter.toggle(model) }
             .keyboardShortcut("k", modifiers: [.command, .option]).disabled(!library)
         Divider()
+        Button("Edit Metadata Presets…") { MetadataPresetList.shared.editing = true }
+        Divider()
         MetadataFileItems(model: model)                      // MetadataFileActions.swift
     }
 }

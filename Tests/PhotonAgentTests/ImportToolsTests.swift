@@ -58,6 +58,31 @@ import Testing
         #expect(await cli(["import", c.path, "--only", "nope"], box) != 0)
     }
 
+    @Test func applyDuringImport() async throws {
+        let c = card(), dest = Sandbox.dir().appendingPathComponent("in"), box = Box()
+        #expect(await cli(["metadata-presets", "--save", "Listings", "--creator", "A. Sample", "--keywords", "listing"], box) == 0, "\(box.err)")
+        #expect(await cli(["import", c.path, "--keywords", "harbour"], box) != 0)                      // nothing is copied: nowhere to put them
+        #expect(await cli(["import", c.path, "--to", dest.path, "--metadata-preset", "Nope"], box) != 0)
+        #expect(!FileManager.default.fileExists(atPath: dest.path))
+        let look = try #require(Preset.builtIns.first { $0.apply(to: EditSettings()) != EditSettings() })
+        #expect(await cli(["import", c.path, "--to", dest.path, "--metadata-preset", "listings", "--keywords", "Places > Harbour", "--preset", look.name], box) == 0, "\(box.err)")
+        let r = try JSON.parse(box.out.last!)
+        #expect(r["count"]?.number == 2 && r["notApplied"]?.array?.isEmpty == true)
+        for u in (r["imported"]?.array ?? []).compactMap(\.string).map({ URL(fileURLWithPath: $0) }) {
+            let m = try #require(Sidecar.metadata(for: u))
+            #expect(m.keywords == ["listing", "Harbour"] && m.texts.creator == "A. Sample", "\(m.keywords)")
+            #expect(Sidecar.peek(for: u).map { $0 != EditSettings() } == true)
+        }
+        #expect(KeywordStore().load().tags.contains { $0.name == "Harbour" && $0.parent == "Places" })
+
+        // on photos already there
+        let d = Sandbox.dir(), p = Sandbox.photo(d, "a.jpg").path
+        #expect(await cli(["texts", p, "--preset", "Listings", "--title", "x"], box) != 0)
+        #expect(await cli(["texts", p, "--preset", "Listings"], box) == 0, "\(box.err)")
+        let m = Sidecar.metadata(for: URL(fileURLWithPath: p))
+        #expect(m?.texts == PhotoTexts(creator: "A. Sample") && m?.keywords == ["listing"])
+    }
+
     @Test func mcpImportsByDate() async throws {
         let c = card(), dest = Sandbox.dir()
         let r = try await Sandbox.call("photon_import", ["source": .array([.string(c.path)]), "to": .string(dest.path),

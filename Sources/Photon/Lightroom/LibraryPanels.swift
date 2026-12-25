@@ -131,6 +131,7 @@ struct MetadataPanel: View {
         let m = model.metadata(item.id)
         PanelSection(title: "Metadata") {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                MetadataPresetRow(model: model, item: item)        // MetadataPresetMenus.swift
                 line("File Name", info.fileName)
                 let extras = model.sidecarFiles(item)
                 if !extras.isEmpty { line("Sidecar Files", extras.joined(separator: ", ")) }

@@ -10,10 +10,10 @@ import SwiftUI
 /// Marks (keywords, label, flag, rating, the Quick Collection) change as the pointer passes; the
 /// develop settings, turns and a target collection are written once, when the button is let go.
 @MainActor @Observable final class LibraryPainter {
-    /// The Paint menu, in Lightroom's order (without its metadata presets, which Photon has none of).
+    /// The Paint menu, in Lightroom's order.
     enum Paint: String, CaseIterable, Identifiable {
         case keywords = "Keywords", label = "Label", flag = "Flag", rating = "Rating"
-        case settings = "Settings", rotation = "Rotation", target = "Target Collection"
+        case metadata = "Metadata", settings = "Settings", rotation = "Rotation", target = "Target Collection"
         var id: String { rawValue }
     }
 
@@ -29,6 +29,8 @@ import SwiftUI
     var label = ColorLabel.red
     var flag = PhotoFlag.pick
     var rating = 5
+    /// The metadata preset Metadata puts on.
+    var metadataPreset: String?
     /// The develop preset Settings puts on.
     var preset: UUID?
     var turn = Turn.right
@@ -40,6 +42,8 @@ import SwiftUI
         let order: [URL]
         /// The keywords it paints.
         var names: [String] = []
+        /// The metadata preset it paints.
+        var preset: MetadataPreset?
         var photos: [PhotoItem] = []
         var done: Set<URL> = []
     }
@@ -61,6 +65,7 @@ import SwiftUI
     func problem(erase: Bool) -> String? {
         switch paint {
         case .keywords: LibraryMetadata.parseKeywords(keywords).isEmpty ? "Type the keywords to paint in the toolbar first" : nil
+        case .metadata: MetadataPresetList.shared.named(metadataPreset) == nil ? "Choose the metadata preset to paint in the toolbar first" : nil
         case .settings: erase ? "Develop settings can't be erased: use ⌘Z, or Reset" : presets.contains { $0.id == preset } ? nil : "Choose the preset to paint in the toolbar first"
         default: nil
         }
@@ -76,7 +81,8 @@ import SwiftUI
         if m.isChanging { m.endChange() }
         // (new keywords go in the Keyword List once, before the stroke's own step)
         let names = paint != .keywords ? [] : erase ? LibraryMetadata.parseKeywords(keywords).map { Self.last($0) } : m.keywords.take(keywords, model: m)
-        stroke = Stroke(erase: erase, start: StepClock.now, order: m.visibleItems.map(\.id), names: names)
+        let words = paint == .metadata ? MetadataPresetList.shared.named(metadataPreset).map { erase ? $0 : m.ready($0) } : nil
+        stroke = Stroke(erase: erase, start: StepClock.now, order: m.visibleItems.map(\.id), names: names, preset: words)
         return true
     }
 
@@ -101,6 +107,7 @@ import SwiftUI
         case .label: now.label = s.erase ? .none : label
         case .flag: now.flag = s.erase ? .none : flag
         case .rating: now.rating = s.erase ? 0 : rating
+        case .metadata: if let p = s.preset { now = s.erase ? p.off(was) : p.on(was) }
         case .target where m.collections.target == nil: now.quick = !s.erase
         case .target, .settings, .rotation: return
         }
@@ -119,6 +126,7 @@ import SwiftUI
         case .label: what = s.erase ? "Label erased" : "Painted \(label.label)"
         case .flag: what = s.erase ? "Flag erased" : "Painted \(flag.label)"
         case .rating: what = s.erase ? "Rating erased" : rating == 0 ? "Painted no stars" : "Painted \(String(repeating: "★", count: rating))"
+        case .metadata: what = (s.erase ? "Erased " : "Painted ") + "“\(s.preset?.name ?? "")”"
         case .settings:
             guard let p = presets.first(where: { $0.id == preset }) else { return }
             m.changeEach(Set(ids), label: p.name) { _, e in p.apply(to: e) }
@@ -261,6 +269,8 @@ struct PainterBar: View {
                 }
             }
             .help("The stars to paint; click the last one again for none")
+        case .metadata:
+            MetadataPresetPicker(chosen: $p.metadataPreset, none: "Choose a Preset").labelsHidden().frame(maxWidth: 200)
         case .settings:
             Picker("", selection: $p.preset) {
                 Text("Choose a Preset").tag(UUID?.none)

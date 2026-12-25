@@ -190,6 +190,8 @@ public enum LibraryEdit: Equatable, Sendable {
     case addKeywords([String])
     /// ⇧⌘K: replace the keywords.
     case setKeywords([String])
+    /// The Metadata panel's Preset.
+    case metadataPreset(MetadataPreset)
 
     /// The metadata after this change. `all` is every target's metadata, for the toggles.
     public func apply(to m: LibraryMetadata, all: [LibraryMetadata] = []) -> LibraryMetadata {
@@ -207,6 +209,7 @@ public enum LibraryEdit: Equatable, Sendable {
         case .toggleQuickCollection: m.quick = !(all.isEmpty ? [m] : all).allSatisfy(\.quick)
         case .addKeywords(let k): m.keywords += k
         case .setKeywords(let k): m.keywords = k
+        case .metadataPreset(let p): m = p.on(m)
         }
         return m
     }
@@ -219,6 +222,7 @@ public enum LibraryEdit: Equatable, Sendable {
         case .label, .toggleLabel: "Color Label"
         case .toggleQuickCollection: "Quick Collection"
         case .addKeywords, .setKeywords: "Keywords"
+        case .metadataPreset: "Metadata Preset"
         }
     }
 
@@ -289,6 +293,7 @@ public enum LibraryEdit: Equatable, Sendable {
             text = k.isEmpty ? "No keywords added" : "Keyword\(k.count == 1 ? "" : "s") added: \(k.joined(separator: ", "))"
         case .setKeywords:
             text = result.keywords.isEmpty ? "Keywords removed" : "Keywords set: \(result.keywords.joined(separator: ", "))"
+        case .metadataPreset(let p): text = "Metadata preset “\(p.name)” applied"
         }
         return count > 1 ? "\(text) (\(count) photos)" : text
     }

@@ -58,6 +58,27 @@ extension PhotosAuditSuite {
         m.undoLast()
         check(mark(\.flag)[2] == .none && mark(\.label)[2] == .green, "⌘Z takes back the last one only")
 
+        // a metadata preset: its texts and keywords, and only those come off with ⌥
+        try? MetadataPresetStore().save(MetadataPreset(name: "Studio Work", texts: PhotoTexts(copyright: "© Sample"), keywords: ["studio"]))
+        MetadataPresetList.shared.reload()
+        p.paint = .metadata; p.metadataPreset = nil
+        await click("a.jpg")
+        check(m.metadata(item("a.jpg")!.id).texts.isEmpty, "no metadata preset chosen: nothing painted")
+        p.metadataPreset = "Studio Work"
+        await drag("a.jpg", "c.jpg")
+        check(mark(\.texts.copyright) == ["© Sample", "© Sample", "© Sample", nil] && mark { $0.keywords.contains("studio") } == [true, true, true, false], "a metadata preset on three photos: \(mark(\.keywords))")
+        await drag("a.jpg", "b.jpg", .option)
+        check(mark(\.texts.copyright) == [nil, nil, "© Sample", nil] && mark(\.keywords)[0] == ["Dubai", "pool"], "⌥ takes it off two: \(mark(\.keywords))")
+        m.undoLast(); m.undoLast()
+        check(mark { !$0.texts.isEmpty || $0.keywords.contains("studio") } == [false, false, false, false], "two strokes, two steps back")
+        // the Metadata panel's and the right-click menu's
+        pick("d.jpg")
+        if case .submenu(let l)? = LRContextMenu.photo(m, item("d.jpg")!, place: .grid).first(where: { $0.title == "Metadata Presets" })?.kind, case .action(let run)? = l.first?.kind { run() }
+        let d = m.metadata(item("d.jpg")!.id)
+        check(d.texts.copyright == "© Sample" && d.keywords == ["studio"] && MetadataPresetList.shared.named("studio work")?.isOn(d, texts: m.texts(item("d.jpg")!)) == true, "right-click ▸ Metadata Presets puts it on: \(d.keywords)")
+        m.undoLast()
+        check(m.metadata(item("d.jpg")!.id).texts.isEmpty, "⌘Z takes it off")
+
         // settings and turns are written when the button comes up, one step for all
         if let preset = p.presets.first(where: { $0.apply(to: EditSettings()) != EditSettings() }) {
             p.paint = .settings; p.preset = nil

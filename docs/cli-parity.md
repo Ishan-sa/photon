@@ -209,10 +209,10 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | Open Folder… · Open Photo… · Find… · Enable Filters · ✓ Enable Filters · Clear Filter · Any Flag · Any Label · Any Rating · All Kinds · Picks Only · Picks and Unflagged · Rating % · Unrated · Unrated Only · Rejected · Flagged · Unflagged | `list_photos` | The filters are arguments |
-| Import Photos… · Import… | `photon_import` | |
+| Import Photos… · Import… | `photon_import` | Apply During Import is `preset`, `metadata_preset` and `keywords` |
 | Start Tethered Capture… · Stop Tethered Capture · New Shot… · Trigger Capture · Try Again | `photon_tether` | `capture` and `receive`; `shot` is New Shot. Only for a person at a terminal: macOS may ask for permission. What a pulled cable cut off is named under `missing` and stays on the card |
 | Auto Import Settings… | `photon_watch_folder` | Enable Auto Import, for as long as `seconds` says |
-| Delete Preset | `photon_metadata_presets` | The Metadata menu's Edit Presets… in Tethered Capture's and Auto Import's settings |
+| Edit Metadata Presets… · Edit Presets… · Delete Preset | `photon_metadata_presets` | `photon_texts` with `preset` puts one on photos, as the Metadata panel's Preset does |
 | Sync Through a Folder… · Turn On… · Change… · Sync Now · Pause · Resume · Stop Syncing · Keep This · Put Back · Put This Mac's Edits Back · Bring Them Back · Reset Them Everywhere | `photon_folder_sync` | `on`, `now`, `pause`, `resume`, `stop`, `settle`, `restore`; `now` with `refill` or `resets` answers its two questions. While the app is open, `now` asks it to sync, since it has edits in memory |
 | Import from Lightroom Catalog… · Choose Catalog… · Locate… · Import | `photon_lightroom_catalog` | `inspect` is the window's preview; `write_sidecars` its checkbox; `moved` its Locate… |
 | Export… · Export Picks… · Export with Previous · Export % · × % Presets · Replace Them · Use Unique Names · Skip | `export` | Picks: `list_photos` with `flag` first. `preset` takes several; `video` and `video_quality` are the Video section; `existing` answers the question |
@@ -232,7 +232,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Next Keyword Set · Previous Keyword Set · Edit Set… · Change · Restore Defaults · Delete Set… | `photon_keyword_sets` | `use` picks the set, `apply` puts its keyword `slot` on photos |
 | Set Keyword Shortcut… · Set · Use This as Keyword Shortcut · Toggle Keyword “%” · Toggle Keyword Shortcut | `photon_keyword_shortcut` | |
 | Save Metadata to File · Read Metadata from File | `save_xmp` `read_xmp` | |
-| Enable Painting | `photon_keywords` `photon_label` `photon_flag` `photon_rate` `rotate` `photon_quick_collection` | The Painter puts the same marks, preset or turn on each photo it crosses: give the tool those photos. A preset is `apply_preset`, a collection `collections` |
+| Enable Painting | `photon_keywords` `photon_label` `photon_flag` `photon_rate` `photon_texts` `rotate` `photon_quick_collection` | The Painter puts the same marks, preset or turn on each photo it crosses: give the tool those photos. A preset is `apply_preset`, a collection `collections` |
 | Create Keyword Tag… · Create Keyword Tag Inside “%”… · Edit Keyword Tag… · Move to Top of List · Delete… · Show Photos with this Keyword · Purge Unused Keywords · Import Keywords… · Export Keywords… | `photon_keyword_list` | |
 | Group into Stack · Unstack · Remove from Stack · Split Stack · Move to Top of Stack · Move Up in Stack · Move Down in Stack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `mode`; `collection` for a collection's own stacks. `collapse` and `expand` take the photos: all of a folder's for the last two |
 | Auto-Stack by Capture Time… · Stack | `photon_auto_stack` | `by`: time or bracket; `dry_run` gives the counts the dialog shows |

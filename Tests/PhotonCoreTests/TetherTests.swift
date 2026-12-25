@@ -327,4 +327,41 @@ enum TetherShots {
         #expect(throws: MetadataPresetStore.Failure.self) { try store.delete("Mine") }
         #expect(throws: MetadataPresetStore.Failure.self) { try store.save(MetadataPreset(name: "  ")) }
     }
+
+    @Test func onAPhotoAndOffAgain() {
+        let p = MetadataPreset(name: "Studio", texts: PhotoTexts(creator: "A. Sample", copyright: "© Sample"), keywords: ["Places > Harbour", "boats"])
+        var m = LibraryMetadata(); m.rating = 3; m.keywords = ["Boats", "dusk"]; m.texts = PhotoTexts(title: "Mine", copyright: "old")
+        #expect(!p.isOn(m, texts: m.texts))
+        var q = p; q.keywords = ["Harbour", "boats"]          // as the Keyword List gives them
+        let on = LibraryEdit.metadataPreset(q).apply(to: m)
+        #expect(on.texts == PhotoTexts(title: "Mine", creator: "A. Sample", copyright: "© Sample") && on.rating == 3)
+        #expect(on.keywords == ["Boats", "dusk", "Harbour"], "\(on.keywords)")
+        #expect(p.isOn(on, texts: on.texts) && q.isOn(on, texts: on.texts))
+        #expect(!MetadataPreset(name: "Empty").isOn(on, texts: on.texts))
+        // taken off: only what's still the preset's
+        var later = on; later.texts.creator = "Someone else"
+        let off = p.off(later)
+        #expect(off.keywords == ["dusk"] && off.texts == PhotoTexts(title: "Mine", creator: "Someone else"))
+    }
+
+    @Test func applyDuringImport() throws {
+        let d = TetherShots.folder()
+        let photos = try ["a.jpg", "b.jpg", "c.jpg"].map { n in let u = d.appendingPathComponent(n); try TetherShots.picture(n).write(to: u); return u }
+        var mine = EditSettings(); mine.light.contrast = 20
+        try Sidecar.save(mine, for: photos[1])                 // edited before
+        var had = LibraryMetadata(); had.rating = 4; had.keywords = ["dusk"]
+        try Sidecar.saveMetadata(had, for: photos[2])          // only rated
+        var look = EditSettings(); look.light.exposure = 0.5
+        let preset = Preset(name: "Bright", from: look, groups: Set(PresetGroup.allCases))
+        #expect(ArrivalRecipe().isEmpty && ArrivalRecipe().apply(to: photos).isEmpty && Sidecar.peek(for: photos[0]) == nil)
+        let r = ArrivalRecipe(texts: PhotoTexts(creator: "A. Sample"), keywords: ["boats"], develop: preset)
+        #expect(r.apply(to: photos).isEmpty)
+        #expect(photos.map { Sidecar.metadata(for: $0)?.keywords ?? [] } == [["boats"], ["boats"], ["dusk", "boats"]])
+        #expect(photos.allSatisfy { Sidecar.metadata(for: $0)?.texts.creator == "A. Sample" } && Sidecar.metadata(for: photos[2])?.rating == 4)
+        #expect(photos.map { Sidecar.peek(for: $0)?.light.exposure } == [0.5, 0, 0.5] && Sidecar.peek(for: photos[1])?.light.contrast == 20)
+        // one that can't be saved is named, and the others go on
+        try Data("{".utf8).write(to: Sidecar.url(for: photos[0]))
+        let failed = r.apply(to: photos)
+        #expect(failed.map(\.photo) == [photos[0]] && Sidecar.metadata(for: photos[2])?.keywords == ["dusk", "boats"])
+    }
 }

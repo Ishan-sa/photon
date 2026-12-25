@@ -137,6 +137,8 @@ enum LRContextMenu {
                 .divider,
                 .action("Auto-Stack by Capture Time…", enabled: m.canStack && m.items.count > 1) { p(); m.openAutoStack() },
             ]),
+            .menu("Metadata Presets", MetadataPresetList.shared.presets.map { q in .action(q.name) { p(); m.applyMetadataPreset(q) } }
+                + (MetadataPresetList.shared.presets.isEmpty ? [] : [.divider]) + [.action("Edit Metadata Presets…") { MetadataPresetList.shared.editing = true }]),
             gps(m, item, prepare: p, count: count),
             .action("Create Virtual Copy  (⌘')") { p(); m.whenSourceReady { m.createVirtualCopy() } },
             .divider,

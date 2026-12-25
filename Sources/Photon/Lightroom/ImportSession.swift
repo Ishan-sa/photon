@@ -57,6 +57,25 @@ final class ImportSession {
     var skipDuplicates = UserDefaults.standard.object(forKey: "import.skipDuplicates") as? Bool ?? true {
         didSet { Self.defaults.set(skipDuplicates, forKey: "import.skipDuplicates"); refreshDuplicates() }
     }
+    /// Apply During Import: a develop preset, a metadata preset and keywords for every photo brought in.
+    var developPreset = UserDefaults.standard.string(forKey: "import.developPreset").flatMap(UUID.init) {
+        didSet { Self.defaults.set(developPreset?.uuidString, forKey: "import.developPreset") }
+    }
+    var metadataPreset = UserDefaults.standard.string(forKey: "import.metadataPreset") {
+        didSet { Self.defaults.set(metadataPreset, forKey: "import.metadataPreset") }
+    }
+    var keywords = UserDefaults.standard.string(forKey: "import.keywords") ?? "" {
+        didSet { Self.defaults.set(keywords, forKey: "import.keywords") }
+    }
+    var developPresets: [Preset] { Preset.builtIns + PresetLibrary.shared.presets }
+
+    /// What Apply During Import puts on the photos; the keywords join the Keyword List.
+    private func recipe(_ model: LibraryModel) -> ArrivalRecipe {
+        let p = MetadataPresetList.shared.named(metadataPreset).map(model.ready)
+        return ArrivalRecipe(texts: p?.texts ?? PhotoTexts(), keywords: (p?.keywords ?? []) + (LibraryMetadata.parseKeywords(keywords).isEmpty ? [] : model.keywords.take(keywords, model: model)),
+                             develop: developPresets.first { $0.id == developPreset })
+    }
+
     /// Append to the photos already open instead of showing only the imported ones.
     var addToOpen = false
     /// Recently used source folders, newest first.
@@ -184,12 +203,30 @@ final class ImportSession {
         guard canImport else { return }
         let list = chosen
         let merge = addToOpen
+        let recipe = recipe(model)
+        model.flushSaves()
         guard copy, let dest = destination else {
-            finish(model, urls: list.map(\.master), merge: merge, note: nil)
-            done()
+            let urls = list.map(\.master)
+            guard !recipe.isEmpty else {
+                finish(model, urls: urls, merge: merge, note: nil)
+                done()
+                return
+            }
+            // (added to the open photos: those that are open already stay as they are)
+            let open = merge ? Set(model.items.map { CollectionLibrary.key($0.master) }) : []
+            running = true
+            problem = nil
+            progress = (0, 0)
+            Task.detached(priority: .userInitiated) {
+                let failed = recipe.apply(to: urls.filter { !open.contains(CollectionLibrary.key($0)) })
+                await MainActor.run {
+                    self.running = false
+                    self.finish(model, urls: urls, merge: merge, note: Self.unsaved(failed))
+                    done()
+                }
+            }
             return
         }
-        model.flushSaves()
         running = true
         problem = nil
         let plan = PhotoImporter.plan(list, options: options)
@@ -198,6 +235,7 @@ final class ImportSession {
             let r = PhotoImporter.perform(plan) { d, t in
                 Task { @MainActor in self.progress = (d, t) }
             }
+            let failed = recipe.apply(to: r.imported)
             await MainActor.run {
                 self.running = false
                 var notes: [String] = []
@@ -207,6 +245,7 @@ final class ImportSession {
                 if !r.failures.isEmpty {
                     notes.append("\(r.failures.count) couldn't be copied: " + r.failures.prefix(5).map { "\($0.source.lastPathComponent) (\($0.reason))" }.joined(separator: "; "))
                 }
+                if let n = Self.unsaved(failed) { notes.append(n) }
                 // nothing new (all duplicates): show the copies already there
                 let urls = r.imported.isEmpty ? r.duplicates : r.imported
                 if urls.isEmpty {
@@ -220,6 +259,11 @@ final class ImportSession {
                 done()
             }
         }
+    }
+
+    private static func unsaved(_ failed: [(photo: URL, reason: String)]) -> String? {
+        failed.isEmpty ? nil : "\(failed.count) came in, but the keywords, metadata or develop settings couldn't be saved: "
+            + failed.prefix(5).map { "\($0.photo.lastPathComponent) (\($0.reason))" }.joined(separator: "; ")
     }
 
     private func finish(_ model: LibraryModel, urls: [URL], merge: Bool, note: String?) {
@@ -295,6 +339,7 @@ final class ImportSession {
 ///   --import-only a.ARW,b    check only these   --import-uncheck a.ARW,b   uncheck these
 ///   --import-keys "cmd+d cmd+a"  key presses sent to the sheet (as --lr-keys)
 ///   --import-clicks "a.JPG shift:c.JPG"   clicks on photos' cells (shift: a ⇧-click range)
+///   --import-develop "Name"  --import-metadata "Name"  --import-keywords "a, b"   Apply During Import
 ///   --import-snapshot out.png   the window with the sheet (out.sheet.png is the sheet alone)
 ///   --import-run                press Import, then print what the window shows
 enum ImportHarness {
@@ -314,6 +359,8 @@ enum ImportHarness {
         s.skipDuplicates = !a.contains("--import-allow-duplicates")
         s.addToOpen = a.contains("--import-merge")
         if value("--import-sort") == "name" { s.sort = .name } else { s.sort = .captureTime }
+        s.developPreset = value("--import-develop").flatMap { n in s.developPresets.first { $0.name == n }?.id }
+        s.metadataPreset = value("--import-metadata"); s.keywords = value("--import-keywords") ?? ""
         let paths = src.split(separator: ",").map { URL(fileURLWithPath: String($0)) }
         var dir: ObjCBool = false
         let isFolder = paths.count == 1 && FileManager.default.fileExists(atPath: paths[0].path, isDirectory: &dir) && dir.boolValue
@@ -327,6 +374,7 @@ enum ImportHarness {
         if let keys = value("--import-keys") {
             try? await Task.sleep(for: .milliseconds(500))
             let sheet = NSApp.windows.first { $0.sheetParent != nil && $0.isVisible }
+            print("import: the cursor is in a field: \(sheet?.firstResponder is NSTextView)")
             for k in keys.split(separator: " ") {
                 LibraryHarness.press(String(k), in: sheet)
                 try? await Task.sleep(for: .milliseconds(200))
