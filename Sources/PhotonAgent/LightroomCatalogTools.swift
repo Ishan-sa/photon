@@ -20,6 +20,7 @@ enum LightroomCatalogTools {
         ("folders", \.folders, "the catalog's folders, so that smart collections look in them"),
         ("collections", \.collections, "collections and collection sets"),
         ("smart_collections", \.smartCollections, "smart collections"),
+        ("publish_services", \.publishServices, "publish services: a Hard Drive one as Photon's own with its folder, settings and what's published; others as collections"),
         ("keywords", \.keywords, "the Keyword List with its nesting and synonyms"),
         ("marks", \.marks, "stars, flags, colour labels, keywords, titles, captions, copyright, locations (needs write_sidecars)"),
         ("develop", \.develop, "develop settings (needs write_sidecars)"),
@@ -121,7 +122,8 @@ enum LightroomCatalogTools {
             "inCatalog": .object(["photos": n(r.photos), "virtualCopies": n(r.virtualCopies), "folders": n(r.folders.count),
                                   "collections": n(catalog.collections.count), "keywords": n(catalog.keywords.count)]),
             "library": .object(["collections": n(r.collections), "collectionSets": n(r.sets), "smartCollections": n(r.smartCollections),
-                                "photosInCollections": n(r.collectionPhotos), "keywords": n(r.keywords)]),
+                                "photosInCollections": n(r.collectionPhotos), "publishServices": n(r.publishServices),
+                                "publishedFolders": n(r.publishFolders), "alreadyPublished": n(r.publishedPhotos), "keywords": n(r.keywords)]),
             "missingPhotos": n(r.missingPhotos),
             "missingFolders": .array(r.missingFolders.map { f in
                 var x: [String: JSON] = ["path": .string(f.path), "photos": n(f.photos)]

@@ -133,6 +133,7 @@ final class LightroomCatalogSession: Identifiable {
                 // (the open folders' sidecars are watched: edits and copies show by themselves)
                 model.reloadLibraryMetadata()
                 model.collections.refresh(model)
+                model.publish.refresh(model)
                 switch r {
                 case .success(let p): self.report = p; self.stage = .done
                 case .failure(let e): self.problem = e.localizedDescription; self.stage = .ready

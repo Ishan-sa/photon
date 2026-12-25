@@ -6,6 +6,8 @@ import ImageIO
 public struct LightroomImportOptions: Sendable, Equatable {
     // kept in Photon's library folder
     public var folders = true, collections = true, smartCollections = true, keywords = true
+    /// Publish services: a Hard Drive one as Photon's own, others as collections.
+    public var publishServices = true
     /// Photon keeps what belongs to a photo (edits, stars, titles, virtual copies…) in a small file beside it. Off
     /// until the person says yes: nothing is written into the photo folders.
     public var writeSidecars = false
@@ -41,6 +43,8 @@ public struct LightroomImportReport: Sendable, Equatable {
     public var edited = 0, marked = 0, copies = 0, snapshots = 0, stacks = 0
     // and into the library
     public var collections = 0, sets = 0, smartCollections = 0, collectionPhotos = 0, keywords = 0
+    /// `publishedPhotos`: already published by Lightroom, and still so in Photon.
+    public var publishServices = 0, publishFolders = 0, publishedPhotos = 0
     /// Changed in both programs since the last import: Photon's stayed.
     public var kept = 0
     /// Photos (and virtual copies) that already have all of it.
@@ -72,12 +76,15 @@ struct LightroomLedger: Codable {
     struct Collection: Codable { var id: UUID; var photos: [String] = [] }
     struct Catalog: Codable {
         var photos: [String: Photo] = [:], collections: [String: Collection] = [:], keywords: Set<String> = []
+        /// Publish services and their folders.
+        var published: [String: Collection] = [:]
         init() {}
         init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             photos = (try? c.decodeIfPresent([String: Photo].self, forKey: .photos)) ?? [:]
             collections = (try? c.decodeIfPresent([String: Collection].self, forKey: .collections)) ?? [:]
             keywords = (try? c.decodeIfPresent(Set<String>.self, forKey: .keywords)) ?? []
+            published = (try? c.decodeIfPresent([String: Collection].self, forKey: .published)) ?? [:]
         }
     }
     var version = 1
@@ -89,12 +96,12 @@ struct LightroomLedger: Codable {
 public final class LightroomImporter {
     public let catalog: LightroomCatalog
     public let options: LightroomImportOptions
-    private let library: URL
-    private var report = LightroomImportReport()
-    private var ledger = LightroomLedger.Catalog()
-    private var dropped: [String: Int] = [:], approximate: [String: Int] = [:]
+    let library: URL
+    var report = LightroomImportReport()
+    var ledger = LightroomLedger.Catalog()
+    var dropped: [String: Int] = [:], approximate: [String: Int] = [:]
     /// Each photo of the catalog as Photon knows it, once found.
-    private var places: [Int64: URL] = [:]
+    private(set) var places: [Int64: URL] = [:]
     private var tags: [Int64: String] = [:]
     private var touched = Set<String>()
 
@@ -457,14 +464,16 @@ public final class LightroomImporter {
             let store = KeywordStore(folder: library)
             if dryRun { var l = store.load(); keywords(&l) } else { try store.update { keywords(&$0) } }
         }
-        if options.folders || options.collections || options.smartCollections {
+        let services = servicesAsCollections()
+        if options.folders || options.collections || options.smartCollections || !services.isEmpty {
             let store = CollectionStore(folder: library)
             // (a library never saved is made by its first look, so a try works on the one it would get)
             if dryRun {
                 var l = FileManager.default.fileExists(atPath: store.file.path) ? store.load() : .withDefaults()
-                collections(&l, dryRun: true)
-            } else { try store.update { collections(&$0, dryRun: false) } }
+                collections(&l, services)
+            } else { try store.update { collections(&$0, services) } }
         }
+        try publishServices(dryRun: dryRun)
     }
 
     private func keywords(_ list: inout KeywordList) {
@@ -488,9 +497,11 @@ public final class LightroomImporter {
         for k in catalog.keywords { add(k, depth: 0) }
     }
 
-    private func collections(_ lib: inout CollectionLibrary, dryRun: Bool) {
+    /// `services`: publish services that come as collections (always, whatever else was asked for).
+    private func collections(_ lib: inout CollectionLibrary, _ services: [LightroomCatalog.Collection]) {
+        let all = catalog.collections + services
         if options.folders { lib.noteFolders(Set(places.values.map { VirtualCopy.master(of: $0).deletingLastPathComponent() }).sorted { $0.path < $1.path }) }
-        let byID = Dictionary(catalog.collections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         /// The Photon collection for each of Lightroom's; nil: deleted in Photon, or left out.
         var made: [Int64: UUID?] = [:]
         func add(_ c: LightroomCatalog.Collection, depth: Int) -> UUID? {
@@ -504,7 +515,7 @@ public final class LightroomImporter {
             case .smart: kind = .smart
             case .collection, .creation: break
             }
-            guard kind == .set || (kind == .smart ? options.smartCollections : options.collections) else { return nil }
+            guard c.id < 0 || (kind == .set ? options.collections || options.smartCollections : kind == .smart ? options.smartCollections : options.collections) else { return nil }
             let key = String(c.id)
             if let known = ledger.collections[key] {
                 let id = lib[known.id] == nil ? nil : known.id
@@ -544,7 +555,7 @@ public final class LightroomImporter {
             made[c.id] = id
             return id
         }
-        for c in catalog.collections {
+        for c in all {
             guard let id = add(c, depth: 0), lib[id]?.kind == .collection else { continue }
             var known = ledger.collections[String(c.id)] ?? .init(id: id)
             var had = Set(known.photos)
@@ -560,12 +571,12 @@ public final class LightroomImporter {
     private func extras() {
         let x = catalog.extras
         if x.historySteps > 0 { dropped["History steps", default: 0] += x.historySteps }
-        if x.publishedCollections > 0 { dropped["Published collections", default: 0] += x.publishedCollections }
+        if x.publishedCollections > 0, !options.publishServices { dropped["Published collections", default: 0] += x.publishedCollections }
         if x.collectionStacks > 0 { dropped["Stacks inside collections", default: 0] += x.collectionStacks }
         let left = x.faces - catalog.faces.values.reduce(0) { $0 + $1.count }
         if left > 0 { dropped["Faces without a name (People finds them again)", default: 0] += left }
-        if !options.writeSidecars, options.collections {
-            let out = Set(catalog.collections.filter { $0.kind != .quick }.flatMap(\.photos)), copies = catalog.photos.filter { $0.master != nil && out.contains($0.id) && places[$0.id] == nil }.count
+        if !options.writeSidecars, options.collections || options.publishServices {
+            let out = Set((options.collections ? catalog.collections.filter { $0.kind != .quick } : []).flatMap(\.photos) + (options.publishServices ? catalog.publishServices.flatMap(\.folders) : []).flatMap(\.photos)), copies = catalog.photos.filter { $0.master != nil && out.contains($0.id) && places[$0.id] == nil }.count
             if copies > 0 { dropped["Virtual copies in collections (they need the files beside the photos)", default: 0] += copies }
         }
     }

@@ -48,6 +48,25 @@ import Testing
         #expect(try Sidecar.load(for: a)?.light.exposure == 0.5)
     }
 
+    @Test func publishServices() async throws {
+        let d = Sandbox.dir(), site = d.appendingPathComponent("Site", isDirectory: true)
+        try FileManager.default.createDirectory(at: site.appendingPathComponent("Homes"), withIntermediateDirectories: true)
+        let a = Sandbox.photo(d, "harbour.jpg"), name = "Site \(UUID().uuidString.prefix(6))"
+        try FileManager.default.copyItem(at: a, to: site.appendingPathComponent("Homes/harbour.jpg"))
+        let c = try LightroomSampleCatalog(d.appendingPathComponent("Sample.lrcat"))
+        let i = try c.photo(try c.folder(try c.root(d)), "harbour.jpg", size: (96, 64))
+        let s = try c.publishService(name, "exportServiceProvider = \"com.adobe.ag.export.file\", export_destinationPathPrefix = \"\(site.path)\", format = \"JPEG\",")
+        try c.published("Homes", in: s, images: [i], files: [i: site.appendingPathComponent("Homes/harbour.jpg").path])
+        c.close()
+        let box = Box()
+        #expect(await cli(["lightroom-catalog", "import", c.url.path, "--without", "publish_services"], box) == 0, "\(box.err)")
+        #expect(PublishStore().load().find(name) == nil)
+        #expect(await cli(["lightroom-catalog", "import", c.url.path, "--only", "publish_services"], box) == 0, "\(box.err)")
+        let r = try JSON.parse(box.out.last!)
+        #expect(r["library"]?["publishServices"] == 1 && r["library"]?["publishedFolders"] == 1 && r["library"]?["alreadyPublished"] == 1)
+        #expect(PublishStore().load().find(name)?.folders.find("Homes")?.photos == [CollectionLibrary.key(a)])
+    }
+
     @Test func partsAndMistakes() async throws {
         let d = Sandbox.dir()
         let a = Sandbox.photo(d, "harbour.jpg")

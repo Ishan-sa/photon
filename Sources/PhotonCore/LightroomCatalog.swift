@@ -107,6 +107,7 @@ public final class LightroomCatalog: @unchecked Sendable {
     public let roots: [Root]
     public let photos: [Photo]
     public let collections: [Collection]
+    public let publishServices: [PublishService]
     public let keywords: [Keyword]
     /// Photo → its keywords.
     public let photoKeywords: [Int64: [Int64]]
@@ -221,6 +222,7 @@ public final class LightroomCatalog: @unchecked Sendable {
             collections.append(Collection(id: id, name: name, kind: k, parent: r.int(3), photos: members[id] ?? [], rules: rules[id]))
         }
         self.collections = collections
+        publishServices = try Self.publishServices(db)
 
         var synonyms: [Int64: [String]] = [:]
         try db.read("AgLibraryKeywordSynonym", ["keyword", "name"], "ORDER BY id_local") { r in if let k = r.int(0), let n = r.text(1) { synonyms[k, default: []].append(n) } }
@@ -276,7 +278,7 @@ public final class LightroomCatalog: @unchecked Sendable {
         }
         self.faces = faces
         extras = Extras(historySteps: db.count("Adobe_libraryImageDevelopHistoryStep"),
-                        publishedCollections: db.count("AgLibraryPublishedCollection", db.has("AgLibraryPublishedCollection", "creationId") ? "WHERE creationId NOT LIKE '%group%'" : ""),
+                        publishedCollections: db.count("AgLibraryPublishedCollection", db.has("AgLibraryPublishedCollection", "creationId") ? "WHERE creationId NOT LIKE '%group%' AND creationId NOT LIKE '%.service.connection'" : ""),
                         collectionStacks: db.count("AgLibraryCollectionStack"), faces: db.count("AgLibraryFace"))
     }
 

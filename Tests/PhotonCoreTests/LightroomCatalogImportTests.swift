@@ -34,6 +34,96 @@ import UniformTypeIdentifiers
         var files: [String] { (FileManager.default.enumerator(atPath: photos.path)?.allObjects as? [String] ?? []).sorted() }
     }
 
+    /// Publish services: a Hard Drive one goes on in Photon, with what Lightroom has published; others come as collections.
+    @Test func publishServices() async throws {
+        let p = try Place(), c = p.catalog, site = p.base.appendingPathComponent("Website", isDirectory: true), out = site.appendingPathComponent("Clients/Maple", isDirectory: true)
+        let f = try c.folder(try c.root(p.photos))
+        var id: [String: Int] = [:], url: [String: URL] = [:]
+        for n in ["a", "b", "c", "d", "e"] { url[n] = try p.jpeg("\(n).jpg"); id[n] = try c.photo(f, "\(n).jpg", rating: n == "a" ? 5 : 0, size: (60, 40)) }
+        for n in ["a", "b", "e"] { _ = try p.jpeg("\(n).jpg", in: out) }
+        let theirs = try Data(contentsOf: out.appendingPathComponent("a.jpg"))
+        let drive = try c.publishService("Website", """
+            LR_exportServiceProvider = "com.adobe.ag.export.file", LR_export_destinationType = "specificFolder", LR_export_destinationPathPrefix = "\(site.path)", LR_format = "JPEG", LR_jpeg_quality = 0.8, \
+            LR_size_doConstrain = true, LR_size_resizeType = "longEdge", LR_size_maxWidth = 2000, LR_size_maxHeight = 2000, LR_size_units = "pixels", LR_size_doNotEnlarge = true, LR_export_colorSpace = "AdobeRGB", \
+            LR_outputSharpeningOn = true, LR_outputSharpeningMedia = "screen", LR_outputSharpeningLevel = 3, LR_useWatermark = true, password = "hunter2",
+            """)
+        let clients = try c.published("Clients", in: drive, kind: "com.adobe.ag.library.group")
+        // d's file isn't there, e's is said to be somewhere else, c was never published
+        try c.published("Maple", in: clients, images: [id["c"]!, id["a"]!, id["b"]!, id["d"]!, id["e"]!],
+                        files: [id["a"]!: out.appendingPathComponent("a.jpg").path, id["b"]!: String?.none, id["d"]!: out.appendingPathComponent("d.jpg").path, id["e"]!: "/Elsewhere/e.jpg"], modified: [id["b"]!])
+        try c.published("Stars", in: drive, rules: "{ criteria = \"rating\", operation = \">=\", value = 4, }, combine = \"intersect\",")
+        let web = try c.publishService("My Gallery", "exportServiceProvider = \"com.example.gallery\", token = \"hunter2\", LR_format = \"JPEG\",")
+        let album = try c.published("Album", in: web, images: [id["b"]!, id["a"]!], files: [id["a"]!: "https://example.com/1"])
+        let raw = try c.publishService("Originals", "exportServiceProvider = \"com.adobe.ag.export.file\", export_destinationPathPrefix = \"\(site.path)\", format = \"ORIGINAL\",")
+        try c.published("Photos", in: raw, images: [id["a"]!])
+        c.close()
+
+        let tried = try p.run(dry: true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: p.library.path).isEmpty)
+        var r = try p.run()
+        r.tried = true
+        #expect(r == tried)
+        #expect(r.publishServices == 1 && r.publishFolders == 2 && r.publishedPhotos == 2 && r.sets == 2 && r.collections == 2 && r.collectionPhotos == 3)
+        let said = Dictionary(uniqueKeysWithValues: (r.approximate + r.dropped).map { ($0.name, $0.count) })
+        #expect(said["Published photos whose files aren't there (Publish makes them again)"] == 2 && said["Publish services' watermarks"] == 1 && said["Publish services (check their export settings)"] == 1)
+        #expect(said["Publish services to websites and plug-ins (as plain collections)"] == 1 && said["Publish services for originals, DNG or PSD files (as plain collections)"] == 1 && said["Published collections"] == nil)
+
+        let lib = CollectionStore(folder: p.library).load()
+        #expect(lib.find("My Gallery/Album")?.photos == ["b", "a"].map { CollectionLibrary.key(url[$0]!) } && lib.find("Originals/Photos")?.photos.count == 1 && lib.find("Website") == nil)
+        let store = PublishStore(folder: p.library)
+        #expect(store.load().services.map(\.name) == ["Website"])
+        let s = try #require(store.load().services.first), maple = try #require(s.folders.find("Clients/Maple"))
+        #expect(s.root.path == site.path && s.options.quality == 80 && s.options.resize == .longEdge && s.options.resizeValue == 2000 && s.options.colorProfile == .adobeRGB && !s.options.enlarge)
+        #expect(s.options.sharpening == OutputSharpening(.screen, .high) && s.options.watermark == nil)
+        #expect(maple.photos == ["c", "a", "b", "d", "e"].map { CollectionLibrary.key(url[$0]!) } && s.folders.find("Stars")?.kind == .smart)
+        for n in try FileManager.default.contentsOfDirectory(atPath: p.library.path) {
+            let text = String(decoding: try Data(contentsOf: p.library.appendingPathComponent(n)), as: UTF8.self)
+            #expect(!text.contains("hunter2"), "\(n) keeps a sign-in")
+        }
+
+        func names(_ l: [PhotoItem]) -> [String] { l.map(\.master.lastPathComponent).sorted() }
+        var st = Publisher.status(maple.id, in: s)
+        #expect(names(st.published) == ["a.jpg"] && names(st.modified) == ["b.jpg"] && names(st.new) == ["c.jpg", "d.jpg", "e.jpg"] && st.removed.isEmpty)
+        // publishing leaves what's up to date alone, and never writes over a file that isn't known to be the photo's
+        let e = try Data(contentsOf: out.appendingPathComponent("e.jpg"))
+        let done = try await Publisher.publish(maple.id, store: store)
+        #expect(done.added == 3 && done.updated == 1 && done.failed.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).sorted() == ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e 2.jpg", "e.jpg"])
+        #expect(try Data(contentsOf: out.appendingPathComponent("a.jpg")) == theirs && Data(contentsOf: out.appendingPathComponent("e.jpg")) == e)
+
+        // again: nothing twice, what was deleted in Photon stays deleted, and new photos come
+        let again = try p.run()
+        #expect(again.publishServices + again.publishFolders + again.publishedPhotos + again.collections + again.sets + again.collectionPhotos == 0 && again.approximate.isEmpty)
+        let sample = try LightroomSampleCatalog(adding: c.url)
+        try sample.insert("AgLibraryPublishedCollectionImage", ["collection": .int(album), "image": .int(id["c"]!)])
+        sample.close()
+        try store.update { $0[s.id]!.folders.delete(maple.id) }
+        let third = try p.run()
+        #expect(third.collectionPhotos == 1 && third.publishFolders == 0 && store.load()[s.id]?.folders.find("Clients/Maple") == nil)
+        try store.update { $0[s.id] = nil }
+        #expect(try p.run().publishServices == 0 && store.load().services.isEmpty)
+    }
+
+    /// A published file that is one of the photos themselves is never taken for a copy: it would go to the Trash.
+    @Test func aPhotoIsNeverAPublishedFile() throws {
+        let p = try Place(), c = p.catalog, dir = p.photos.appendingPathComponent("May", isDirectory: true)
+        let a = try p.jpeg("a.jpg", in: dir), ia = try c.photo(try c.folder(try c.root(p.photos), "May/"), "a.jpg", size: (60, 40))
+        let s = try c.publishService("Back", "exportServiceProvider = \"com.adobe.ag.export.file\", export_destinationType = \"specificFolder\", export_destinationPathPrefix = \"\(p.photos.path)\", format = \"JPEG\",")
+        try c.published("May", in: s, images: [ia], files: [ia: a.path])
+        c.close()
+        let r = try p.run()
+        #expect(r.publishServices == 1 && r.publishedPhotos == 0)
+        let made = try #require(PublishStore(folder: p.library).load().services.first)
+        #expect(made.published.isEmpty)
+        // left out, everything stays in Lightroom and is counted
+        let q = try Place(), k = q.catalog
+        let t = try k.publishService("Back", "exportServiceProvider = \"com.adobe.ag.export.file\",")
+        try k.published("May", in: t)
+        k.close()
+        let none = try q.run { $0.publishServices = false }
+        #expect(none.dropped.map(\.name) == ["Published collections"] && none.dropped.first?.count == 1 && !FileManager.default.fileExists(atPath: PublishStore(folder: q.library).file.path))
+    }
+
     @Test func bringsEverythingOver() throws {
         let p = try Place(), c = p.catalog
         let a = try p.jpeg("May/a.jpg"), b = try p.jpeg("May/b.jpg"), t = try p.jpeg("May/turned.jpg", orientation: 1)

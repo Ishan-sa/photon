@@ -24,6 +24,13 @@ public final class LightroomSampleCatalog {
         }
     }
 
+    /// One made before, to change it.
+    public init(adding url: URL) throws {
+        self.url = url
+        next = 100_000
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { throw CocoaError(.fileReadUnknown) }
+    }
+
     deinit { close() }
     public func close() { if let db { sqlite3_close_v2(db) }; db = nil }
     public private(set) var rootKeyword = 0
@@ -41,7 +48,10 @@ public final class LightroomSampleCatalog {
         ("AgLibraryCollection", "creationId NOT NULL DEFAULT '', genealogy NOT NULL DEFAULT '', imageCount, name NOT NULL DEFAULT '', parent INTEGER, systemOnly NOT NULL DEFAULT ''"),
         ("AgLibraryCollectionContent", "collection INTEGER NOT NULL DEFAULT 0, content, owningModule"),
         ("AgLibraryCollectionImage", "collection INTEGER NOT NULL DEFAULT 0, image INTEGER NOT NULL DEFAULT 0, pick NOT NULL DEFAULT 0, positionInCollection"),
-        ("AgLibraryPublishedCollection", "creationId NOT NULL DEFAULT '', name NOT NULL DEFAULT '', parent INTEGER"),
+        ("AgLibraryPublishedCollection", "creationId NOT NULL DEFAULT '', name NOT NULL DEFAULT '', parent INTEGER, isDefaultCollection, remoteCollectionId"),
+        ("AgLibraryPublishedCollectionContent", "collection INTEGER NOT NULL DEFAULT 0, content, owningModule"),
+        ("AgLibraryPublishedCollectionImage", "collection INTEGER NOT NULL DEFAULT 0, image INTEGER NOT NULL DEFAULT 0, pick NOT NULL DEFAULT 0, positionInCollection"),
+        ("AgRemotePhoto", "id_global, collection INTEGER NOT NULL DEFAULT 0, developSettingsDigest, photo INTEGER NOT NULL DEFAULT 0, photoNeedsUpdating DEFAULT 2, remoteId, url"),
         ("AgLibraryKeyword", "id_global, genealogy NOT NULL DEFAULT '', includeOnExport INTEGER NOT NULL DEFAULT 1, includeParents INTEGER NOT NULL DEFAULT 1, includeSynonyms INTEGER NOT NULL DEFAULT 1, keywordType, lc_name, name, parent INTEGER"),
         ("AgLibraryKeywordImage", "image INTEGER NOT NULL DEFAULT 0, tag INTEGER NOT NULL DEFAULT 0"),
         ("AgLibraryKeywordSynonym", "keyword INTEGER NOT NULL DEFAULT 0, lc_name, name"),
@@ -174,6 +184,26 @@ public final class LightroomSampleCatalog {
     public func collection(_ name: String, kind: String = "com.adobe.ag.library.collection", in parent: Int? = nil, system: Bool = false, images: [Int] = []) throws -> Int {
         let id = try insert("AgLibraryCollection", ["creationId": .text(kind), "name": .text(name), "parent": parent.map { .int($0) } ?? .null, "systemOnly": .text(system ? "1.0" : "0.0")])
         for (n, i) in images.enumerated() { try insert("AgLibraryCollectionImage", ["collection": .int(id), "image": .int(i), "positionInCollection": .text(String(format: "%04d", n))]) }
+        return id
+    }
+
+    /// A publish service. `settings`: the inside of the Lua table.
+    @discardableResult
+    public func publishService(_ name: String, _ settings: String) throws -> Int {
+        let id = try insert("AgLibraryPublishedCollection", ["creationId": .text("com.adobe.ag.export.service.connection"), "name": .text(name)])
+        try insert("AgLibraryPublishedCollectionContent", ["collection": .int(id), "owningModule": .text("com.adobe.ag.export"), "content": .text("s = { \(settings) }")])
+        return id
+    }
+
+    /// A published collection. `files`: what's been published of its photos (nil: there, without a file named).
+    @discardableResult
+    public func published(_ name: String, in parent: Int, kind: String = "com.adobe.ag.library.collection", rules: String? = nil, images: [Int] = [], files: [Int: String?] = [:], modified: Set<Int> = []) throws -> Int {
+        let id = try insert("AgLibraryPublishedCollection", ["creationId": .text(rules == nil ? kind : "com.adobe.ag.library.smart_collection"), "name": .text(name), "parent": .int(parent)])
+        if let rules { try insert("AgLibraryPublishedCollectionContent", ["collection": .int(id), "owningModule": .text("ag.library.smart_collection"), "content": .text("s = { \(rules) }")]) }
+        for (n, i) in images.enumerated() { try insert("AgLibraryPublishedCollectionImage", ["collection": .int(id), "image": .int(i), "positionInCollection": .text(String(format: "%04d", n))]) }
+        for (i, f) in files.sorted(by: { $0.key < $1.key }) {
+            try insert("AgRemotePhoto", ["collection": .int(id), "photo": .int(i), "remoteId": f.map { .text($0) } ?? .text(String(i)), "photoNeedsUpdating": .real(modified.contains(i) ? 1 : 0)])
+        }
         return id
     }
 

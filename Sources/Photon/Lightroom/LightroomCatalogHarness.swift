@@ -64,7 +64,7 @@ enum LightroomCatalogHarness {
         let one = try c.photo(f, "boat1.jpg", rating: 5, pick: 1, label: "Red", develop: "Exposure2012 = 1.2, Contrast2012 = 40, Saturation = -100", size: size, xmp: LightroomSampleCatalog.xmp(title: "Harbour at dusk", creator: "Sam"))
         let two = try c.photo(f, "boat2.jpg", rating: 3, develop: "Vibrance = 60, PointColors = { \"x\" }, LensBlur = { Active = true }", size: size)
         let three = try c.photo(f, "boat3.jpg", pick: -1, label: "For the client", size: size)
-        _ = try c.photo(f, "boat4.jpg", size: size); _ = try c.photo(f, "boat5.jpg", rating: 1, size: size); _ = try c.photo(f, "boat6.jpg", size: size)
+        _ = try c.photo(f, "boat4.jpg", size: size); let five = try c.photo(f, "boat5.jpg", rating: 1, size: size), six = try c.photo(f, "boat6.jpg", size: size)
         let copy = try c.photo(f, "boat1.jpg", rating: 2, develop: "Exposure2012 = -0.8", copyOf: one, copyName: "Copy 1", size: size)
         let tree = try c.photo(g, "tree1.jpg", rating: 4, size: size); _ = try c.photo(g, "tree2.jpg", size: size)
         try c.snapshot(two, "Before the sky", develop: "Vibrance = 10")
@@ -75,6 +75,12 @@ enum LightroomCatalogHarness {
         let set = try c.collection("Portfolio", kind: "com.adobe.ag.library.group")
         try c.collection("Best", in: set, images: [two, one, copy, tree])
         try c.smart("Four stars and up", "{ criteria = \"rating\", operation = \">=\", value = 4, }, combine = \"intersect\",")
+        let site = photos.deletingLastPathComponent().appendingPathComponent("Website", isDirectory: true), put = site.appendingPathComponent("Boats", isDirectory: true)
+        try fm.createDirectory(at: put, withIntermediateDirectories: true)
+        try? fm.removeItem(at: put.appendingPathComponent("boat5.jpg"))
+        try fm.copyItem(at: photos.appendingPathComponent("boat5.jpg"), to: put.appendingPathComponent("boat5.jpg"))
+        let service = try c.publishService("Website", "exportServiceProvider = \"com.adobe.ag.export.file\", export_destinationPathPrefix = \"\(site.path)\", format = \"JPEG\",")
+        try c.published("Boats", in: service, images: [five, six], files: [five: put.appendingPathComponent("boat5.jpg").path])
         c.close()
         return file
     }
@@ -106,6 +112,10 @@ enum LightroomCatalogHarness {
         await settle()
         check(s.report?.collections == 1 && s.report?.smartCollections == 1 && listing(photos) == before, "unticked, collections come and the photo folder is left alone")
         check(m.collections.lib.find("Portfolio/Best")?.photos.count == 2, "the collection has the two photos that are there")
+        await wait("a look at the published folders", seconds: 10) { !m.publish.isLooking && !m.publish.status.isEmpty }
+        let boats = m.publish.lib.services.first?.folders.collections.first
+        check(s.report?.publishServices == 1 && boats?.name == "Boats" && boats.flatMap { m.publish.status[$0.id] }.map { [$0.new.count, $0.published.count] } == [1, 1],
+              "the publish service is in the panel, with one photo published and one new")
         m.lightroomCatalog = nil
         await settle(400)
 

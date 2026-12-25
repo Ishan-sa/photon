@@ -87,6 +87,7 @@ struct LightroomCatalogSheet: View {
                         row("Folders", c.folderCount)
                         row("Collections", c.collections.filter { $0.kind != .smart && $0.kind != .quick && $0.kind != .set }.count)
                         row("Smart collections", c.collections.filter { $0.kind == .smart }.count)
+                        if !c.publishServices.isEmpty { row("Publish services", c.publishServices.count) }
                         row("Keywords", c.keywords.filter { !$0.name.isEmpty }.count)
                     }
                 }
@@ -152,6 +153,8 @@ struct LightroomCatalogSheet: View {
                 Text("Into Photon's Library").font(.headline)
                 Toggle("Collections", isOn: $session.options.collections)
                 Toggle("Smart Collections", isOn: $session.options.smartCollections)
+                Toggle("Publish Services", isOn: $session.options.publishServices)
+                    .help("Services that publish to a hard drive go on in Photon, with what they've published. Others come as collections.")
                 Toggle("Keyword List", isOn: $session.options.keywords)
                 Toggle("Folders", isOn: $session.options.folders).help("Smart collections look for photos in these folders")
             }
@@ -199,6 +202,11 @@ struct LightroomCatalogSheet: View {
                         row("Collections", r.collections + r.sets)
                         row("Photos added to collections", r.collectionPhotos)
                         row("Smart collections", r.smartCollections)
+                        if r.publishServices + r.publishFolders > 0 {
+                            row("Publish services", r.publishServices)
+                            row("Published folders", r.publishFolders)
+                            row("Photos already published", r.publishedPhotos)
+                        }
                         row("Keywords", r.keywords)
                         if session.options.writeSidecars {
                             row("Files beside photos", r.sidecars)
