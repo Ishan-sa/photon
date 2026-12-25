@@ -65,6 +65,8 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.contactSheet")
                 Divider()
                 PSMenuItem(id: "file.cropAndStraighten")
+                Divider()
+                PSMenuItem(id: "file.mergeToHDRPro")
             }
         }
         CommandGroup(replacing: .printItem) {

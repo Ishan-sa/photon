@@ -281,6 +281,7 @@ public enum Tools {
         + PublishTools.all      // Publish Services
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 / 32 Bits/Channel
+        + DocHDRProTools.all    // Merge to HDR Pro, HDR Toning presets
         + DocFloatTools.all     // HDR Toning, 32-bit Preview Options
         + DocSpecialModeTools.all   // Color Table
         + DocPixelsTools.all    // moving selected pixels, Fade

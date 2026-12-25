@@ -448,6 +448,18 @@ For pictures that hold more light than a screen can show: renders, merged exposu
 
 To finish at 16 or 8 bits, choose that in **Image ▸ Mode**. Merged, **HDR Toning** opens: **Local Adaptation** keeps detail in both the bright and the dark parts, **Exposure and Gamma** is the plain way, and **Highlight Compression** and **Equalize Histogram** work by themselves. Without merging, every layer ends at white. **Image ▸ Adjustments ▸ HDR Toning…** does the same to any RGB or Grayscale document, for the look.
 
+HDR Toning has presets: pick one, or set the sliders and choose **Save Preset…**. The ones that come with Photon are its own, not Photoshop's.
+
+### Merge to HDR Pro
+
+**File ▸ Automate ▸ Merge to HDR Pro…** makes one document from a bracket. Choose two or more photos of the same scene, or take the ones selected in Photos, and click **OK**. The merge shows with the photos under it; untick one to leave it out.
+
+- **Mode** is **32 Bit** to keep all the light, or **16 Bit** and **8 Bit** to finish it here with HDR Toning's settings beside the preview.
+- **Set White Point Preview**, at 32 bits, is how bright the document is shown. All of the light stays in it.
+- **Remove ghosts** keeps people and leaves that moved as one photo has them. Click the photo that should count; it gets a green frame.
+
+The photos aren't changed. It starts from the RAW files or photos as shot, without your edits in Photos. Photoshop asks for the exposures when the files don't have them; Photon measures them from the pictures. To get a photo you can go on developing, use **Photo ▸ Photo Merge ▸ HDR…** in Photos instead.
+
 Adobe doesn't publish how its HDR Toning works, so Photon's gives a similar result, not the same numbers. The preview settings in a PSD from Photoshop aren't read either; the picture itself is.
 
 ## Brushes

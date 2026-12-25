@@ -55,6 +55,7 @@ import SwiftUI
         case "filter.neuralFilters": return Action(enabled: { NeuralWorkspace.canOpen(doc) }) { _ in NeuralWorkspace.open(in: doc) }
         case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
+        case "file.mergeToHDRPro": return Action { _ in HDRProDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }

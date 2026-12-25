@@ -44,6 +44,8 @@ public enum HDRMerge {
         public var ghostMask: CIImage?
         public var frames: [Frame]
         public var referenceIndex: Int
+        /// The middle exposure, whose brightness the merge has.
+        public var middleIndex: Int
         /// Brightest ÷ darkest exposure, in EV.
         public var evRange: Double
         /// Mean misalignment left after Auto Align (pixels at the analysis size, on well-exposed detail).
@@ -60,7 +62,8 @@ public enum HDRMerge {
     static let analysisEdge: CGFloat = 1024
 
     public static func merge(_ sources: [MergeSource], options: HDRMergeOptions, maxDimension: CGFloat?,
-                             whiteBalance: (kelvin: Double, tint: Double)? = nil, cancelled: () -> Bool = { false }) throws -> Result {
+                             whiteBalance: (kelvin: Double, tint: Double)? = nil, reference: Int? = nil,
+                             cancelled: () -> Bool = { false }) throws -> Result {
         guard sources.count >= 2 else { throw PhotoMergeError.needTwo }
         let size = sources[0].size
         for s in sources where abs(s.size.width - size.width) > 2 || abs(s.size.height - size.height) > 2 {
@@ -80,7 +83,8 @@ public enum HDRMerge {
         let order: [Int] = evs.allSatisfy { $0 != nil }
             ? sources.indices.sorted { evs[$0]! < evs[$1]! }
             : sources.indices.sorted { means[$0] < means[$1] }
-        let ref = order[order.count / 2]
+        // the others are aligned onto it, and Deghost keeps what it shows
+        let middle = order[order.count / 2], ref = reference.flatMap { sources.indices.contains($0) ? $0 : nil } ?? middle
         // one white balance for the whole bracket (the reference's): Auto White Balance changes it from
         // shot to shot, and mixing them tinted the shadows and highlights differently
         let wb = whiteBalance ?? sources[ref].asShot
@@ -178,13 +182,18 @@ public enum HDRMerge {
         // "will automatically align the images and crop any uneven edges")
         let keep = coveredArea(frames.map(\.homography), sizes: images.map(\.extent.size), canvas: work)
         var image = out.cropped(to: ext)
+        if middle != ref, frames[middle].gain > 0 {            // another reference: still as bright as the middle exposure
+            let k = CGFloat(1 / frames[middle].gain)
+            image = image.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
+                                                                        "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0)])
+        }
         if keep != ext {
             let ci = CGRect(x: keep.minX, y: work.height - keep.maxY, width: keep.width, height: keep.height)
             let t = CGAffineTransform(translationX: -ci.minX, y: -ci.minY)
             image = image.cropped(to: ci).transformed(by: t)
             ghost = ghost?.cropped(to: ci).transformed(by: t)
         }
-        return Result(image: image, ghostMask: ghost, frames: frames, referenceIndex: ref, evRange: evRange,
+        return Result(image: image, ghostMask: ghost, frames: frames, referenceIndex: ref, middleIndex: middle, evRange: evRange,
                       alignmentError: alignErr, analysisScale: Double(aScale), coveredArea: keep, alignedSize: work)
     }
 

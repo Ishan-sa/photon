@@ -72,6 +72,7 @@ enum AutomateHarness {
         }
         if let b = made.dropFirst().first { session.activate(b) }
         await wait(600)
+        await HDRProHarness.run({ n, ok, why in check(ok || why.isEmpty ? n : "\(n): \(why)", ok) }, picture: picture)
         print("automate suite: \(passed) passed, \(failed) failed")
     }
 }

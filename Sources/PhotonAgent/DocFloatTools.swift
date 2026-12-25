@@ -6,21 +6,26 @@ import PhotonCore
 enum DocFloatTools {
     private static func num(_ d: String) -> JSON { .object(["type": "number", "description": .string(d)]) }
 
+    /// HDR Toning's own settings, for `doc hdr-toning`, `doc merge-hdr` and `doc hdr-presets`.
+    static let settings: [String: JSON] = [
+        "preset": .object(["type": "string", "description": "Start from an HDR Toning preset (see doc hdr-presets); the settings given with it change it."]),
+        "method": .object(["type": "string", "description": "local-adaptation (default), equalize-histogram, exposure-and-gamma or highlight-compression.",
+                           "enum": ["local-adaptation", "equalize-histogram", "exposure-and-gamma", "highlight-compression"]]),
+        "exposure": num("exposure-and-gamma, local-adaptation: stops, -20 to 20 (default 0)."), "gamma": num("exposure-and-gamma, local-adaptation: 0.1 to 10 (default 1)."),
+        "radius": num("local-adaptation, Edge Glow: 1 to 500 px (default 35)."), "strength": num("local-adaptation, Edge Glow: 0.1 to 4 (default 0.52)."),
+        "smooth_edges": .object(["type": "boolean", "description": "local-adaptation: Smooth Edges."]),
+        "detail": num("local-adaptation: -30 to 300 % (default 30)."), "shadow": num("local-adaptation: -100 to 100 %."), "highlight": num("local-adaptation: -100 to 100 %."),
+        "vibrance": num("local-adaptation: -100 to 100 % (default 20)."), "saturation": num("local-adaptation: -100 to 100 % (default 20)."),
+        "curve": .object(["type": ["array", "string"], "description": "local-adaptation: the Toning Curve, x,y pairs 0-255, e.g. 0,0,64,50,255,255.", "items": ["type": "number"]]),
+    ]
+
     static let all: [Tool] = [
         Tool(name: "photon_doc_hdr_toning", command: "doc hdr-toning",
              summary: "Image ▸ Adjustments ▸ HDR Toning: brings light of any range into black to white. It flattens the document onto white, as in Photoshop. With bits it is also how a 32 Bits/Channel document becomes an 8- or 16-bit one with what is brighter than white kept (doc mode --bits just ends it at white, layers kept). Methods: exposure-and-gamma, highlight-compression and equalize-histogram (no options), local-adaptation (default). The names and ranges are Photoshop's; the maths is Photon's own.",
              properties: [
                 "doc": DocTools.doc,
-                "method": .object(["type": "string", "description": "local-adaptation (default), equalize-histogram, exposure-and-gamma or highlight-compression.",
-                                   "enum": ["local-adaptation", "equalize-histogram", "exposure-and-gamma", "highlight-compression"]]),
                 "bits": .object(["type": "integer", "description": "The document's bits per channel afterwards: 8, 16 or 32 (default: as it is).", "enum": [8, 16, 32]]),
-                "exposure": num("exposure-and-gamma, local-adaptation: stops, -20 to 20 (default 0)."), "gamma": num("exposure-and-gamma, local-adaptation: 0.1 to 10 (default 1)."),
-                "radius": num("local-adaptation, Edge Glow: 1 to 500 px (default 35)."), "strength": num("local-adaptation, Edge Glow: 0.1 to 4 (default 0.52)."),
-                "smooth_edges": .object(["type": "boolean", "description": "local-adaptation: Smooth Edges."]),
-                "detail": num("local-adaptation: -30 to 300 % (default 30)."), "shadow": num("local-adaptation: -100 to 100 %."), "highlight": num("local-adaptation: -100 to 100 %."),
-                "vibrance": num("local-adaptation: -100 to 100 % (default 20)."), "saturation": num("local-adaptation: -100 to 100 % (default 20)."),
-                "curve": .object(["type": ["array", "string"], "description": "local-adaptation: the Toning Curve, x,y pairs 0-255, e.g. 0,0,64,50,255,255.", "items": ["type": "number"]]),
-             ], required: ["doc"], positionals: ["doc", "method"], aliases: [:], run: toning),
+             ].merging(settings) { a, _ in a }, required: ["doc"], positionals: ["doc", "method"], aliases: [:], run: toning),
         Tool(name: "photon_doc_float_preview", command: "doc preview-32",
              summary: "View ▸ 32-bit Preview Options: how a 32 Bits/Channel document is shown on the screen, in doc render and in 8- and 16-bit exports. It doesn't change the picture. Without options: the current ones.",
              properties: [
@@ -36,9 +41,12 @@ enum DocFloatTools {
         return v
     }
 
-    static func toning(_ a: Arguments) throws -> ToolOutput {
-        var d = try DocOperations.open(a)
+    /// The toning the settings ask for.
+    static func tone(_ a: Arguments) throws -> HDRToning {
         var t = HDRToning()
+        if let n = try a.optString("preset") {
+            do { t = try HDRToningPresetStore().find(n).toning } catch { throw AgentError.badArgument("\(error.localizedDescription) There are: \(HDRToningPresetStore().all().map(\.name).joined(separator: ", ")).") }
+        }
         if let m = try a.optString("method") {
             guard let v = HDRToning.Method.parse(m) else { throw AgentError.badArgument("“method” is local-adaptation, equalize-histogram, exposure-and-gamma or highlight-compression.") }
             t.method = v
@@ -58,6 +66,12 @@ enum DocFloatTools {
             guard n.count >= 4, n.count % 2 == 0, n.count <= 32, n.allSatisfy({ (0...255).contains($0) }) else { throw AgentError.badArgument("“curve” is 2 to 16 points: x1,y1,x2,y2,… each 0-255.") }
             t.curve = stride(from: 0, to: n.count, by: 2).map { CurvePoint(n[$0], n[$0 + 1]) }.sorted { $0.x < $1.x }
         }
+        return t
+    }
+
+    static func toning(_ a: Arguments) throws -> ToolOutput {
+        var d = try DocOperations.open(a)
+        let t = try tone(a)
         let before = d.doc.canvas, bits = try a.optInt("bits") ?? before.bitDepth
         guard [8, 16, 32].contains(bits) else { throw AgentError.badArgument("bits is 8, 16 or 32.") }
         do { try DocumentMode.tone(&d.doc, t, to: bits, renderer: DocumentRenderer(package: d.package)) } catch { throw AgentError.badArgument(error.localizedDescription) }

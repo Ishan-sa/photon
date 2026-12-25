@@ -25,6 +25,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Create Video Timeline · Delete Timeline · Convert to Frame Animation · Convert to Video Timeline · Split at Playhead · Trim Start at Playhead · Trim End at Playhead · Move Layer In Point to Playhead · Move Layer End Point to Playhead · Fade… · Audio… · Add Media… · Add Audio… · Delete Audio Clip · Delete Keyframe · Set Start of Work Area · Set End of Work Area · Whole Timeline · Set Timeline Frame Rate… · New Video Layer from File… · Render Video… · Render… | `photon_doc_video_timeline` | the panel's moves and trims at the playhead are `set` with the times; Loop Playback and muting the playback are the app's alone |
 | Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
+| Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |
 
@@ -66,6 +67,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Match Color… · Load Statistics… · Save Statistics… | `photon_doc_match_color` | `load_statistics`, `save_statistics` |
 | Equalize | `photon_doc_equalize` | |
 | HDR Toning… | `photon_doc_hdr_toning` | With `bits`, also the dialog 32 → 8 or 16 Bits/Channel opens |
+| Save Preset… · Delete Current Preset | `photon_doc_hdr_presets` | HDR Toning's and Merge to HDR Pro's presets |
 | 32-bit Preview Options… | `photon_doc_float_preview` | The status bar's 32-bit Exposure is the window's own and isn't kept |
 | Apply Image… | `photon_doc_apply_image` | `target` mask when the layer's mask is what's targeted |
 | New Channel… · New Spot Channel… · Merge Spot Channel · Duplicate Channel… · Delete Channel · Channel Options… · Split Channels · Merge Channels… · `channel.load` · Load Channel as Selection | `photon_doc_channels` | The Channels panel's list; `split` and `merge` leave the documents they read as they are. Loading one is `channel:<name>` or `mask:<layer>` in any `selection`. Painting, filling and filtering one is `channel:<name>` or `mask:<layer>` as the layer of `photon_doc_paint`, `photon_doc_area` and `photon_doc_filter`, which also take `channels` for some of a layer's colour channels |
@@ -187,6 +189,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | --- | --- | --- |
 | `file.open` · `file.openAs` · `file.close` · `file.closeAll` · Open · Close · Close Others | — | Windows and tabs: every tool names the document's file |
 | `file.save` · Save | — | Every tool saves what it changes |
+| Add Open Files | — | Adds the pictures of open windows: name the files instead (`photon_doc_export` makes one from a document) |
 | Stop | — | Stops a contact sheet being made: end the command instead |
 | `file.print` | — | Needs the print dialog and a printer; export instead |
 | `edit.undo` · `edit.redo` · Undo · Redo · Undo % · Redo % · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |

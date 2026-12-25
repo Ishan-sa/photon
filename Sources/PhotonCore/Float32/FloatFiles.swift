@@ -36,20 +36,32 @@ public enum FloatFiles {
         // OpenEXR's colours are already multiplied by their alpha (its specification says so, and other programs write it);
         // macOS takes them for ones that aren't, and multiplies them again
         if url.pathExtension.lowercased() == "exr", cg.alphaInfo == .last || cg.alphaInfo == .first { light = light.unpremultiplyingAlpha() }
-        let e = light.extent.integral, w = Int(e.width), h = Int(e.height)
-        guard w > 0, h > 0, w <= 300_000, h <= 300_000 else { throw DocumentError.unreadable(url, "it's damaged") }
-        // read once, and what isn't a number (some renderers leave them) taken out
-        let buf = MappedBytes()
+        guard let made = try document(of: light, space: space, ppi: ppi, into: package) else { throw DocumentError.unreadable(url, "it's damaged") }
+        var d = made
+        d.source = url.path
+        return d
+    }
+
+    /// `light` (1 = white) as a 32 Bits/Channel document, one locked Background; nil when there's no picture there.
+    static func document(of light: CIImage, space: DocColorSpace, ppi: Double?, into package: DocumentPackage) throws -> PhotonDocument? {
+        guard let p = try pixels(of: light) else { return nil }
+        let canvas = DocCanvas(width: p.image.width, height: p.image.height, ppi: ppi.flatMap { $0 >= 1 && $0 <= 10_000 ? $0 : nil } ?? 72, colorSpace: space, bitDepth: 32)
+        let id = try package.addAsset(image: p.image, format: canvas.pixelFormat)
+        var l = DocumentLayerOps.bitmapLayer(asset: id, name: p.opaque ? DocumentFactory.backgroundName : "Layer 0", canvas: canvas)
+        if p.opaque { DocumentFactory.lockAsBackground(&l) }
+        return PhotonDocument(canvas: canvas, layers: [l])
+    }
+
+    /// `light` worked out once into memory, with what isn't a number (some renderers leave them) taken out.
+    static func pixels(of light: CIImage) throws -> (image: CGImage, opaque: Bool)? {
+        let e = light.extent.integral
+        guard !e.isInfinite, e.width >= 1, e.height >= 1, e.width <= 300_000, e.height <= 300_000 else { return nil }
+        let w = Int(e.width), h = Int(e.height), buf = MappedBytes()
         buf.resize(to: w * h * 16)
-        guard let base = buf.base else { throw DocumentError.unreadable(url, "there isn't enough memory") }
+        guard let base = buf.base else { throw PixelAdjustError.failed("There isn't enough memory for the picture.") }
         DocumentPixels.floatContext.render(light, toBitmap: base, rowBytes: w * 16, bounds: e, format: .RGBAf, colorSpace: DocumentPixels.linearSRGB)
         let opaque = clean(base, w * h)
-        guard let picture = FloatPSD.picture(buf, w, h, opaque: opaque, space: DocumentPixels.linearSRGB) else { throw DocumentError.unreadable(url, "it's damaged") }
-        let canvas = DocCanvas(width: w, height: h, ppi: ppi.flatMap { $0 >= 1 && $0 <= 10_000 ? $0 : nil } ?? 72, colorSpace: space, bitDepth: 32)
-        let id = try package.addAsset(image: picture, format: canvas.pixelFormat)
-        var l = DocumentLayerOps.bitmapLayer(asset: id, name: opaque ? DocumentFactory.backgroundName : "Layer 0", canvas: canvas)
-        if opaque { DocumentFactory.lockAsBackground(&l) }
-        return PhotonDocument(canvas: canvas, layers: [l], source: url.path)
+        return FloatPSD.picture(buf, w, h, opaque: opaque, space: DocumentPixels.linearSRGB).map { ($0, opaque) }
     }
 
     /// Takes out infinities and what isn't a number. True when every pixel is opaque.

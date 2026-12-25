@@ -167,17 +167,8 @@ struct HDRToningView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Method:").frame(width: 78, alignment: .trailing)
-                    Picker("", selection: $model.settings.method) { ForEach([HDRToning.Method.localAdaptation, .equalizeHistogram, .exposureAndGamma, .highlightCompression], id: \.self) { Text($0.label).tag($0) } }
-                        .labelsHidden().frame(width: 220)
-                }
-                switch model.settings.method {
-                case .highlightCompression, .equalizeHistogram: Text("This method has no options.").foregroundStyle(.secondary).padding(.leading, 86)
-                case .exposureAndGamma:
-                    row("Exposure", \.exposure, -20...20, 2); row("Gamma", \.gamma, 0.1...10, 2, reset: 1, curved: true)
-                case .localAdaptation: local
-                }
+                HDRToningPresetRow(toning: $model.settings)
+                HDRToningOptions(toning: $model.settings, showCurve: $model.showCurve)
             }
             .frame(width: 380, alignment: .leading)
             VStack(alignment: .leading, spacing: 8) {
@@ -187,33 +178,6 @@ struct HDRToningView: View {
                 if !model.ready { ProgressView().controlSize(.small) }
             }
         }
-    }
-
-    @ViewBuilder private var local: some View {
-        GroupBox("Edge Glow") {
-            VStack(spacing: 6) {
-                row("Radius", \.radius, 1...500, 0, reset: 35, unit: "px", curved: true); row("Strength", \.strength, 0.1...4, 2, reset: 0.52)
-                Toggle("Smooth Edges", isOn: $model.settings.smoothEdges).toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 86)
-            }.padding(4)
-        }
-        GroupBox("Tone and Detail") {
-            VStack(spacing: 6) {
-                row("Gamma", \.gamma, 0.1...10, 2, reset: 1, curved: true); row("Exposure", \.exposure, -20...20, 2); row("Detail", \.detail, -30...300, 0, reset: 30, unit: "%")
-            }.padding(4)
-        }
-        GroupBox("Advanced") {
-            VStack(spacing: 6) {
-                row("Shadow", \.shadow, -100...100, 0, unit: "%"); row("Highlight", \.highlight, -100...100, 0, unit: "%")
-                row("Vibrance", \.vibrance, -100...100, 0, reset: 20, unit: "%"); row("Saturation", \.saturation, -100...100, 0, reset: 20, unit: "%")
-            }.padding(4)
-        }
-        DisclosureGroup("Toning Curve", isExpanded: $model.showCurve) {
-            CurveEditor(gesture: EditGesture(begin: {}, end: {}), points: $model.settings.curve).frame(width: 220, height: 220).frame(maxWidth: .infinity)
-        }
-    }
-
-    private func row(_ t: String, _ k: WritableKeyPath<HDRToning, Double>, _ r: ClosedRange<Double>, _ d: Int, reset: Double = 0, unit: String = "", curved: Bool = false) -> some View {
-        AdjustRow(title: t, value: Binding(get: { model.settings[keyPath: k] }, set: { model.settings[keyPath: k] = $0 }), range: r, unit: unit, decimals: d, reset: reset, curved: curved)
     }
 }
 

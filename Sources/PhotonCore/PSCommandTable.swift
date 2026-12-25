@@ -78,6 +78,7 @@ public enum PSCommandTable {
         ]),
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
+            p("file.mergeToHDRPro", "Merge to HDR Pro…"),
         ]),
         k("file.print"),
     ]
