@@ -56,6 +56,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var measurementScale: MeasurementScale?
     /// File ▸ File Info (Files/FileInfo.swift): title, author, copyright and the rest. nil = none.
     public var fileInfo: FileInfo?
+    /// File ▸ Generate ▸ Image Assets is on (Exports/ImageAssets.swift); nil = off.
+    public var imageAssets: Bool?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -90,6 +92,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         appliedDataSet = (try? c.decodeIfPresent(UUID.self, forKey: .appliedDataSet)) ?? nil
         measurementScale = (try? c.decodeIfPresent(MeasurementScale.self, forKey: .measurementScale)) ?? nil
         fileInfo = (try? c.decodeIfPresent(FileInfo.self, forKey: .fileInfo)) ?? nil
+        imageAssets = (try? c.decodeIfPresent(Bool.self, forKey: .imageAssets)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }

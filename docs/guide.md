@@ -574,6 +574,31 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 Photon's documents keep the variables and data sets; a PSD doesn't. On the command line: `doc variables`.
 
+**Files out of one document.** File ▸ Export and its neighbours write files and leave the document as it is. Each names a file that's taken with a number, rather than write over it.
+
+- **Export ▸ Layers to Files…** makes each layer a file: JPEG, PNG-8, PNG-24, TIFF, PSD, PDF, BMP or Targa, with that type's options. *Trim Layers* makes it as big as what the layer shows. Adjustment layers have no picture and are left out.
+- **Export ▸ Artboards to PDF…** makes one PDF with a page for each artboard, or a PDF for each, with the artboards' names above them if you like.
+- **Export ▸ Paths to Illustrator…** writes the work path, one saved path or all of them as an `.ai` file. It is a PDF inside, as `.ai` files are, so other drawing programs open it too. Every path gets a thin black line, so that it can be seen.
+- **Export ▸ Color Lookup Tables…** turns the visible adjustment layers into a look for a video editor or another photo program: CUBE, 3DL, CSP and an ICC device link. A table only knows colours, so masks, and settings that go by what's around a pixel (Clarity, Highlights), are left out, and the dialog says which.
+- **Export ▸ Zoomify…** is for a very large picture on a web site: a page that loads only the part being looked at. Upload the page and its `_img` folder together.
+
+**File ▸ Generate ▸ Image Assets** makes files from layers' names and keeps them up to date while you work. Save the document, turn it on, and name a layer or a group like a file:
+
+| Layer name | What it makes, in `<document>-assets` |
+| --- | --- |
+| `logo.png` | The layer, as big as what it shows. `png8` and `png24` too, `.jpg`, `.gif` and `.svg` |
+| `50% hero@0.5x.jpg8` | Half as big, JPEG quality 8 of 10 |
+| `300x200 card.png` | That size in pixels; `2in x ? card.png` works out the other side |
+| `icons/sun.png, 200% icons/sun@2x.png` | Two files, in a folder |
+
+A layer called `default 50% small/ + 100% + 200% large/@2x` makes all of them for every named layer. A name it can't read is explained in `errors.txt`. The files are made a second or so after you stop, and only those that changed.
+
+**File ▸ Package…** puts a copy of the document, copies of the files it links to and a report in one folder, to hand to someone else. The document in it finds its links in the `Links` folder next to it.
+
+**File ▸ Import ▸ Video Frames to Layers…** makes a new document from a clip, a layer for each frame and a frame animation of them. Choose a range, or every so many frames: a document takes 1,000 layers at most, and an animation 300 frames.
+
+On the command line: `doc export-files`, `doc artboard export --format pdf` and `doc video-frames`.
+
 **Image ▸ Trap…** is for a CMYK document that goes on a press, where the four plates never line up exactly. Where two colours meet, the lighter one goes on a little way under the darker: every colour under black, yellow under cyan and magenta, and cyan and magenta equally under each other. Give the width in pixels, points or millimetres (at most 10 pixels), and only when the printer asks for it. It flattens the layers, so do it to a copy. On the command line: `doc trap`.
 
 **Measuring: Image ▸ Analysis.** For a floor plan, a site photo or a scan where a pixel stands for something:

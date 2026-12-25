@@ -291,6 +291,7 @@ public enum Tools {
         + DocStraightenTools.all + DocStackTools.all + DocScriptTools.all + DocAutomateTools.all
         + DocVariablesTools.all     // Image ▸ Variables
         + DocTrapTools.all          // Image ▸ Trap
+        + DocExportFilesTools.all   // File ▸ Export, Generate, Package and Import
         + DocMeasurementTools.all   // Image ▸ Analysis
         + DocAutoAlignTools.all     // Edit ▸ Auto-Align Layers
         + DocAutoBlendTools.all     // Edit ▸ Auto-Blend Layers

@@ -91,7 +91,7 @@ import PhotonCore
 
     static func variables(_ dir: URL) async {
         let session = DocumentSession.shared
-        check("File ▸ Import", titles("File", "Import") == ["Variable Data Sets…"], "\(titles("File", "Import"))")
+        check("File ▸ Import", titles("File", "Import").contains("Variable Data Sets…"), "\(titles("File", "Import"))")
         check("File ▸ Export has Data Sets as Files", titles("File", "Export").contains("Data Sets as Files…"))
         check("Image ▸ Variables", titles("Image", "Variables") == ["Define…", "Data Sets…"], "\(titles("Image", "Variables"))")
 

@@ -60,6 +60,7 @@ enum InkSweep {
         "lens_correction": "reads files and writes others: DocScriptToolsTests.printDocumentsKeepTheirInks",
         "color_settings": "Photon's own setting; only RGB documents mix by it: ColorBlendingTests.printNumbersMixAsTheyDid",
         "load_stack": "makes a new document from files, always RGB or Grayscale",
+        "video_frames": "makes a new document from a clip, always RGB",
         "photomerge": "makes a new document from files, always RGB or Grayscale",
         "variations": "only Generative Layers have them: DocGenerativeToolsTests.variationsAreSeparatedWithTheDocument",
     ]
@@ -348,6 +349,11 @@ enum InkSweep {
             c("slice", ["action": "export", "folder": "$out", "all": true], after: [("slice", ["action": "add", "rect": "20,20,90,90"])]),
             c("slice", ["action": "add", "layer": "Art"]),
             c("save_for_web", ["out": "$out/web.jpg", "format": "jpg"]),
+            c("artboard", ["action": "export", "folder": "$out", "format": "pdf"], after: [("artboard", ["action": "add", "rect": "0,0,120,100", "layers": ["Art"], "background": "white"])]),
+            c("export_files", ["mode": "layers", "out": "$out", "format": "tiff"]), c("export_files", ["mode": "layers", "out": "$out", "format": "psd", "trim": true]),
+            c("export_files", ["mode": "paths", "out": "$out/bounds.ai", "path": "bounds"]), c("export_files", ["mode": "lookup", "out": "$out"], .refuses("isn't available in a ")),
+            c("export_files", ["mode": "zoomify", "out": "$out"]), c("export_files", ["mode": "package", "out": "$out"]),
+            c("export_files", ["mode": "assets", "out": "$out/assets"], after: [("set", ["layer": "Art", "set": ["name=art.png, 50% art.jpg"]])]),
         ]
     }
 

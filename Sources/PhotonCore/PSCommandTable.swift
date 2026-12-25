@@ -77,10 +77,13 @@ public enum PSCommandTable {
         k("file.save"), k("file.saveAs"), k("file.saveCopyPSD"), k("file.revert"),
         p("file.placeEmbedded", "Place Embedded…"), p("file.placeLinked", "Place Linked…"),
         .menu("Export", [
-            p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"),
+            p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"), p("file.artboardsToPDF", "Artboards to PDF…"),
             p("file.compsToFiles", "Layer Comps to Files…"), p("file.compsToPDF", "Layer Comps to PDF…"),
-            p("file.dataSetsToFiles", "Data Sets as Files…"), p("file.renderVideo", "Render Video…"),
+            p("file.dataSetsToFiles", "Data Sets as Files…"), p("file.layersToFiles", "Layers to Files…"), p("file.pathsToIllustrator", "Paths to Illustrator…"),
+            p("file.lookupTables", "Color Lookup Tables…"), p("file.zoomify", "Zoomify…"), p("file.renderVideo", "Render Video…"),
         ]),
+        .menu("Generate", [p("file.imageAssets", "Image Assets")]),
+        p("file.package", "Package…"),
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
             p("file.conditionalMode", "Conditional Mode Change…"), p("file.fitImage", "Fit Image…"), p("file.lensCorrectionBatch", "Lens Correction…"),
@@ -91,7 +94,7 @@ public enum PSCommandTable {
             p("file.deleteEmptyLayers", "Delete All Empty Layers"), p("file.flattenEffects", "Flatten All Layer Effects"), p("file.flattenMasks", "Flatten All Masks"),
             p("file.loadFilesIntoStack", "Load Files into Stack…"), p("file.statistics", "Statistics…"),
         ]),
-        .menu("Import", [p("file.importDataSets", "Variable Data Sets…")]),
+        .menu("Import", [p("file.importDataSets", "Variable Data Sets…"), p("file.videoFrames", "Video Frames to Layers…")]),
         k("file.info"), k("file.print"), k("file.printOne"),
     ]
 

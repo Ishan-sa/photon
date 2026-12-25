@@ -17,7 +17,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
 | `file.exportAs` · `layer.exportAs` · `layer.quickExport` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3; `layers`: each as its own file |
 | `file.saveForWeb` · Save… | `photon_doc_save_for_web` | `dry_run` gives the sizes the dialog shows |
-| Artboards to Files… · Run | `photon_doc_artboard` | `export` |
+| Artboards to Files… · Run · Artboards to PDF… | `photon_doc_artboard` | `export`; `format` `pdf` for the PDF |
+| Layers to Files… · Paths to Illustrator… · Color Lookup Tables… · Zoomify… · Image Assets · Package… · Done | `photon_doc_export_files` | A mode for each: `layers`, `paths`, `lookup`, `zoomify`, `assets`, `package`. `assets` with `on` turns Image Assets on in the document |
+| Video Frames to Layers… | `photon_doc_video_frames` | Every setting of the dialog |
 | Place Embedded… | `photon_doc_add_layer` | `image` |
 | Open as Smart Object… | `photon_doc_new` | `from` + `smart_object` |
 | `file.info` | `photon_doc_file_info` | |
