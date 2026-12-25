@@ -182,7 +182,7 @@ public enum PSCommandTable {
         k("filter.vanishingPoint"),
     ] + SmartFilterKind.menus.flatMap { title, kinds -> [Item] in
         [.menu(title, kinds.map { p("filter.\($0.rawValue)", $0.label + ($0.hasDialog ? "…" : "")) })] + (title == "Blur" ? [blurGallery] : [])
-    }
+    } + [p("filter.plugIns", "Plug-ins…")]
 
     private static let blurGallery = Item.menu("Blur Gallery", [
         p("blurGallery.field", "Field Blur…"), p("blurGallery.iris", "Iris Blur…"), p("blurGallery.tilt", "Tilt-Shift…"), p("blurGallery.path", "Path Blur…"),

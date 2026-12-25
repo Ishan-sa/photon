@@ -68,6 +68,7 @@ extension DocumentSession {
                 let m = DocumentModel(document: doc, package: package, fileURL: package.isUntitled ? nil : url)
                 adopt(m)
                 files.noteRecent(url)
+                showNotice(m.plugInNotice)                       // a plug-in it needs isn't here (PlugIns/)
                 if package.isPartlyRead {
                     alert = "“\(m.title)” holds things this version of Photon can't read, so they're not shown. If you save it, a copy of the document as it was is kept inside it (document.json.bak)."
                 }
@@ -270,7 +271,7 @@ extension DocumentSession {
     private func refreshPreview(_ m: DocumentModel, package: DocumentPackage? = nil) {
         // from the package it's written into (Save As removes an untitled document's old one)
         let d = m.document, renderer = package.map { DocumentRenderer(package: $0) } ?? m.renderer
-        PackagePreviews.shared.refresh(package ?? m.package, render: { DocumentSession.previewImage(d, renderer: renderer) },
+        PackagePreviews.shared.refresh(package ?? m.package, render: { defer { renderer.keepPlugInResults(of: d) }; return DocumentSession.previewImage(d, renderer: renderer) },
                                        written: { DispatchQueue.main.async { FolderDocuments.shared.refresh() } })
     }
 

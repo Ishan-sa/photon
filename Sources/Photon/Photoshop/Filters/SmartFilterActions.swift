@@ -62,7 +62,7 @@ extension DocumentModel {
         let sel = selection
         var f = f
         f.channels = partialColors                                  // the Channels panel's, when only some are selected
-        change(label: f.kind.label) { Self.append(f, to: id, in: &$0, selection: sel) }
+        change(label: f.label) { Self.append(f, to: id, in: &$0, selection: sel) }
         SmartFilterUI.shared.remember(f, from: package)
     }
 
@@ -89,6 +89,7 @@ extension DocumentModel {
                 return
             }
         }
+        if let why = f.plugInNotice { DocumentSession.shared.alert = why; return }
         if filtersGreys(f.kind) { filterAlphas(f); return }
         if let c = f.lensProfile, let l = activeLayer {          // a lens profile is resolved for this layer's photo
             f.lensProfile = LensProfileOptions.reresolved(c, context: LensProfileContext.layer(l, in: document, package: package))

@@ -427,6 +427,53 @@ Each mask can be inverted and has a density setting. The **±** beside each part
 
 **Intersect Mask With** (right-click a mask or its pin, or **Select ▾**) keeps a mask only where a second one is too, as in Lightroom: the subject, but only on the left side of a gradient. It offers Select Subject, Sky, Background, People and Object, Brush, Linear and Radial Gradient, Color Range and Luminance Range. With the brush, all your strokes together are what the mask is kept within, until you pick a mask tool again.
 
+## Plug-ins
+
+Filter ▸ Plug-ins… lists the plug-ins you have. Install Plug-in… takes a plug-in's folder (or drop it on the list), and a newer version of one you have takes its place. A new one is off: tick it and it appears at the bottom of the Filter menu, with a dialog made from its settings and a live preview. It works as a Smart Filter, through a selection or a filter mask, and on masks and alpha channels, in RGB and Grayscale documents. The trash removes it.
+
+A document keeps the plug-in's name, version, settings and its last result. When the plug-in isn't there, is off or can't run, the document opens and shows that result, with a yellow sign beside the filter in Layers and a line that says which plug-in it needs. When another version is installed, the filter stays as it was until you click Update in its dialog, since a new version can look different.
+
+A plug-in is a folder with two files, and Photon does the running, so it can't read your files or use the network:
+
+```json
+{
+  "format": 1,
+  "identifier": "com.example.duotone",
+  "name": "Duotone",
+  "version": "1.2",
+  "kind": "filter",
+  "file": "duotone.metal",
+  "reach": 0,
+  "author": "A name",
+  "license": "MIT",
+  "description": "One line for the dialog.",
+  "parameters": [
+    { "key": "amount", "label": "Amount", "min": 0, "max": 100, "default": 80, "unit": "%" },
+    { "key": "pair", "label": "Colors", "choices": ["Blue and Cream", "Green and Pink"], "default": 0 },
+    { "key": "swap", "label": "Swap Colors", "toggle": true, "default": 0 }
+  ]
+}
+```
+
+With `"kind": "lut"` the file is a `.cube` table, and the dialog has an Amount. With `"kind": "filter"` it is one function in a small part of Metal's language, run for every pixel:
+
+```metal
+float4 filter() {
+    float4 c = pixel(0, 0);
+    float l = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+    float3 t = mix(float3(0.05, 0.12, 0.4), float3(1.0, 0.94, 0.8), l);
+    return float4(mix(c.rgb, t, amount / 100), c.a);
+}
+```
+
+- `pixel(x, y)` is the color `x` px to the right and `y` px down, at 100%, as red, green, blue (0 to 1) and opacity. It reaches as far as `reach` says, up to 256 px.
+- `position` and `size` are the pixel's place and the layer's size in px. `noise(x, y)` is a number from 0 to 1 that is the same for the same place.
+- Settings go by their keys: a number is a `float`, a choice an `int` counted from 0, a tick box a `bool`.
+- Types are `float`, `int`, `uint`, `bool` and their vectors and `float2x2` to `float4x4`; the usual maths functions are there. You can write functions of your own above `filter()`.
+- A loop is `for (int i = 0; i < 9; i++)` with fixed numbers. There are no pointers, arrays, includes or macros. A filter may read 1024 pixels for each one it makes, and one that is too much work is refused before it runs.
+
+Photon refuses a folder whose files are links or lie outside it, says what is wrong and on which line, and turns a plug-in off when its files change after you turned it on. `photon-cli plugins check <folder>` tries one without installing it.
+
 ## Remove and Generative Fill
 
 The Remove tool (Q) works with any of these engines, picked in its options bar:

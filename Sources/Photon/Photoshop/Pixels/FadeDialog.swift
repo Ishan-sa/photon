@@ -24,7 +24,7 @@ import SwiftUI
     static func name(_ doc: DocumentModel, _ t: DocumentFade.Target) -> String {
         switch t {
         case .filter(let id, let i):
-            return doc.document.layer(id).flatMap { $0.filters.indices.contains(i) ? $0.filters[i].kind.label : nil } ?? "Filter"
+            return doc.document.layer(id).flatMap { $0.filters.indices.contains(i) ? $0.filters[i].label : nil } ?? "Filter"
         case .adjustment(let id):
             if case .adjustment(let a)? = doc.document.layer(id)?.content { return a.kind.label }
             return "Adjustment"

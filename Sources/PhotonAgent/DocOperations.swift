@@ -49,6 +49,7 @@ public enum DocOperations {
             try d.package.write(d.doc, preview: preview)
             Seen.current?[document: d.url] = SafeFiles.stamp(d.package.documentURL)
         }
+        DocumentRenderer(package: d.package).keepPlugInResults(of: d.doc)
     }
 
     /// The composite as a CGImage, long edge at most `maxEdge` (nil = full size). `flatten` puts it on white.

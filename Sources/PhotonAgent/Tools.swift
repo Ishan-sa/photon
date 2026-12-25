@@ -304,6 +304,7 @@ public enum Tools {
         + HDRTools.all         // HDR editing, Lens Blur and HDR in an .xmp
         + EnhanceTools.all      // Photo ▸ Enhance… (Denoise, Raw Details, Super Resolution)
         + ExternalEditTools.all // Photo ▸ Edit In, Settings ▸ External Editing
+        + PlugInTools.all       // Filter ▸ Plug-ins…
         + ShortcutTools.all    // Edit ▸ Keyboard Shortcuts…
         + SwatchTools.all      // Window ▸ Swatches
         + BrushTools.all       // Window ▸ Brushes, the Background and Magic Erasers

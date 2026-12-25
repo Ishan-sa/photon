@@ -21,6 +21,8 @@ struct SmartFilterContext {
     var layerFrame: CGRect? = nil
     /// A picture in the document's assets, its numbers as they are (Displace's map).
     var picture: ((String) -> CIImage?)? = nil
+    /// What a plug-in's filter made last, for one that can't run (Plugins/PlugInResults.swift).
+    var lastResult: ((SmartFilter) -> CIImage?)? = nil
 }
 
 enum SmartFilterKernels {
@@ -265,6 +267,9 @@ public enum SmartFilterEngine {
         let clamped = edge(img, ext)
         func px(_ key: String) -> CGFloat { CGFloat(f.value(key)) * s }
         switch f.kind {
+        case .plugIn:
+            return PlugInEngine.run(f, img, ctx) ?? ctx.lastResult?(f) ?? img
+
         case .gaussianBlur:
             return gaussian(img, sigma: px("radius"))
 

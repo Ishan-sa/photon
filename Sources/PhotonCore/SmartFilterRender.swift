@@ -32,11 +32,13 @@ extension DocumentRenderPass {
         cache.hashContent(l, into: &h)
         h.combine(l.filters.filter(\.enabled)); h.combine(s); h.combine(doc.canvas.width); h.combine(doc.canvas.height)
         h.combine(doc.canvas.ppi); h.combine(doc.canvas.pixelFormat)
+        for f in l.filters where f.enabled && f.kind == .plugIn { h.combine(f.plugInState) }
         let key = "\(h.finalize())" as NSString
         if let hit = cache.drawn.object(forKey: key) { return hit.image }
         var ctx = SmartFilterContext(scale: s, extent: canvas, bounds: filterBounds(l))
-        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .blurGallery || $0.lensProfile != nil || $0.kind.isRandom || $0.kind == .lensFlare || $0.kind == .displace }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
+        if l.filters.contains(where: { $0.kind == .liquify || $0.kind == .puppetWarp || $0.kind == .blurGallery || $0.lensProfile != nil || $0.kind.isRandom || $0.kind == .lensFlare || $0.kind == .displace || $0.kind == .plugIn }) { ctx.layerFrame = LiquifyRender.frame(of: l, in: doc, scale: s) }
         ctx.picture = { [r] in r.fileImage(r.package.assetURL($0), raw: true) }
+        ctx.lastResult = { [r, doc, s, canvas] in PlugInResults.image($0, l, in: doc, renderer: r, scale: s, canvas: canvas) }
         var img = c.placed
         for var f in l.filters where f.enabled {
             if hasOwnNumbers, f.kind.usesColors { f.foreground = numbers(f.foreground); f.background = numbers(f.background) }

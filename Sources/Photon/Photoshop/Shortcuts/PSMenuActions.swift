@@ -47,6 +47,7 @@ import SwiftUI
         case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
         case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
         case "file.batch": return Action { _ in ActionsBatchDialog.present(action: nil) }
+        case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
         // Edit
