@@ -378,6 +378,9 @@ extension DocumentModel {
                                 .blur, .sharpen, .smudge, .mixerBrush, .historyBrush]
         guard all.contains(tool) else { return nil }
         if targetsAlpha, [.move, .dodge, .burn, .blur, .sharpen, .smudge, .cloneStamp, .healing, .spotHealing, .remove, .patch, .contentAwareMove, .historyBrush].contains(tool) { return nil }
+        // what these make keeps to the selected colour channels (ColorChannelRetouch.swift), and the
+        // Move tool moves only those (SelectedPixels)
+        if partialColors != nil, !mixesChannels, ![.redEye, .sponge, .mixerBrush].contains(tool) { return nil }
         return channelRefusal("the \(tool.shortName)", moves: tool == .move)
     }
 

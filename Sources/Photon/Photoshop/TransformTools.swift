@@ -402,12 +402,14 @@ extension DocumentModel {
         }
         NudgeBurst.finish(self)
         if movesGreys { ChannelMove.shared.beginTransform(self, mode: mode); return }
-        if channelsBlock("Free Transform", moves: true) { return }
-        // with a selection on a pixel layer: only the selected pixels (Pixels/SelectedPixels.swift)
+        if mixesChannels, channelsBlock("Free Transform", moves: true) { return }
+        // with a selection on a pixel layer: only the selected pixels (Pixels/SelectedPixels.swift),
+        // and with some colour channels selected only those
         if SelectedPixels.shared.beginTransform(self, mode: mode) {
             if mode == .warp { beginWarp() }
             return
         }
+        if partialColors != nil { return }                               // it said why
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids, whole: mode == .warp) else { NSSound.beep(); return }
         let starts = Dictionary(uniqueKeysWithValues: ids.compactMap { id in document.layer(id)?.content.transform.map { (id, $0) } })
@@ -445,7 +447,8 @@ extension DocumentModel {
     func transformAgain() {
         if transformState.isActive { commitTransform() }
         if movesGreys { ChannelMove.shared.apply("Transform Again", self) { TransformAgain.map(centre: $0) }; return }
-        if channelsBlock("Transform Again", moves: true) { return }
+        if mixesChannels, channelsBlock("Transform Again", moves: true) { return }
+        if SelectedPixels.shared.apply("Transform Again", self, { TransformAgain.map(centre: $0) }) { return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         guard !ids.isEmpty, let box = transformBox(for: ids), let H = TransformAgain.map(centre: box.center) else { NSSound.beep(); return }
         NudgeBurst.finish(self)
@@ -507,7 +510,8 @@ extension DocumentModel {
             return
         }
         if movesGreys { ChannelMove.shared.nudge(dx: dx, dy: dy, duplicate: false, doc: self); return }
-        if channelsBlock("the move tool", moves: true) { return }
+        if mixesChannels, channelsBlock("the move tool", moves: true) { return }
+        if partialColors != nil { _ = SelectedPixels.shared.nudge(dx: dx, dy: dy, duplicate: false, doc: self); return }
         let ids = document.movableLayers(for: selectedLayerIDs)
         let boards = document.movableArtboards(for: selectedLayerIDs)
         guard !ids.isEmpty || !boards.isEmpty else { return }
@@ -577,13 +581,16 @@ extension DocumentModel {
 
     /// `linear` about the centre of the selection (or of the Free Transform box).
     private func transformSelected(label: String, _ linear: CGAffineTransform) {
+        func about(_ c: CGPoint) -> Matrix3 {
+            Matrix3.translate(Double(c.x), Double(c.y)) * Matrix3([linear.a, linear.c, 0, linear.b, linear.d, 0, 0, 0, 1].map(Double.init)) * Matrix3.translate(-Double(c.x), -Double(c.y))
+        }
         if movesGreys, !transformState.isActive {
-            ChannelMove.shared.apply(label, self) { c in
-                Matrix3.translate(Double(c.x), Double(c.y)) * Matrix3([linear.a, linear.c, 0, linear.b, linear.d, 0, 0, 0, 1].map(Double.init)) * Matrix3.translate(-Double(c.x), -Double(c.y))
-            }
+            ChannelMove.shared.apply(label, self, about)
             return
         }
-        if !movesGreys, channelsBlock(label, moves: true) { return }
+        if !movesGreys, mixesChannels, channelsBlock(label, moves: true) { return }
+        // with a selection, or some colour channels selected: only those pixels
+        if !transformState.isActive, SelectedPixels.shared.apply(label, self, about) { return }
         if var s = transformState.session {
             let c = s.box.center
             let m = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(linear).concatenating(CGAffineTransform(translationX: c.x, y: c.y))

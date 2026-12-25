@@ -75,14 +75,15 @@ final class DodgeBurnToolHandler: CanvasToolHandler {
     /// new one made above the active layer (part of the stroke's History step). Selects it.
     @discardableResult @MainActor static func prepareLayer(for tool: PSTool, doc: DocumentModel) -> UUID? {
         let sponge = tool == .sponge
-        if let l = doc.activeLayer, DodgeBurn.isOwnLayer(l, sponge: sponge) {
+        let channels = doc.partialColors
+        if let l = doc.activeLayer, DodgeBurn.isOwnLayer(l, sponge: sponge, channels: channels, in: doc.document.canvas.colorSpace) {
             if sponge { doc.targetsMask = true }
             return l.id
         }
         let above = doc.activeLayerID
         var newID: UUID?
         doc.change(label: sponge ? "New Sponge Layer" : "New Dodge & Burn Layer") { d in
-            newID = DocumentLayerOps.insertNew(DodgeBurn.makeLayer(sponge: sponge, in: d), active: above, in: &d)
+            newID = DocumentLayerOps.insertNew(d.holding(DodgeBurn.makeLayer(sponge: sponge, in: d), to: channels), active: above, in: &d)
         }
         guard let newID else { return nil }
         doc.select([newID])

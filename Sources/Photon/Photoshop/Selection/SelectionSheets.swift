@@ -211,7 +211,7 @@ struct FillSheet: View {
                 }
                 if contents == .history { doc.fillFromHistory(opacity: opacity / 100, preserveTransparency: keep, how: how); return }
                 if contents == .contentAware { 
-                    if doc.greyTargets.isEmpty, doc.channelsBlock("Content-Aware Fill") { return }
+                    if doc.greyTargets.isEmpty, doc.partialColors == nil, doc.channelsBlock("Content-Aware Fill") { return }
                     ContentAwareFillWorkspace.quickFill(doc, mode: how.blend, opacity: opacity / 100); return      // a new layer, masked by the selection
                 }
                 let c: RGB = switch contents {

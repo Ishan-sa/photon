@@ -22,6 +22,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
     private var pressures: [Double] = []
     private var clip: Mask?
     /// The stroke is on greys: the channels, the state it paints from, and small copies of them from it.
+    private var channels: ColorChannels?
     private var greys: (from: PhotonDocument, small: [UUID: SelectionBitmap])?
     /// The last frozen raster, reused while the source, layer and its size stay the same.
     private var frozen: (key: String, source: DocumentModel.BrushSource?, asset: String)?
@@ -51,11 +52,19 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
             return
         }
         doc.beginGesture(label: "History Brush")
+        // on a layer the strokes keep to the selected colour channels; a new layer does itself
+        let partial = doc.partialColors
+        channels = if case .newLayer = target { nil } else { partial }
         var id: UUID?
         switch target {
         case .layer(let l), .composite(let l): id = l
         case .newLayer:
-            doc.live { d in id = DocHistoryBrush.insertLayer(in: &d) }
+            doc.live { d in
+                let made = DocHistoryBrush.insertLayer(in: &d)
+                let now = d
+                d.update(made) { $0 = now.holding($0, to: partial) }
+                id = made
+            }
             if let id { doc.selectedLayerIDs = [id]; doc.targetsMask = false }
         }
         guard let id, let layer = doc.document.layer(id) else { doc.endGesture(); return }
@@ -176,6 +185,7 @@ final class HistoryBrushToolHandler: CanvasToolHandler {
                                       opacity: session.brushOpacity / 100, flow: pencil ? 1 : session.brushFlow / 100,
                                       spacing: ps.spacing / 100, clip: clip, aliased: pencil, square: block, pressure: ps.pressure)
         if !block { LiveBrush.shared.dress(&s.stroke, pressure: false) }
+        if greys == nil { s.channels = channels }
         return s
     }
     private var pressureOn: Bool { !PaintSettings.shared.pressure.isEmpty || LiveBrush.shared.mark != nil }

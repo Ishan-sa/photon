@@ -329,6 +329,25 @@ extension PSHarness {
         check("⌘T then Esc: nothing changed", d.document.layers.count == 2 && near(layerPixel(d, px.id, 30, 45), (255, 0, 0, 255))
               && d.activeLayerID == px.id)
 
+        // Flip and Rotate: the selected pixels too, not the layer
+        do {
+            let was = d.document
+            d.setSelection(DocumentSelection.rect(CGRect(x: 20, y: 30, width: 100, height: 40), canvas: d.document.size), label: "Rectangular Marquee")
+            let near30 = layerPixel(d, px.id, 30, 45), near110 = layerPixel(d, px.id, 110, 45)
+            d.flipSelected(horizontal: true)
+            check("Flip Horizontal flips the selected pixels", near(layerPixel(d, px.id, 109, 45), near30) && layerPixel(d, px.id, 29, 45).3 == near110.3 && d.undoLabel == "Flip Horizontal",
+                  "\(near30) \(near110) → \(layerPixel(d, px.id, 29, 45)) \(layerPixel(d, px.id, 109, 45))")
+            check("Flip Horizontal: the selection stays there", selBounds(d).map { abs($0.minX - 20) <= 1 && abs($0.maxX - 120) <= 1 } ?? false, "\(String(describing: selBounds(d)))")
+            d.undo()
+            d.setSelection(DocumentSelection.rect(CGRect(x: 20, y: 30, width: 40, height: 20), canvas: d.document.size), label: "Rectangular Marquee")
+            d.rotateSelected90(clockwise: true)
+            check("Rotate 90° turns the selection with them", selBounds(d).map { abs($0.width - 20) <= 1 && abs($0.height - 40) <= 1 } ?? false && d.document.layers.count == was.layers.count,
+                  "\(String(describing: selBounds(d)))")
+            d.undo()
+            check("Rotate 90° undone", d.document == was)
+            d.setSelection(DocumentSelection.rect(CGRect(x: 20, y: 30, width: 40, height: 40), canvas: d.document.size), label: "Rectangular Marquee")
+        }
+
         // the Background (a colour fill here): a new layer holds the moved pixels and the hole
         if let bg = d.document.layers.first {
             d.activeLayerID = bg.id

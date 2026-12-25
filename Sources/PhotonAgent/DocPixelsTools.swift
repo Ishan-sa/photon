@@ -21,7 +21,8 @@ enum DocPixelsTools {
                 "selection": SelectionSpec.prop("Or any other selection."),
                 "by": prop(["array", "string"], "dx,dy in canvas px (whole pixels).", ["items": ["type": "number"]]),
                 "duplicate": prop("boolean", "Copy the pixels instead of cutting them (⌥)."),
-                "background": prop("string", "The background colour the hole takes on a Background (#rrggbb, default white)."),
+                "background": prop("string", "The background colour the hole takes on a Background, or in the channels that moved (#rrggbb, default white)."),
+                "channels": DocChannelTools.channelsProp,
              ], required: ["doc", "layer", "by"], positionals: ["doc", "layer"], aliases: [:], run: movePixels),
         Tool(name: "photon_doc_fade", command: "doc fade",
              summary: "Edit ▸ Fade on a layer's last edit: its last stroke, fill or gradient (a pixel layer) or its last smart filter (what=filter), blended over what was there before at opacity (0–100 %) in mode (a blend mode, as doc blend-modes lists). Fading a filter sets its Blending Options. opacity 100 in Normal removes the fade.",
@@ -46,11 +47,15 @@ enum DocPixelsTools {
         let by = try numbers(a, "by", count: 2)
         let duplicate = try a.bool("duplicate")
         let bg = try a.optString("background").map { try DocOperations.color($0) } ?? .white
-        guard a.has("rect") != a.has("selection") else { throw AgentError.badArgument("Give the pixels to move: rect x,y,w,h or a selection\(a.has("rect") ? ", not both" : "").") }
-        let sel: Mask, rect: CGRect
+        let channels = try DocChannelTools.colors(a, in: d)
+        guard a.has("rect") != a.has("selection") || (channels != nil && !a.has("rect")) else { throw AgentError.badArgument("Give the pixels to move: rect x,y,w,h or a selection\(a.has("rect") ? ", not both" : "").") }
+        let sel: Mask?, rect: CGRect                 // nil: all of the layer's channels move
         if let s = try await SelectionSpec.from(a, in: d) {
             sel = s.mask
-            rect = DocumentSelection.bounds(sel, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) ?? .zero
+            rect = DocumentSelection.bounds(s.mask, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) ?? .zero
+        } else if !a.has("rect") {
+            sel = nil
+            rect = d.doc.canvasRect
         } else {
             let r = try numbers(a, "rect", count: 4)
             rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
@@ -58,25 +63,26 @@ enum DocPixelsTools {
         }
         let renderer = DocumentRenderer(package: d.package)
         var target = l.id
-        let rest: DocumentPixelMove.Rest
+        let rest: DocumentPixelMove.Rest, hole = channels?.paintColor(bg, in: d.doc.canvas.colorSpace) ?? bg
         switch DocumentPixelMove.target(l) {
         case .refused(let why): throw AgentError.badArgument(why)
         case .wholeLayer: throw AgentError.badArgument("“\(l.name)” has no pixels to move: move the layer with doc set transform.x / transform.y.")
-        case .pixels: rest = duplicate ? .keep : l.isBackground ? .cutTo(bg) : .cut
-        case .newLayerAbove: rest = duplicate ? .empty : .holeOnly(bg)
+        case .pixels: rest = duplicate ? .keep : l.isBackground || channels != nil ? .cutTo(hole) : .cut
+        case .newLayerAbove: rest = duplicate ? .empty : .holeOnly(hole)
         }
         let dx = by[0].rounded(), dy = by[1].rounded()
         do {
-            let lift = try DocumentPixelMove.lift(l.id, selection: sel, rest: rest, in: d.doc, renderer: renderer, package: d.package)
-            if case .newLayerAbove = DocumentPixelMove.target(l) {
-                let n = DocumentLayerOps.makePixelLayer(in: d.doc)
+            let above = DocumentPixelMove.target(l) == .newLayerAbove             // that layer keeps to the channels by itself
+            let lift = try DocumentPixelMove.lift(l.id, selection: sel, rest: rest, channels: above ? nil : channels, in: d.doc, renderer: renderer, package: d.package)
+            if above {
+                let n = d.doc.holding(DocumentLayerOps.makePixelLayer(in: d.doc), to: channels)
                 d.doc.insert(n, above: l.id)
                 target = n.id
             }
             guard let fid = DocumentPixelMove.place(lift, target: target, offset: CGPoint(x: dx, y: dy), in: &d.doc, package: d.package) else {
                 throw AgentError.badArgument("Couldn't move the pixels.")
             }
-            try DocumentPixelMove.drop(fid, onto: target, in: &d.doc, renderer: renderer, package: d.package)
+            try DocumentPixelMove.drop(fid, onto: target, channels: lift.channels, in: &d.doc, renderer: renderer, package: d.package)
         } catch let e as AgentError { throw e } catch { throw AgentError.badArgument(error.localizedDescription) }
         try DocOperations.save(d)
         return try DocOperations.result(d, ["moved": [.number(dx), .number(dy)], "duplicated": .bool(duplicate),

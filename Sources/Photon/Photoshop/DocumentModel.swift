@@ -361,7 +361,7 @@ final class DocumentModel: Identifiable {
         let selections = [selection, previousSelection, gestureSelection] + (undoStack + redoStack).map(\.selection) + snapshots.map(\.selection)
         d.savedSelections = selections.compactMap { $0 }.map { NamedSelection(name: "", mask: $0) }
         if let f = SelectedPixels.shared.float, f.docID == id {
-            d.savedSelections.append(NamedSelection(name: "", mask: f.startSelection))
+            if let s = f.startSelection { d.savedSelections.append(NamedSelection(name: "", mask: s)) }
             d.layers = [f.lift.restAsset, f.lift.pieceAsset].map { DocumentLayerOps.bitmapLayer(asset: $0, name: "", canvas: document.canvas) }
         }
         return d

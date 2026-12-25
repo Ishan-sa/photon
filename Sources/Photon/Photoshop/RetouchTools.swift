@@ -155,8 +155,9 @@ extension DocumentModel {
     /// The Retouch layer strokes go on: the active one, or a new “Retouch” layer right above the
     /// active layer (inside the current gesture, so it's part of the same History step).
     func retouchTarget(name: String = "Retouch") -> UUID {
-        if let l = activeLayer, case .adjustment(.retouch) = l.content { return l.id }
-        let layer = DocLayer(.adjustment(.retouch(Retouch())), name: document.uniqueName(name))
+        let channels = partialColors
+        if let id = document.retouchLayer(active: activeLayerID, channels: channels) { return id }
+        let layer = document.holding(DocLayer(.adjustment(.retouch(Retouch())), name: document.uniqueName(name)), to: channels)
         let above = activeLayerID
         live { d in d.insert(layer, above: above) }
         activeLayerID = layer.id
@@ -190,8 +191,8 @@ extension DocumentModel {
         let engine = Self.removeEngine(session)
         let prompt = retouchState.removePrompt.trimmingCharacters(in: .whitespaces).isEmpty ? nil : retouchState.removePrompt
         // the fill goes on the active Retouch layer, or a new one above the active layer
-        let existing: UUID? = { if let l = activeLayer, case .adjustment(.retouch) = l.content { return l.id }; return nil }()
-        let newLayer = DocLayer(.adjustment(.retouch(Retouch())), name: document.uniqueName("Retouch"))
+        let existing = document.retouchLayer(active: activeLayerID, channels: partialColors)
+        let newLayer = document.holding(DocLayer(.adjustment(.retouch(Retouch())), name: document.uniqueName("Retouch")), to: partialColors)
         let targetID = existing ?? newLayer.id
         let above = activeLayerID
         let ids = RetouchTools.removeReads(active: above, in: document)

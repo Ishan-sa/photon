@@ -18,7 +18,7 @@ enum DocRetouchTools {
         Tool(name: "photon_doc_retouch", command: "doc retouch",
              summary: "Retouches without changing the picture's own layers: the work goes on the active Retouch layer, or a new one above the active layer. tool spot-healing: paints over a blemish, matched to its surroundings. healing: copies texture from `source`, matched in tone. clone: copies `source` exactly. remove: takes out what the strokes or `selection` cover, with an engine from list_engines (content-aware by default). red-eye: a point in each red pupil.",
              properties: [
-                "doc": DocTools.doc, "tool": prop("string", "spot-healing, healing, clone, remove or red-eye.", ["enum": ["spot-healing", "healing", "clone", "remove", "red-eye"]]),
+                "doc": DocTools.doc, "tool": prop("string", "spot-healing, healing, clone, remove or red-eye.", ["enum": ["spot-healing", "healing", "clone", "remove", "red-eye"]]), "channels": DocChannelTools.channelsProp,
                 "points": points,
                 "layer": prop("string", "The active layer: what's up to it is read, and the Retouch layer goes above it (default the top layer). channel:<name> or mask:<layer>: that channel or mask itself is changed, from its own greys (not red-eye)."),
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50; remove is fixed)."),
@@ -32,7 +32,7 @@ enum DocRetouchTools {
         Tool(name: "photon_doc_dodge_burn", command: "doc dodge-burn",
              summary: "Dodge (lighten), Burn (darken) or Sponge (desaturate) along strokes, without changing the picture's pixels, as the app does: Dodge and Burn paint a “Dodge & Burn” layer (50% grey, Overlay), Sponge the mask of a “Sponge” Hue/Saturation layer; made above the active layer unless it is one already. restore paints the effect back (⌥). On an alpha channel (layer channel:<name> or mask:<layer>) Dodge and Burn change its own greys, most in `range`: for a mask, dodge highlights and burn shadows clean its whites and blacks.",
              properties: [
-                "doc": DocTools.doc, "tool": prop("string", "dodge, burn or sponge.", ["enum": ["dodge", "burn", "sponge"]]), "points": points,
+                "doc": DocTools.doc, "tool": prop("string", "dodge, burn or sponge.", ["enum": ["dodge", "burn", "sponge"]]), "points": points, "channels": DocChannelTools.channelsProp,
                 "layer": prop("string", "The active layer (default: the document's Dodge & Burn or Sponge layer, else the top layer), or channel:<name>, or mask:<layer> for that layer's mask."),
                 "range": prop("string", "On a channel: shadows, midtones (default) or highlights.", ["enum": .array(DodgeBurn.Range.allCases.map { .string($0.rawValue) })]),
                 "size": prop("number", "Brush diameter, px (default 60)."), "hardness": prop("number", "0–100 (default 50)."),
@@ -72,6 +72,8 @@ enum DocRetouchTools {
         let alpha = try a.optString("layer").flatMap { try DocChannelTools.target($0, in: &d) }
         if alpha != nil, tool == "red-eye" { throw AgentError.badArgument("red-eye needs the picture: an alpha channel has no red. spot-healing, healing, clone and remove work on one.") }
         let active = alpha == nil ? try DocContentAwareMoveTools.active(a, d) : nil
+        let channels = try DocChannelTools.colors(a, grey: alpha != nil, in: d)
+        if channels != nil, tool == "red-eye" { throw AgentError.badArgument("red-eye needs all the colour channels: leave channels out.") }
         let strokes = try strokes(a), canvas = d.doc.canvasRect
         let r = DocumentRenderer(package: d.package), space = DocumentMaskSpace(canvas: d.doc.canvas)
         var o: [String: JSON] = ["tool": .string(tool)]
@@ -129,7 +131,7 @@ enum DocRetouchTools {
             let reads = RetouchTools.removeReads(active: active, in: d.doc), pkg = d.package, fmt = d.doc.canvas.pixelFormat
             let composite = r.render(d.doc, layers: reads, scale: 1)
             let patch = try await DocContentAwareMoveTools.working { try await pkg.removeFill(engine: engine, composite: composite, strokes: painted, prompt: prompt, format: fmt) }
-            let id = RetouchTools.target(active: active, in: &d.doc)
+            let id = RetouchTools.target(active: active, channels: channels, in: &d.doc)
             RetouchTools.update(id, in: &d.doc) { $0.fills.append(patch) }
             target = id
             o["engine"] = .string(engine.id)
@@ -157,7 +159,7 @@ enum DocRetouchTools {
                 o["channel"] = d.doc.alpha(alpha.id).map { DocChannelTools.describe($0, in: d) } ?? .null
                 break
             }
-            let id = RetouchTools.target(active: active, in: &d.doc)
+            let id = RetouchTools.target(active: active, channels: channels, in: &d.doc)
             for s in strokes {
                 let rs = RetouchStroke(heal: tool != "clone", stroke: painted(s),
                                        dx: offset.x / Double(d.doc.canvas.width), dy: offset.y / Double(d.doc.canvas.height))
@@ -214,6 +216,7 @@ enum DocRetouchTools {
         }
         if let ref = try a.optString("layer"), let alpha = try DocChannelTools.target(ref, in: &d) {
             guard !sponge else { throw AgentError.badArgument("Sponge needs colours; an alpha channel has none.") }
+            _ = try DocChannelTools.colors(a, grey: true, in: d)
             let r = try a.optString("range") ?? "midtones"
             guard let range = DodgeBurn.Range(rawValue: r.lowercased()) else { throw AgentError.badArgument("“range” is shadows, midtones or highlights.") }
             let t = DodgeBurn.stroke(dodge: (tool == "dodge") != restore, range: range, exposure: exposure), l = DocChannelTools.standIn(in: d.doc)
@@ -226,10 +229,12 @@ enum DocRetouchTools {
         }
         if a.has("range") { throw AgentError.badArgument("“range” goes with an alpha channel (layer channel:<name> or mask:<layer>).") }
         let named = try a.optString("layer").map { try DocOperations.resolve(d.doc, $0) }
-        let active = named ?? d.doc.allLayers.last { DodgeBurn.isOwnLayer($0, sponge: sponge) } ?? d.doc.layers.last
+        let channels = try DocChannelTools.colors(a, in: d), space = d.doc.canvas.colorSpace
+        if sponge, channels != nil { throw AgentError.badArgument("Sponge needs all the colour channels: leave channels out.") }
+        let active = named ?? d.doc.allLayers.last { DodgeBurn.isOwnLayer($0, sponge: sponge, channels: channels, in: space) } ?? d.doc.layers.last
         var id = active?.id
-        if active.map({ !DodgeBurn.isOwnLayer($0, sponge: sponge) }) ?? true {
-            id = DocumentLayerOps.insertNew(DodgeBurn.makeLayer(sponge: sponge, in: d.doc), active: active?.id, in: &d.doc)
+        if active.map({ !DodgeBurn.isOwnLayer($0, sponge: sponge, channels: channels, in: space) }) ?? true {
+            id = DocumentLayerOps.insertNew(d.doc.holding(DodgeBurn.makeLayer(sponge: sponge, in: d.doc), to: channels), active: active?.id, in: &d.doc)
         }
         guard let id, let l = d.doc.layer(id) else { throw AgentError.badArgument("Couldn't make the \(tool) layer.") }
         if let why = PaintOps.refusal(l, tool: tool) { throw AgentError.badArgument(why) }

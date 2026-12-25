@@ -386,6 +386,57 @@ import Testing
         #expect(await message("photon_doc_area", ["doc": d, "layer": "Px", "action": "clear", "selection": ["all"], "channels": "red"]).contains("goes with"))
     }
 
+    /// The retouching commands and doc move-pixels with `channels`: the others stay as they were.
+    @Test func retouchingAndMovingOneChannel() async throws {
+        let (u, d) = try await document()
+        func go(_ t: String, _ a: [String: JSON]) async throws -> JSON { try await call(t, .object(a.merging(["doc": d, "channels": "green"]) { x, _ in x })) }
+        let start = try read(u)
+        func again() throws { try DocumentPackage(directory: u).write(start) }
+        /// Each place's colour.
+        func has(_ want: [(Int, Int, [Double])]) async throws {
+            for (x, y, c) in want { let is_ = try await rgb(d, x, y); #expect(near(is_, c), "\(x),\(y): \(is_), not \(c)") }
+        }
+        try await has([(20, 40, [200, 60, 30]), (100, 40, [40, 120, 220])])
+
+        _ = try await go("photon_doc_retouch", ["tool": "clone", "points": "20,40", "source": "100,40", "size": 20, "hardness": 100, "layer": "Px"])
+        try await has([(20, 40, [200, 120, 30]), (20, 10, [200, 60, 30])])
+        // the next one goes on the same layer, one for every channel on its own
+        _ = try await go("photon_doc_retouch", ["tool": "clone", "points": "20,65", "source": "100,65", "size": 20, "hardness": 100, "layer": "Retouch"])
+        #expect(try read(u).allLayers.count == start.allLayers.count + 1)
+        _ = try await call("photon_doc_retouch", ["doc": d, "tool": "clone", "points": "40,10", "source": "100,10", "size": 10, "hardness": 100, "layer": "Retouch"])
+        #expect(try read(u).allLayers.count == start.allLayers.count + 2)
+        try await has([(40, 10, [40, 120, 220])])
+        try again()
+
+        _ = try await go("photon_doc_dodge_burn", ["tool": "burn", "points": "100,40", "size": 20, "hardness": 100])
+        let burnt = try await rgb(d, 100, 40)
+        #expect(burnt.count == 3 && abs(burnt[0] - 40) <= 2 && burnt[1] < 100 && abs(burnt[2] - 220) <= 2, "\(burnt)")
+        try again()
+        _ = try await go("photon_doc_pixel_brush", ["layer": "Px", "tool": "smudge", "points": "50,40,75,40", "size": 20, "strength": 100, "hardness": 100])
+        let smeared = try await rgb(d, 66, 40)
+        #expect(smeared.count == 3 && abs(smeared[0] - 40) <= 2 && smeared[1] < 110 && abs(smeared[2] - 220) <= 2, "\(smeared)")
+        try again()
+        _ = try await go("photon_doc_patch", ["selection": ["rect:10,30,20,20"], "by": "70,0", "layer": "Px"])
+        #expect(try read(u).allLayers.last?.advancedBlending?.channels == .green)
+        let patched = try await rgb(d, 20, 40)
+        #expect(patched.count == 3 && abs(patched[0] - 200) <= 2 && abs(patched[2] - 30) <= 2, "\(patched)")
+        try again()
+
+        // green alone goes, white behind it; the picture's own layer holds it
+        _ = try await go("photon_doc_move_pixels", ["layer": "Px", "rect": "10,30,20,20", "by": "70,0"])
+        try await has([(90, 40, [40, 60, 220]), (20, 40, [200, 255, 30]), (20, 10, [200, 60, 30])])
+        #expect(try read(u).allLayers.count == start.allLayers.count)
+        try again()
+        _ = try await go("photon_doc_move_pixels", ["layer": "Px", "by": "30,0", "background": "#000000"])         // all of it
+        try await has([(10, 40, [200, 0, 30]), (80, 40, [40, 60, 220]), (100, 40, [40, 120, 220])])
+
+        #expect(await message("photon_doc_retouch", ["doc": d, "tool": "red-eye", "points": "20,40", "channels": "green"]).contains("all the colour channels"))
+        #expect(await message("photon_doc_dodge_burn", ["doc": d, "tool": "sponge", "points": "20,40", "channels": "green"]).contains("all the colour channels"))
+        #expect(await message("photon_doc_move_pixels", ["doc": d, "layer": "Px", "by": "10,0"]).contains("rect"))
+        _ = try await call("photon_doc_channels", ["doc": d, "action": "new", "name": "R"])
+        #expect(await message("photon_doc_retouch", ["doc": d, "tool": "clone", "points": "20,40", "source": "60,40", "layer": "channel:R", "channels": "green"]).contains("by itself"))
+    }
+
     @Test func channelsAsSelectionsAndPictures() async throws {
         let (u, d) = try await document()
         try await call("photon_doc_selection", ["doc": d, "action": "save", "selection": ["channel:red"]])

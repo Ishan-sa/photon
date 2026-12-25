@@ -89,7 +89,8 @@ import SwiftUI
 
     /// A drag on the canvas (canvas px). `onMask`: a tool that works its picture out first, so the
     /// look while the button is down waits (2 s at most) for the mask's preview to have been drawn.
-    private func stroke(_ d: DocumentModel, _ pts: [CGPoint], _ mods: NSEvent.ModifierFlags = [], onMask: Bool = false) async {
+    /// `onPicture`: the drag changes the document itself, so it waits for the canvas to have caught up.
+    private func stroke(_ d: DocumentModel, _ pts: [CGPoint], _ mods: NSEvent.ModifierFlags = [], onMask: Bool = false, onPicture: Bool = false) async {
         let drawn = MaskPreview.shared.draws
         guard let v = CanvasContextMenuProbe.canvas(d), let w = v.window else { return check("the canvas is in a window", false) }
         for (i, p) in pts.enumerated() {
@@ -100,6 +101,7 @@ import SwiftUI
                     let from = ContinuousClock.now
                     await pause(20)
                     if onMask { for _ in 0..<200 where MaskPreview.shared.draws == drawn { await pause(10) } }
+                    if onPicture { await pause(200); for _ in 0..<100 where CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(20) } }
                     for _ in 0..<100 where ChannelsPicture.isDrawing || MaskPreview.shared.isDrawing { await pause(10) }
                     if MaskPreview.shared.draws > 0 { for _ in 0..<60 where CanvasContextMenuProbe.canvas(d)?.isRendering == true { await pause(10) } }
                     print("the live picture was up after", ContinuousClock.now - from)
@@ -1159,14 +1161,13 @@ import SwiftUI
         let e = pixel(d, 450, 300)
         check("a filter on Green blurs only green", near(e[safe: 1] ?? -1, 90, 6) && (near(e[safe: 0] ?? -1, 40, 4) || near(e[safe: 0] ?? -1, 200, 4)), "\(e)")
         await PSHarness.press("cmd+z")
+        await partialMoves(d)
+        await partialRetouch(d)
         await PSHarness.press("cmd+i"); await settle(d)
         check("⌘I inverts only green", near(pixel(d, 100, 100), [200, 195, 30]) && d.partialColors == .green, "\(pixel(d, 100, 100)) \(d.channels)")
         check("dimmed with Green selected: Hue/Saturation", item("Image", "Adjustments", "Hue/Saturation…")?.isEnabled == false)
-        session.tool = .move; session.alert = nil
+        session.tool = .move
         let now = d.document
-        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
-        check("the Move tool says it moves them all together", session.alert != nil && d.document == now)
-        session.alert = nil
         await click(4, .shift)
         session.tool = .brush
         await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300)])
@@ -1174,6 +1175,99 @@ import SwiftUI
         session.alert = nil
         await click(0)
         check("RGB again", d.channels.isDefault, "\(d.channels)")
+    }
+
+    /// Move, the arrow keys, Free Transform and Flip with Green selected. The scene's left half is
+    /// 200/60/30 and its right half 40/120/220 or so (x = 450 between them).
+    private func partialMoves(_ d: DocumentModel) async {
+        let was = d.document
+        let left = pixel(d, 100, 100), right = pixel(d, 750, 100), cut = pixel(d, 550, 100)       // (red was deleted there)
+        func green(_ p: [Int], _ base: [Int], _ g: Int) -> Bool { near(p, [base[0], g, base[2]]) }
+        session.tool = .move; session.alert = nil; session.background = .white
+        d.setSelection(box(500, 50, 100, 100), op: .replace, label: "Select")
+        var shown: [Int] = []
+        whileDown = { shown = self.canvas(d, 250, 100) }
+        await stroke(d, [CGPoint(x: 550, y: 100), CGPoint(x: 400, y: 100), CGPoint(x: 250, y: 100)], onPicture: true); await settle(d)
+        check("the Move tool moves only green", session.alert == nil && green(pixel(d, 250, 100), left, right[1]) && green(pixel(d, 550, 100), cut, 255) && near(pixel(d, 250, 300), left),
+              "\(session.alert ?? "") \(pixel(d, 250, 100)) \(pixel(d, 550, 100)) of \(left) \(right)")
+        check("and showed it, the channel in grey, before the button came up", near(shown, [right[1], right[1], right[1]]), "\(shown)")
+        check("in the same layer, one step, the selection with it", d.undoLabel == "Move" && d.document.layers.count == was.layers.count && d.selectionContains(CGPoint(x: 250, y: 100))
+              && !d.selectionContains(CGPoint(x: 550, y: 100)) && d.partialColors == .green, "\(d.undoLabel ?? "-") \(d.document.layers.count)")
+        await stroke(d, [CGPoint(x: 250, y: 100), CGPoint(x: 250, y: 200), CGPoint(x: 250, y: 300)]); await settle(d)
+        check("dragged again, it leaves what was there", near(pixel(d, 250, 100), left) && green(pixel(d, 250, 300), left, right[1]), "\(pixel(d, 250, 100)) \(pixel(d, 250, 300))")
+        await PSHarness.press("cmd+z"); await PSHarness.press("cmd+z"); await settle(d)
+        check("⌘Z twice takes it back", d.document == was)
+        await PSHarness.press("shift+right"); NudgeBurst.finish(d); await settle(d)
+        check("⇧→ nudges it 10 px", green(pixel(d, 505, 100), cut, 255) && near(pixel(d, 550, 100), cut) && d.undoLabel == "Nudge", "\(pixel(d, 505, 100)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        // Free Transform: the piece at half its width
+        d.beginFreeTransform(); await pause(200)
+        check("Free Transform boxes the selection", d.transformState.session.map { near(Int($0.box.width), 100, 1) } == true, session.alert ?? "-")
+        if var t = d.transformState.session {
+            t.box = TransformBox(rect: CGRect(x: 500, y: 50, width: 50, height: 100))
+            d.transformState.session = t; d.applyTransformBox()
+        }
+        d.commitTransform(); await settle(d)
+        check("and leaves the background's green beside it", near(pixel(d, 520, 100), cut) && green(pixel(d, 580, 100), cut, 255) && d.undoLabel == "Free Transform", "\(pixel(d, 520, 100)) \(pixel(d, 580, 100))")
+        await PSHarness.press("cmd+z"); await settle(d)
+        await PSHarness.press("cmd+d")
+        // nothing selected: the whole channel
+        d.flipSelected(horizontal: true); await settle(d)
+        check("Flip Horizontal turns all of green round", green(pixel(d, 100, 100), left, right[1]) && green(pixel(d, 750, 100), right, left[1]) && d.undoLabel == "Flip Horizontal",
+              "\(pixel(d, 100, 100)) \(pixel(d, 750, 100)) \(d.undoLabel ?? "-")")
+        await PSHarness.press("cmd+z"); await settle(d)
+        await stroke(d, [CGPoint(x: 300, y: 300), CGPoint(x: 350, y: 300), CGPoint(x: 400, y: 300)]); await settle(d)
+        check("a drag moves all of it, white behind it", green(pixel(d, 50, 100), left, 255) && green(pixel(d, 530, 200), right, left[1]) && near(pixel(d, 750, 100), right),
+              "\(pixel(d, 50, 100)) \(pixel(d, 530, 200))")
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("and ⌘Z", d.document == was && session.alert == nil, session.alert ?? "-")
+        session.background = .black
+    }
+
+    /// The retouching tools with Green selected: over the edge between the halves, or copied across it.
+    private func partialRetouch(_ d: DocumentModel) async {
+        let was = d.document, active = d.selectedLayerIDs
+        let left = pixel(d, 100, 100), right = pixel(d, 750, 100)
+        func back() async {
+            for _ in 0..<4 where d.document != was { await PSHarness.press("cmd+z"); await settle(d) }
+            d.selectedLayerIDs = active
+        }
+        func only(_ p: [Int], _ base: [Int], by: Int = 4) -> Bool { near(p[0], base[0], 3) && near(p[2], base[2], 3) && abs(p[1] - base[1]) >= by }
+        session.brushSize = 60; session.brushHardness = 100; session.brushOpacity = 100; session.alert = nil
+        for t in [PSTool.dodge, .burn] {
+            session.tool = t
+            await stroke(d, [CGPoint(x: 700, y: 300), CGPoint(x: 800, y: 300)]); await settle(d)
+            check("the \(t.shortName) changes only green", only(pixel(d, 750, 300), right) && session.alert == nil, "\(pixel(d, 750, 300)) of \(right) \(session.alert ?? "")")
+            let n = d.document.layers.count
+            await stroke(d, [CGPoint(x: 700, y: 400), CGPoint(x: 800, y: 400)]); await settle(d)
+            check("on one layer of its own", n == was.layers.count + 1 && d.document.layers.count == n && d.activeLayer?.advancedBlending?.channels == .green, "\(d.document.layers.count)")
+            await back()
+        }
+        session.tool = .blur; PixelBrushSettings.shared.setStrength(.blur, 100)
+        await stroke(d, [CGPoint(x: 450, y: 280), CGPoint(x: 450, y: 320)]); await settle(d)
+        let e = pixel(d, 448, 300)
+        check("the Blur tool too", only(e, left) || only(e, right), "\(e) of \(left) \(right)")
+        await back()
+        session.tool = .cloneStamp
+        await stroke(d, [CGPoint(x: 750, y: 300)], .option)
+        await stroke(d, [CGPoint(x: 200, y: 300), CGPoint(x: 240, y: 300)]); await settle(d)
+        check("the Clone Stamp copies only green", near(pixel(d, 220, 300), [left[0], right[1], left[2]]) && d.document.layers.count == was.layers.count + 1,
+              "\(pixel(d, 220, 300)) \(session.alert ?? "")")
+        await back()
+        session.tool = .brush; session.foreground = .white
+        await stroke(d, [CGPoint(x: 700, y: 300), CGPoint(x: 800, y: 300)]); await settle(d)
+        let painted = pixel(d, 750, 300), source = d.historyBrushSource
+        d.historyBrushSource = DocumentModel.BrushSource(label: "Before", document: was, snapshotID: nil)
+        session.tool = .historyBrush; session.brushFlow = 100
+        await stroke(d, [CGPoint(x: 740, y: 300), CGPoint(x: 760, y: 300)]); await settle(d)
+        check("the History Brush brings green back", near(painted, [right[0], 255, right[2]]) && near(pixel(d, 750, 300), right) && d.undoLabel == "History Brush", "\(painted) \(pixel(d, 750, 300)) \(session.alert ?? "")")
+        d.historyBrushSource = source
+        await back()
+        session.tool = .sponge
+        await stroke(d, [CGPoint(x: 700, y: 300), CGPoint(x: 800, y: 300)])
+        check("the Sponge needs them all", session.alert != nil && d.document == was, session.alert ?? "-")
+        session.alert = nil
+        check("the picture is as it was", d.document == was && d.partialColors == .green)
     }
 
     private func clipboard(_ d: DocumentModel) async {
@@ -1243,7 +1337,7 @@ import SwiftUI
         let fresh = d.newChannel(name: "Filled")
         await settle(d)
         session.foreground = .white
-        await PSHarness.press("alt+delete"); await settle(d)
+        await PSHarness.press("opt+delete"); await settle(d)
         check("and so does a fill through it", greys(fresh) > 400, "\(greys(fresh))")
         d.setSelection(nil, op: .replace, label: "Deselect")
         session.tool = .brush

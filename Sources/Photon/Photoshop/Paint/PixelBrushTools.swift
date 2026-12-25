@@ -490,16 +490,18 @@ final class PixelBrushToolHandler: CanvasToolHandler {
         if tool == .mixerBrush { settings.afterStroke(load) }
         let asset: String
         do { asset = try doc.package.addAsset(image: img, format: doc.document.canvas.pixelFormat) } catch { session.alert = error.localizedDescription; return }
-        let sel = clip(doc: doc), target = target
+        let sel = clip(doc: doc), target = target, channels = doc.partialColors
         var painted: UUID?
         doc.change(label: label) { d in
             var id: UUID
             switch target {
             case .layer(let l): id = l; DocumentLayerOps.paintableBackground(l, in: &d)
-            case .newLayer(let above): id = DocumentLayerOps.insertNew(DocumentLayerOps.makePixelLayer(in: d), active: above, in: &d)
+            case .newLayer(let above): id = DocumentLayerOps.insertNew(d.holding(DocumentLayerOps.makePixelLayer(in: d), to: channels), active: above, in: &d)
             }
             guard let l = d.layer(id) else { return }
-            PaintOps.append(.stroke(PixelBrush.stroke(j, asset: asset, rect: rect, layer: l, in: d, clip: sel)), to: id, in: &d)
+            var s = PixelBrush.stroke(j, asset: asset, rect: rect, layer: l, in: d, clip: sel)
+            if case .layer = target { s.channels = channels }
+            PaintOps.append(.stroke(s), to: id, in: &d)
             painted = id
         }
         if let painted { doc.selectedLayerIDs = [painted]; doc.targetsMask = false }

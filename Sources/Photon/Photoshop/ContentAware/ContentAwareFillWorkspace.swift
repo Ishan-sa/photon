@@ -215,7 +215,7 @@ final class CAFModel {
     static func run(doc: DocumentModel, selection sel: Mask, settings s: ContentAwareFillSettings, strokes st: [ContentAwareSamplingStroke],
                     engine eng: InpaintEngine?, label: String, mode: PhotonCore.BlendMode = .normal, opacity: Double = 1) {
         let d = doc.document, renderer = doc.renderer, active = doc.activeLayerID
-        let fmt = d.canvas.pixelFormat
+        let fmt = d.canvas.pixelFormat, channels = doc.partialColors
         let ui = ContentAwareUI.shared
         ui.busy = "Content-Aware Fill…"
         Task {
@@ -234,7 +234,7 @@ final class CAFModel {
                 var x = doc.document
                 do {
                     let id = try ContentAwareDocument.applyFill(p, selection: sel, output: s.output, active: active, in: &x, renderer: renderer)
-                    if s.output == .newLayer { x.update(id) { $0.blend = mode; $0.opacity = opacity } }
+                    if s.output == .newLayer { x.update(id) { $0 = d.holding($0, to: channels); $0.blend = mode; $0.opacity = opacity } }
                     doc.change(label: label) { $0 = x }
                     doc.activeLayerID = id
                     doc.targetsMask = false

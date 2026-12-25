@@ -97,12 +97,12 @@ public enum ContentAwareDocument {
 
     /// Adds `patch` to the active Retouch layer, or to a new one right above the active layer.
     @discardableResult
-    public static func addRetouchPatch(_ patch: ContentAwarePatch, engine: String, active: UUID?, in d: inout PhotonDocument,
-                                       package: DocumentPackage, layerName: String = "Retouch") throws -> UUID {
+    public static func addRetouchPatch(_ patch: ContentAwarePatch, engine: String, active: UUID?, channels: ColorChannels? = nil,
+                                       in d: inout PhotonDocument, package: DocumentPackage, layerName: String = "Retouch") throws -> UUID {
         let W = Double(d.canvas.width), H = Double(d.canvas.height)
         let file = try package.addAsset(image: patch.image, format: d.canvas.pixelFormat)
         let fill = FillPatch(file: file, x: patch.box.minX / W, y: patch.box.minY / H, w: patch.box.width / W, h: patch.box.height / H, engine: engine)
-        if let a = active, let l = d.layer(a), case .adjustment(.retouch) = l.content {
+        if let a = d.retouchLayer(active: active, channels: channels) {
             d.update(a) { x in
                 guard case .adjustment(.retouch(var r)) = x.content else { return }
                 r.fills.append(fill)
@@ -110,16 +110,16 @@ public enum ContentAwareDocument {
             }
             return a
         }
-        let layer = DocLayer(.adjustment(.retouch(Retouch(strokes: [], fills: [fill]))), name: d.uniqueName(layerName))
+        let layer = d.holding(DocLayer(.adjustment(.retouch(Retouch(strokes: [], fills: [fill]))), name: d.uniqueName(layerName)), to: channels)
         d.insert(layer, above: active)
         return layer.id
     }
 
     /// A patch as a new pixel layer above `active` (Content-Aware Move's output).
     @discardableResult
-    public static func addPatchLayer(_ patch: ContentAwarePatch, name: String, active: UUID?, in d: inout PhotonDocument,
-                                     renderer: DocumentRenderer) throws -> UUID {
-        let layer = try bitmapLayer(placed(patch, canvas: d.canvas), name: name, in: d, renderer: renderer)
+    public static func addPatchLayer(_ patch: ContentAwarePatch, name: String, active: UUID?, channels: ColorChannels? = nil,
+                                     in d: inout PhotonDocument, renderer: DocumentRenderer) throws -> UUID {
+        let layer = d.holding(try bitmapLayer(placed(patch, canvas: d.canvas), name: name, in: d, renderer: renderer), to: channels)
         d.insert(layer, above: active)
         return layer.id
     }

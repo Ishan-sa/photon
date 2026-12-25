@@ -79,7 +79,7 @@ final class PaintToolHandler: CanvasToolHandler {
         }
         // Erase to History (the checkbox, or ⌥ while erasing): the History Brush with the Eraser's tip
         if tool == .eraser, PaintSettings.shared.eraseToHistory || e.modifiers.contains(.option), !doc.quickMask {
-            if doc.greyTargets.isEmpty, let why = doc.channelRefusal("Erase to History") { session.alert = why; return }
+            if doc.greyTargets.isEmpty, doc.partialColors == nil, let why = doc.channelRefusal("Erase to History") { session.alert = why; return }
             mode = .delegate(HistoryBrushToolHandler.shared)
             HistoryBrushToolHandler.shared.down(e, doc: doc, session: session)
             return

@@ -14,6 +14,9 @@ import PhotonCore
 // Free Transform (⌘T) with a selection on a pixel layer transforms only the selected pixels: they
 // float on their own layer while the box is up, and Return drops them into the layer (the
 // selection follows the transform).
+//
+// With some colour channels selected in the Channels panel only those move, all of the layer's
+// without a selection; the background colour's grey takes their place (DocumentPixelMove).
 
 @MainActor final class SelectedPixels {
     static let shared = SelectedPixels()
@@ -25,8 +28,10 @@ import PhotonCore
         var lift: DocumentPixelMove.Lift
         /// Where the piece sits now, from where it was lifted (canvas px).
         var offset: CGPoint
-        /// The selection when the piece was lifted (it moves by `offset`).
-        var startSelection: Mask
+        /// The selection when the piece was lifted (it moves by `offset`); nil = none, all of it moves.
+        var startSelection: Mask?
+        /// The colour channels selected then (nil = all of them).
+        var channels: ColorChannels?
         /// The document and selection after the last drop: anything else and the piece is gone.
         var after: PhotonDocument
         var afterSelection: Mask?
@@ -60,7 +65,7 @@ import PhotonCore
 
     /// The piece floating in `doc`, if it's still the document's state.
     func current(_ doc: DocumentModel) -> Float? {
-        guard let f = float, f.docID == doc.id, f.after == doc.document, f.afterSelection == doc.selection,
+        guard let f = float, f.docID == doc.id, f.after == doc.document, f.afterSelection == doc.selection, f.channels == doc.partialColors,
               doc.document.layer(f.target) != nil else { return nil }
         return f
     }
@@ -72,13 +77,15 @@ import PhotonCore
     /// nil when there is nothing to move pixels of (the caller moves the layer), `.some(nil)`
     /// when Photoshop refuses (alerted).
     private func prepare(_ doc: DocumentModel, duplicate: Bool) -> Float?? {
-        guard let sel = doc.selection, let active = doc.activeLayer else { return nil }
+        let sel = doc.selection, partial = doc.partialColors
+        guard sel != nil || partial != nil, let active = doc.activeLayer else { return nil }
+        if partial != nil, doc.selectedLayerIDs.count != 1 { alert("Could not move the channels because more than one layer is selected."); return .some(nil) }
         if var f = current(doc), f.target == active.id {
             if duplicate {
                 // stamp the piece where it is: that becomes the rest
                 var d = doc.document
                 guard let fid = DocumentPixelMove.place(f.lift, target: f.target, offset: f.offset, in: &d, package: doc.package),
-                      (try? DocumentPixelMove.drop(fid, onto: f.target, in: &d, renderer: doc.renderer, package: doc.package)) != nil,
+                      (try? DocumentPixelMove.drop(fid, onto: f.target, channels: f.lift.channels, in: &d, renderer: doc.renderer, package: doc.package)) != nil,
                       case .paint(let p)? = d.layer(f.target)?.content, let asset = p.bitmapAssetID,
                       let b = DocumentRenderer.bounds(of: d.layer(f.target)!, in: d) else { return .some(nil) }
                 f.lift.restAsset = asset
@@ -86,21 +93,25 @@ import PhotonCore
             }
             return .some(f)
         }
-        let bg = DocumentSession.shared.background
+        let background = DocumentSession.shared.background
+        let bg = partial?.paintColor(background, in: doc.document.canvas.colorSpace) ?? background
         let rest: DocumentPixelMove.Rest
         var target = active.id
         switch DocumentPixelMove.target(active) {
-        case .wholeLayer: return nil
+        case .wholeLayer:
+            guard partial != nil else { return nil }
+            alert(doc.channelRefusal("the move tool", moves: true) ?? ""); return .some(nil)
         case .refused(let why): alert(why); return .some(nil)
-        case .pixels: rest = duplicate ? .keep : active.isBackground ? .cutTo(bg) : .cut
+        case .pixels: rest = duplicate ? .keep : active.isBackground || partial != nil ? .cutTo(bg) : .cut
         case .newLayerAbove:
             rest = duplicate ? .empty : .holeOnly(bg)
             target = UUID()          // made when the gesture starts
         }
         do {
-            let lift = try DocumentPixelMove.lift(active.id, selection: sel, rest: rest, in: doc.document,
+            // a new layer keeps to the channels by itself
+            let lift = try DocumentPixelMove.lift(active.id, selection: sel, rest: rest, channels: target == active.id ? partial : nil, in: doc.document,
                                                   renderer: doc.renderer, package: doc.package)
-            return .some(Float(docID: doc.id, target: target, lift: lift, offset: .zero, startSelection: sel,
+            return .some(Float(docID: doc.id, target: target, lift: lift, offset: .zero, startSelection: sel, channels: partial,
                                after: doc.document, afterSelection: sel))
         } catch {
             alert(error.localizedDescription)
@@ -111,7 +122,7 @@ import PhotonCore
     /// Inside a gesture: makes the new layer above Photon's Background if the float needs one.
     private func ensureTarget(_ f: inout Float, doc: DocumentModel) {
         guard doc.document.layer(f.target) == nil, let bg = doc.activeLayer else { return }
-        var l = DocumentLayerOps.makePixelLayer(in: doc.document)
+        var l = doc.document.holding(DocumentLayerOps.makePixelLayer(in: doc.document), to: f.channels)
         l.id = f.target
         doc.live { $0.insert(l, above: bg.id) }
         doc.selectedLayerIDs = [f.target]
@@ -122,7 +133,8 @@ import PhotonCore
 
     /// A Move drag at `p`: true when it moves selected pixels (or Photoshop refused it).
     func begin(_ p: CGPoint, duplicate: Bool, doc: DocumentModel) -> Bool {
-        guard doc.selection != nil, doc.selectionContains(p) else { return false }
+        // (channels: a drag anywhere, their layer can't move by itself)
+        guard doc.partialColors != nil || (doc.selection != nil && doc.selectionContains(p)) else { return false }
         guard let prepared = prepare(doc, duplicate: duplicate) else { return false }
         guard var f = prepared else { return true }
         doc.beginGesture(label: "Move")
@@ -151,7 +163,7 @@ import PhotonCore
             doc.update(g.floatLayer) { $0.content.transform = LayerTransform(x: Double(lift.pieceRect.midX + o.x), y: Double(lift.pieceRect.midY + o.y)) }
         }
         // the outline travels along (paths at once; a frozen raster when the drag ends)
-        if let m = DocumentSelection.translated(f.startSelection, dx: Double(o.x), dy: Double(o.y), canvas: doc.document.size) {
+        if let s = f.startSelection, let m = DocumentSelection.translated(s, dx: Double(o.x), dy: Double(o.y), canvas: doc.document.size) {
             doc.selection = m
         }
     }
@@ -161,11 +173,12 @@ import PhotonCore
         drag = nil
         do {
             var d = doc.document
-            try DocumentPixelMove.drop(g.floatLayer, onto: f.target, in: &d, renderer: doc.renderer, package: doc.package)
+            try DocumentPixelMove.drop(g.floatLayer, onto: f.target, channels: f.lift.channels, in: &d, renderer: doc.renderer, package: doc.package)
             let result = d
             doc.live { $0 = result }
-            doc.selection = try DocumentPixelMove.translatedSelection(f.startSelection, dx: Double(f.offset.x), dy: Double(f.offset.y),
-                                                                     canvas: doc.document.size, package: doc.package)
+            doc.selection = try f.startSelection.map {
+                try DocumentPixelMove.translatedSelection($0, dx: Double(f.offset.x), dy: Double(f.offset.y), canvas: doc.document.size, package: doc.package)
+            }
         } catch {
             doc.live { $0.remove(g.floatLayer) }
             alert(error.localizedDescription)
@@ -181,7 +194,7 @@ import PhotonCore
     /// Arrow keys with the Move tool and a selection: true when they nudged selected pixels (or
     /// Photoshop refused).
     func nudge(dx: Double, dy: Double, duplicate: Bool, doc: DocumentModel) -> Bool {
-        guard doc.selection != nil, !doc.transformState.isActive else { return false }
+        guard doc.selection != nil || doc.partialColors != nil, !doc.transformState.isActive else { return false }
         guard let prepared = prepare(doc, duplicate: duplicate) else { return false }
         guard var f = prepared else { return true }
         NudgeBurst.nudge(doc)
@@ -190,12 +203,13 @@ import PhotonCore
         do {
             var d = doc.document
             if let fid = DocumentPixelMove.place(f.lift, target: f.target, offset: f.offset, in: &d, package: doc.package) {
-                try DocumentPixelMove.drop(fid, onto: f.target, in: &d, renderer: doc.renderer, package: doc.package)
+                try DocumentPixelMove.drop(fid, onto: f.target, channels: f.lift.channels, in: &d, renderer: doc.renderer, package: doc.package)
             }
             let result = d
             doc.live { $0 = result }
-            doc.selection = try DocumentPixelMove.translatedSelection(f.startSelection, dx: Double(f.offset.x), dy: Double(f.offset.y),
-                                                                     canvas: doc.document.size, package: doc.package)
+            doc.selection = try f.startSelection.map {
+                try DocumentPixelMove.translatedSelection($0, dx: Double(f.offset.x), dy: Double(f.offset.y), canvas: doc.document.size, package: doc.package)
+            }
         } catch { alert(error.localizedDescription) }
         f.after = doc.document
         f.afterSelection = doc.selection
@@ -210,7 +224,8 @@ import PhotonCore
     struct Transforming {
         var floatLayer: UUID
         var target: UUID
-        var startSelection: Mask
+        var startSelection: Mask?
+        var channels: ColorChannels?
         var selectedBefore: [UUID]
     }
     private(set) var transforming: [UUID: Transforming] = [:]
@@ -219,12 +234,7 @@ import PhotonCore
     /// onto their own layer and starts Free Transform on it. False when it doesn't apply (the
     /// layers transform as usual).
     func beginTransform(_ doc: DocumentModel, mode: TransformMode) -> Bool {
-        guard doc.selection != nil, doc.selectedLayerIDs.count == 1, let active = doc.activeLayer else { return false }
-        switch DocumentPixelMove.target(active) {
-        case .pixels, .newLayerAbove: break
-        case .refused, .wholeLayer: return false
-        }
-        guard let prepared = prepare(doc, duplicate: false), var f = prepared else { return false }
+        guard transformsPixels(doc), let prepared = prepare(doc, duplicate: false), var f = prepared else { return false }
         let before = doc.document, selectedBefore = doc.selectedLayerIDs
         doc.beginGesture(label: mode == .free ? "Free Transform" : mode.title)
         ensureTarget(&f, doc: doc)
@@ -237,7 +247,46 @@ import PhotonCore
         s.mode = mode
         s.contentSizes[fid] = size
         doc.transformState.session = s
-        transforming[doc.id] = Transforming(floatLayer: fid, target: f.target, startSelection: f.startSelection, selectedBefore: selectedBefore)
+        transforming[doc.id] = Transforming(floatLayer: fid, target: f.target, startSelection: f.startSelection, channels: f.lift.channels, selectedBefore: selectedBefore)
+        float = nil
+        return true
+    }
+
+    /// Whether Free Transform, Flip, Rotate and Again work on pixels of the active layer, not on the
+    /// layers: with a selection on one that has them, or some colour channels selected.
+    private func transformsPixels(_ doc: DocumentModel) -> Bool {
+        if doc.partialColors != nil { return true }                     // (`prepare` says why not)
+        guard doc.selection != nil, doc.selectedLayerIDs.count == 1, let active = doc.activeLayer else { return false }
+        switch DocumentPixelMove.target(active) {
+        case .pixels, .newLayerAbove: return true
+        case .refused, .wholeLayer: return false
+        }
+    }
+
+    /// Flip, Rotate 90°, Transform Again: one step, mapped about the middle of the pixels. False when
+    /// they are for the layers.
+    func apply(_ label: String, _ doc: DocumentModel, _ H: (CGPoint) -> Matrix3?) -> Bool {
+        guard transformsPixels(doc) else { return false }
+        guard let prepared = prepare(doc, duplicate: false), var f = prepared else { return true }
+        let box = f.lift.pieceRect.offsetBy(dx: f.offset.x, dy: f.offset.y)
+        guard let H = H(CGPoint(x: box.midX, y: box.midY)) else { NSSound.beep(); return true }
+        NudgeBurst.finish(doc)
+        doc.beginGesture(label: label)
+        ensureTarget(&f, doc: doc)
+        do {
+            var d = doc.document
+            if let fid = DocumentPixelMove.place(f.lift, target: f.target, offset: f.offset, in: &d, package: doc.package) {
+                d.update(fid) { l in
+                    if let t = l.content.transform { l.content.transform = t.applying(H, content: f.lift.pieceRect.size) }
+                }
+                try DocumentPixelMove.drop(fid, onto: f.target, channels: f.lift.channels, in: &d, renderer: doc.renderer, package: doc.package)
+            }
+            let result = d
+            doc.live { $0 = result }
+            let map = H * Matrix3.translate(Double(f.offset.x), Double(f.offset.y))
+            doc.selection = try f.startSelection.map { try DocumentPixelMove.transformedSelection($0, by: map, canvas: doc.document.size, package: doc.package) }
+        } catch { alert(error.localizedDescription) }
+        doc.endGesture(label: label)
         float = nil
         return true
     }
@@ -247,11 +296,11 @@ import PhotonCore
         guard let t = transforming.removeValue(forKey: doc.id) else { return }
         do {
             var d = doc.document
-            try DocumentPixelMove.drop(t.floatLayer, onto: t.target, in: &d, renderer: doc.renderer, package: doc.package)
+            try DocumentPixelMove.drop(t.floatLayer, onto: t.target, channels: t.channels, in: &d, renderer: doc.renderer, package: doc.package)
             let result = d
             doc.live { $0 = result }
             if let H = s.homography {
-                doc.selection = try DocumentPixelMove.transformedSelection(t.startSelection, by: H, canvas: doc.document.size, package: doc.package)
+                doc.selection = try t.startSelection.map { try DocumentPixelMove.transformedSelection($0, by: H, canvas: doc.document.size, package: doc.package) }
             }
         } catch {
             alert(error.localizedDescription)

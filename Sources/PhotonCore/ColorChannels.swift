@@ -162,6 +162,20 @@ public struct ColorChannels: OptionSet, Codable, Hashable, Sendable {
         if lab { return LabKernels.color("labOnlyChannels").apply(extent: extent, arguments: [before, after, vector]) ?? after }
         return DocKernels.color("docOnlyChannels").apply(extent: extent, arguments: [before, after, vector]) ?? after
     }
+
+    /// The same with pictures as light (with their inks in a CMYK document): the channels are the
+    /// document's own, `space`'s.
+    func keep(_ after: CIImage, over before: CIImage, in space: DocColorSpace, extent: CGRect) -> CIImage {
+        guard self != .all, !space.isGray else { return after }
+        guard let p = space.ink else {
+            let n = DocumentNumbers(space: space)
+            return n.decode(only(n.encode(after), over: n.encode(before), extent: extent))
+        }
+        let a = after.ink(as: p), b = before.ink(as: p)
+        func one(_ plane: InkPlane, _ x: CIImage, _ y: CIImage) -> CIImage { plane.channels(self)?.only(x, over: y, lab: p.isLab, extent: extent) ?? x }
+        let c = one(.cmy, a.cmy, b.cmy)
+        return InkPicture(cmy: c, k: p.isLab ? c : one(.k, a.k, b.k), profile: p).look
+    }
 }
 
 extension AdvancedBlending {

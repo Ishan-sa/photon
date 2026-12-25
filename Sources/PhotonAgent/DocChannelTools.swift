@@ -123,6 +123,12 @@ enum DocChannelTools {
 
     static let channelsProp: JSON = ["type": "string", "description": "Only these colour channels change, as with them selected in the Channels panel: red, green, blue, or two (rg, red,blue); in a CMYK document cyan, magenta, yellow, black, or some of them (cm, k); in a Lab document lightness, a, b, or two of them (ab). Default all."]
 
+    /// The `channels` of a tool that works on a layer, or on an alpha channel or mask by itself (`grey`), which has only one.
+    static func colors(_ a: Arguments, grey: Bool, in d: DocOperations.Doc) throws -> ColorChannels? {
+        if grey, a.has("channels") { throw AgentError.badArgument("“channels” goes with a layer: an alpha channel or a mask is one channel by itself.") }
+        return try colors(a, in: d)
+    }
+
     /// The `channels` argument; nil for all of them.
     static func colors(_ a: Arguments, in d: DocOperations.Doc) throws -> ColorChannels? {
         guard let s = try a.optString("channels") else { return nil }

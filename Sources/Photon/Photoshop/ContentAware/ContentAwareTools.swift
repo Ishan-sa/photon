@@ -114,7 +114,7 @@ final class ContentAwareToolHandler: CanvasToolHandler {
 
     static func patch(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
-        let opts = ContentAwareUI.shared.patch
+        let opts = ContentAwareUI.shared.patch, channels = doc.partialColors
         if !doc.greyTargets.isEmpty {
             if doc.maskIsLocked(for: .patch) { return }
             doc.runOnAlphas("Patch Tool") { try DocumentChannels.patch(sel, offset: offset, options: opts, on: $0, in: &$1, renderer: $2) }
@@ -123,13 +123,13 @@ final class ContentAwareToolHandler: CanvasToolHandler {
         run("Patching…", doc: doc, label: "Patch Tool", compute: {
             try ContentAwareTools.patch(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
-            try ContentAwareTools.addPatch(p, options: opts, active: active, in: &x, package: renderer.package)
+            try ContentAwareTools.addPatch(p, options: opts, active: active, channels: channels, in: &x, package: renderer.package)
         })
     }
 
     static func move(offset: CGPoint, doc: DocumentModel) {
         guard let (sel, d, renderer, active) = inputs(doc) else { return }
-        let opts = ContentAwareUI.shared.move
+        let opts = ContentAwareUI.shared.move, channels = doc.partialColors
         if !doc.greyTargets.isEmpty {
             if doc.maskIsLocked(for: .contentAwareMove) { return }
             doc.runOnAlphas("Content-Aware Move", after: { doc.moveSelection(dx: offset.x, dy: offset.y, label: "Move Selection") }) {
@@ -140,7 +140,7 @@ final class ContentAwareToolHandler: CanvasToolHandler {
         run("Moving…", doc: doc, label: "Content-Aware Move", compute: {
             try ContentAwareTools.move(sel, offset: offset, options: opts, in: d, active: active, renderer: renderer)
         }, apply: { p, x in
-            try ContentAwareTools.addMove(p, options: opts, active: active, in: &x, renderer: renderer)
+            try ContentAwareTools.addMove(p, options: opts, active: active, channels: channels, in: &x, renderer: renderer)
         }, after: {
             // the selection follows the moved patch, as in Photoshop
             doc.moveSelection(dx: offset.x, dy: offset.y, label: "Move Selection")

@@ -19,7 +19,7 @@ enum DocContentAwareMoveTools {
         Tool(name: "photon_doc_patch", command: "doc patch",
              summary: "The Patch tool: repairs the selected area with another part of the picture. mode source (default): the selection is the damage, dragged by `by` to the clean area to copy from. mode destination: the selection is the clean area, dragged onto the damage. Normal blends the copy in (diffusion 1–7); content_aware rebuilds it instead (structure 1–7, color 0–10). The result goes on the active Retouch layer, or a new Retouch layer.",
              properties: [
-                "doc": DocTools.doc, "selection": SelectionSpec.prop("The area to patch (mode source) or to copy (destination)."), "by": by, "layer": greyOrLayer,
+                "doc": DocTools.doc, "selection": SelectionSpec.prop("The area to patch (mode source) or to copy (destination)."), "by": by, "layer": greyOrLayer, "channels": DocChannelTools.channelsProp,
                 "mode": prop("string", "source (default) or destination (Normal only).", ["enum": ["source", "destination"]]),
                 "content_aware": prop("boolean", "Patch: Content-Aware instead of Normal."),
                 "diffusion": prop("integer", "Normal: how softly the edge blends in, 1–7 (default 5)."),
@@ -29,7 +29,7 @@ enum DocContentAwareMoveTools {
         Tool(name: "photon_doc_content_aware_move", command: "doc content-aware-move",
              summary: "The Content-Aware Move tool: moves the selected thing by `by` canvas px and fills the hole it leaves (mode move, default), or leaves the original and blends the copy in, to make something longer or taller (extend). Reads the active layer and those below; the result is a new pixel layer.",
              properties: [
-                "doc": DocTools.doc, "selection": SelectionSpec.prop("What to move."), "by": by, "layer": greyOrLayer,
+                "doc": DocTools.doc, "selection": SelectionSpec.prop("What to move."), "by": by, "layer": greyOrLayer, "channels": DocChannelTools.channelsProp,
                 "mode": prop("string", "move (default) or extend.", ["enum": ["move", "extend"]]),
                 "structure": prop("integer", "How closely the moved area keeps its own edge, 1–7 (default 4)."),
                 "color": prop("integer", "How much its colour adapts to where it lands, 0–10 (default 3)."),
@@ -83,6 +83,7 @@ enum DocContentAwareMoveTools {
     static func patch(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let by = try offset(a), grey = try grey(a, &d), layer = try grey == nil ? active(a, d) : nil
+        let channels = try DocChannelTools.colors(a, grey: grey != nil, in: d)
         var o = ContentAwarePatchOp.Options()
         if let m = try a.optString("mode") {
             guard let v = ContentAwarePatchOp.Mode(rawValue: m.lowercased()) else { throw AgentError.badArgument("“mode” is source or destination.") }
@@ -105,7 +106,7 @@ enum DocContentAwareMoveTools {
         }
         let id = try await working {
             let p = try ContentAwareTools.patch(sel.mask, offset: by, options: o, in: d.doc, active: layer, renderer: r)
-            return try ContentAwareTools.addPatch(p, options: o, active: layer, in: &d.doc, package: d.package)
+            return try ContentAwareTools.addPatch(p, options: o, active: layer, channels: channels, in: &d.doc, package: d.package)
         }
         try DocOperations.save(d)
         return try DocOperations.result(d, ["patched": .object(SelectionSpec.describe(sel.mask, in: d)), "by": [.number(by.x), .number(by.y)]]
@@ -117,6 +118,7 @@ enum DocContentAwareMoveTools {
     static func move(_ a: Arguments) async throws -> ToolOutput {
         var d = try DocOperations.open(a)
         let by = try offset(a), grey = try grey(a, &d), layer = try grey == nil ? active(a, d) : nil
+        let channels = try DocChannelTools.colors(a, grey: grey != nil, in: d)
         var o = ContentAwareMoveOp.Options()
         if let m = try a.optString("mode") {
             guard let v = ContentAwareMoveOp.Mode(rawValue: m.lowercased()) else { throw AgentError.badArgument("“mode” is move or extend.") }
@@ -132,7 +134,7 @@ enum DocContentAwareMoveTools {
         }
         let id = try await working {
             let p = try ContentAwareTools.move(sel.mask, offset: by, options: o, in: d.doc, active: layer, renderer: r)
-            return try ContentAwareTools.addMove(p, options: o, active: layer, in: &d.doc, renderer: r)
+            return try ContentAwareTools.addMove(p, options: o, active: layer, channels: channels, in: &d.doc, renderer: r)
         }
         try DocOperations.save(d)
         return try DocOperations.result(d, ["mode": .string(o.mode.rawValue), "from": .object(SelectionSpec.describe(sel.mask, in: d)), "by": [.number(by.x), .number(by.y)]]

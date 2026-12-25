@@ -25,9 +25,9 @@ public enum ContentAwareTools {
 
     /// Puts a Patch result on the active Retouch layer, or a new one above the active layer.
     @discardableResult
-    public static func addPatch(_ p: ContentAwarePatch, options: ContentAwarePatchOp.Options, active: UUID?, in d: inout PhotonDocument,
-                                package: DocumentPackage) throws -> UUID {
-        try ContentAwareDocument.addRetouchPatch(p, engine: options.contentAware ? "patch-content-aware" : "patch", active: active, in: &d, package: package)
+    public static func addPatch(_ p: ContentAwarePatch, options: ContentAwarePatchOp.Options, active: UUID?, channels: ColorChannels? = nil,
+                                in d: inout PhotonDocument, package: DocumentPackage) throws -> UUID {
+        try ContentAwareDocument.addRetouchPatch(p, engine: options.contentAware ? "patch-content-aware" : "patch", active: active, channels: channels, in: &d, package: package)
     }
 
     /// The Content-Aware Move tool (Move or Extend).
@@ -39,9 +39,9 @@ public enum ContentAwareTools {
 
     /// Puts a Content-Aware Move result on a new pixel layer above the active one.
     @discardableResult
-    public static func addMove(_ p: ContentAwarePatch, options: ContentAwareMoveOp.Options, active: UUID?, in d: inout PhotonDocument,
-                               renderer: DocumentRenderer) throws -> UUID {
-        try ContentAwareDocument.addPatchLayer(p, name: options.mode == .move ? "Content-Aware Move" : "Content-Aware Extend", active: active, in: &d,
+    public static func addMove(_ p: ContentAwarePatch, options: ContentAwareMoveOp.Options, active: UUID?, channels: ColorChannels? = nil,
+                               in d: inout PhotonDocument, renderer: DocumentRenderer) throws -> UUID {
+        try ContentAwareDocument.addPatchLayer(p, name: options.mode == .move ? "Content-Aware Move" : "Content-Aware Extend", active: active, channels: channels, in: &d,
                                                renderer: renderer)
     }
 
@@ -59,10 +59,11 @@ public enum ContentAwareTools {
 // MARK: - Healing, Clone Stamp, Remove
 
 public enum RetouchTools {
-    /// The Retouch layer strokes go on: the active one, or a new “Retouch” layer right above it.
-    public static func target(active: UUID?, in d: inout PhotonDocument, name: String = "Retouch") -> UUID {
-        if let a = active, let l = d.layer(a), case .adjustment(.retouch) = l.content { return a }
-        let layer = DocLayer(.adjustment(.retouch(Retouch())), name: d.uniqueName(name))
+    /// The Retouch layer strokes go on: the active one, or a new “Retouch” layer right above it. With
+    /// only some colour channels selected it's one that changes only those.
+    public static func target(active: UUID?, channels: ColorChannels? = nil, in d: inout PhotonDocument, name: String = "Retouch") -> UUID {
+        if let a = d.retouchLayer(active: active, channels: channels) { return a }
+        let layer = d.holding(DocLayer(.adjustment(.retouch(Retouch())), name: d.uniqueName(name)), to: channels)
         d.insert(layer, above: active)
         return layer.id
     }
