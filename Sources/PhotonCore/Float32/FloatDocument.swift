@@ -104,7 +104,7 @@ extension DocumentMode {
     public static func tone(_ doc: inout PhotonDocument, _ toning: HDRToning, to bits: Int, dither: Bool = true, renderer: DocumentRenderer) throws {
         let b = DocCanvas.validDepth(bits)
         if let s = doc.canvas.special { throw SpecialModeError.option("\(s.kind.command) documents can't be toned.") }
-        guard !doc.canvas.colorSpace.hasPlanes else { throw FloatDocumentError.mode("HDR Toning") }
+        guard !doc.canvas.colorSpace.hasPlanes else { throw NeedsColor("HDR Toning", in: doc.canvas.colorSpace) }
         let r = doc.canvasRect, white = CIImage(color: .white).cropped(to: r)
         let light = renderer.render(doc, scale: 1).composited(over: white).cropped(to: r)
         var c = doc.canvas

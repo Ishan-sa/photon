@@ -50,6 +50,8 @@ enum InkSweep {
         "shapes": "lists shapes",
         "lens_profiles": "lists profiles",
         "patterns": "lists patterns, or keeps one for later",
+        "merge_hdr": "makes a new RGB document from photos",
+        "hdr_presets": "lists HDR Toning's presets, or keeps one for later",
         "color_table": "Indexed Color documents only, which are RGB",
         "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
         "color_settings": "Photon's own setting; only RGB documents mix by it: ColorBlendingTests.printNumbersMixAsTheyDid",
@@ -247,6 +249,8 @@ enum InkSweep {
         return [
             c("content_aware_fill", ca),
             c("generative_fill", ["selection": sel], .refuses("Generative tools work in RGB Color and Grayscale")),
+            c("hdr_toning", [:], .refuses("HDR Toning isn't available in a ")), c("hdr_toning", ["bits": 32], .refuses("HDR Toning isn't available in a ")),
+            c("float_preview", ["exposure": 1], .refuses("32-bit Preview Options are for 32 Bits/Channel documents")),
             c("content_aware_fill", ca.merging(["output": "currentLayer"]) { $1 }), c("content_aware_fill", ca.merging(["output": "duplicateLayer", "color": "none"]) { $1 }),
             c("content_aware_fill", ca.merging(["rotation": "medium", "scale": true, "mirror": true, "color": "veryHigh", "sampling": "rectangular"]) { $1 }),
             c("content_aware_fill", ca.merging(["sample": "0,0,90,160"]) { $1 }),
