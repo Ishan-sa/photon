@@ -167,6 +167,60 @@ struct DeepChannelTests {
         }
     }
 
+    /// A soft brush in a 16-bit document fades in more steps than 8 bits have, and lies where it did: plain
+    /// and with settings, painting, erasing, in modes, with its transparency locked, by pressure.
+    @Test func softStrokesHave16Bits() throws {
+        let w = 700, h = 260
+        func canvas(_ wide: Bool) throws -> CGContext {
+            let x = try #require(LayerRaster.rgbaContext(w, h, wide: wide))
+            x.setFillColor(red: 0.25, green: 0.5, blue: 0.75, alpha: 1); x.fill(CGRect(x: 0, y: 0, width: w, height: 200))
+            return x
+        }
+        func made(_ s: PaintStroke, wide: Bool) throws -> [[Float]] {
+            let x = try canvas(wide)
+            PaintRaster.draw([.stroke(s)], in: x, w: w, h: h) { _ in nil }
+            let p = try #require(WorkingPixels(x))
+            defer { withExtendedLifetime(x) {} }
+            return (0..<h).map { y in (0..<(w * 4)).map { Float(p.get($0 / 4, y, $0 % 4)) } }
+        }
+        let line = [CurvePoint(0.45, 0.5), CurvePoint(0.55, 0.5)]
+        var plain = PaintStroke(stroke: BrushStroke(points: line, size: 0.6, hardness: 0, flow: 0.3, opacity: 0.8), color: RGB(0.9, 0.1, 0.2))
+        plain.spacing = 0.1
+        var own = plain, light = plain, erased = plain, times = plain, tint = plain, locked = plain
+        own.stroke.brush = BrushMark(BrushSettings(tip: BrushTip(diameter: 420, hardness: 0, spacing: 0.1)), seed: 3)
+        light.pressures = [0.2, 1]; light.pressureOpacity = true
+        erased.erase = true
+        times.mode = .multiply; tint.mode = .color
+        locked.preserveAlpha = true
+        for (name, s) in [("plain", plain), ("settings", own), ("pressure", light), ("eraser", erased), ("multiply", times), ("color", tint), ("locked", locked)] {
+            let low = try made(s, wide: false), deep = try made(s, wide: true)
+            var worst: Float = 0, steps = Set<Float>()
+            for y in 0..<h { for x in 0..<(w * 4) { worst = max(worst, abs(low[y][x] - deep[y][x])) } }
+            for x in 0..<w { steps.insert(deep[h / 2][x * 4 + 1]) }
+            #expect(worst < 0.02, "\(name): \(worst)")
+            #expect(steps.count > 200, "\(name): \(steps.count)")
+            #expect(Set((0..<w).map { low[h / 2][$0 * 4 + 1] }).count < steps.count)
+        }
+        // hard pencils at half strength: exactly half way
+        var pencil = plain
+        pencil.aliased = true; pencil.stroke.flow = 1; pencil.stroke.opacity = 0.5; pencil.stroke.hardness = 1
+        let half = try made(pencil, wide: true)[h / 2][w / 2 * 4]
+        #expect(abs(half - (0.25 + 0.9) / 2) < 0.0008, "\(half)")
+    }
+
+    /// Brushed masks: the steps of a soft stroke, in the picture a mask is made from.
+    @Test func softStrokesOnMasks() throws {
+        var s = BrushStroke(points: [.init(0.5, 0.5)], size: 0.9, hardness: 0, flow: 0.7, opacity: 0.9)
+        for settings in [false, true] {
+            if settings { s.brush = BrushMark(BrushSettings(tip: BrushTip(diameter: 1800, hardness: 0)), seed: 1) }
+            let b = MaskRenderer.bitmap([MaskItem(.add, .stroke(s))], w: 2000, h: 400)
+            #expect(b.bitsPerComponent == 16)
+            let v = SelectionBitmap(CIImage(cgImage: b, options: [.colorSpace: NSNull()]), width: 2000, height: 400, deep: true)
+            let row = Set(try #require(v.deep)[(200 * 2000)..<(201 * 2000)])
+            #expect(row.count > 600, "\(settings) \(row.count)")
+        }
+    }
+
     /// Alpha channels and layer masks through a 16-bit PSD.
     @Test(arguments: [false, true]) func aPSD(_ big: Bool) throws {
         var (d, id, v) = try every()

@@ -15,7 +15,7 @@ enum StrokeCoverage {
         var aliased = false, square = false
         /// What the pen's pressure sets.
         var pressureSize = false, pressureOpacity = false, pressureFlow = false
-        /// 16 bits a pixel: for masks that hold gradients.
+        /// 16 bits a pixel: for documents and masks that have them.
         var deep = false
         /// The layer's size, px.
         var W, H: CGFloat
@@ -32,7 +32,7 @@ enum StrokeCoverage {
         var build = was?.brushed
         func make(_ area: CGRect) -> BrushBuild? {
             BrushBuild(mark, size: look.size * Double(look.W), flow: look.flow, opacity: look.opacity, aliased: look.aliased, color: look.color ?? .black,
-                       W: Double(look.W), H: Double(look.H), area: area)
+                       W: Double(look.W), H: Double(look.H), area: area, deep: look.deep)
         }
         // the engine counts from the top
         let area = CGRect(x: box.minX, y: look.H - box.maxY, width: box.width, height: box.height)
@@ -118,7 +118,7 @@ enum StrokeCoverage {
             r = max(CGFloat(look.size) * look.W / 2, 0.5)
             let spacing = PaintRaster.dabSpacing(radius: r, hardness: look.aliased ? 1 : look.hardness, spacing: look.square ? min(look.spacing ?? 0.25, 1) : look.spacing)
             dabber = PaintRaster.Dabber(spacing: spacing, within: CGRect(x: 0, y: 0, width: look.W, height: look.H).insetBy(dx: -1.5 * r - 2, dy: -1.5 * r - 2))
-            cap = look.pressureOpacity ? StrokeCoverage.context(area.size, deep: false) : nil
+            cap = look.pressureOpacity ? StrokeCoverage.context(area.size, deep: look.deep) : nil
             for c in [d, cap].compactMap({ $0 }) {
                 c.translateBy(x: -area.minX, y: -area.minY)
                 c.setShouldAntialias(!look.aliased)

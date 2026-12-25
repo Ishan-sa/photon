@@ -89,19 +89,20 @@ public enum PaintRaster {
     /// A stroke's coverage (white = paint) over `box`, in a layer of `W`×`H` px, y up. Dabs build up
     /// at the flow to the stroke's opacity; with pen pressure on opacity, each dab's cap is the
     /// opacity × its pressure (the coverage is the build-up × the largest cap under it).
-    static func coverage(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat) -> CGImage? {
+    /// With 16 bits when `deep`.
+    static func coverage(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat, deep: Bool = false) -> CGImage? {
         let b = s.stroke, square = s.square == true, pressure = s.pressureControls
-        if b.brush != nil { return brushed(s, box: box, W: W, H: H)?.mask }
+        if b.brush != nil { return brushed(s, box: box, W: W, H: H, deep: deep)?.mask }
         return StrokeCoverage.image(points: b.points, pressures: s.pressures, look: StrokeCoverage.Look(
             size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, spacing: s.spacing, aliased: s.aliased || square, square: square,
-            pressureSize: pressure.contains(.size), pressureOpacity: pressure.contains(.opacity), pressureFlow: pressure.contains(.flow), W: W, H: H), box: box)
+            pressureSize: pressure.contains(.size), pressureOpacity: pressure.contains(.opacity), pressureFlow: pressure.contains(.flow), deep: deep, W: W, H: H), box: box)
     }
 
     /// The same for a brush with settings, with its dabs' colours when they have their own.
-    static func brushed(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat) -> (mask: CGImage, colour: CGImage?)? {
+    static func brushed(_ s: PaintStroke, box: CGRect, W: CGFloat, H: CGFloat, deep: Bool = false) -> (mask: CGImage, colour: CGImage?)? {
         let b = s.stroke
         return StrokeCoverage.brushed(points: b.points, pressures: s.pressures, pen: b.pen, look: StrokeCoverage.Look(
-            size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, aliased: s.aliased, W: W, H: H,
+            size: b.size, hardness: b.hardness, flow: b.flow, opacity: b.opacity, aliased: s.aliased, deep: deep, W: W, H: H,
             brush: b.brush, color: b.brush?.coloursDabs == true ? s.color : nil), box: box)
     }
 
@@ -183,64 +184,13 @@ public enum PaintRaster {
                 ctx.restoreGState()
 
             case .stroke(let s):
-                let box = Self.box(s, W: W, H: H).intersection(full)
-                let own = s.stroke.brush == nil ? nil : brushed(s, box: box, W: W, H: H)
-                guard let dab = own?.mask ?? (s.stroke.brush == nil ? coverage(s, box: box, W: W, H: H) : nil) else { continue }
-                let atop = s.preserveAlpha == true
-                // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
-                if atop, s.erase || s.behind == true { continue }
-                if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) || (space.isLab && m != .normal) {
-                    if atop {
-                        preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask) }
-                    } else {
-                        blendStroke(s, mode: m, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, lab: space.isLab, mask: mask)
-                    }
-                    continue
-                }
-                if atop, s.sourceAssetID == nil, let m = s.mode, cgMode(m) != nil {
-                    preservingAlpha(ctx, in: box) {
-                        draw([.stroke(unlocked(s))], in: ctx, w: w, h: h, pattern: pattern, patternScale: patternScale, source: source, space: space, mask: mask)
-                    }
-                    continue
-                }
-                ctx.saveGState()
-                if let clip = s.clip {
-                    guard let cm = mask(clip) else { ctx.restoreGState(); continue }
-                    ctx.clip(to: full, mask: cm)
-                }
-                ctx.clip(to: box, mask: dab)
-                if let src = s.sourceAssetID {
-                    // History Brush: lerp towards the source state's pixels by the dab's coverage
-                    // (premultiplied: D·(1−m), then + S·m), so transparency comes back too; with
-                    // the layer's transparency locked, only the colours come back (source-atop)
-                    if let img = source(src) {               // a missing raster paints nothing
-                        ctx.interpolationQuality = .high
-                        // a patch (PixelBrush) covers only its rect; a History Brush raster the layer
-                        let at = s.sourceRect.flatMap { r in r.count == 4 ? CGRect(x: r[0] * W, y: (1 - r[1] - r[3]) * H, width: r[2] * W, height: r[3] * H) : nil } ?? full
-                        if atop {
-                            ctx.setBlendMode(.sourceAtop)
-                            ctx.draw(img, in: at)
-                        } else {
-                            ctx.setBlendMode(.destinationOut)
-                            ctx.setFillColor(gray: 0, alpha: 1)
-                            ctx.fill(box)
-                            ctx.setBlendMode(.plusLighter)
-                            ctx.draw(img, in: at)
-                        }
-                    }
-                    ctx.restoreGState()
-                    continue
-                }
-                if s.erase {
-                    ctx.setBlendMode(.destinationOut)
-                    ctx.setFillColor(gray: 0, alpha: 1)
-                    ctx.fill(box)
-                } else {
-                    if atop { ctx.setBlendMode(.sourceAtop) }
-                    else if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
-                    fillColour(s, own?.colour, box, in: ctx)
-                }
-                ctx.restoreGState()
+                let box = Self.box(s, W: W, H: H).intersection(full), deep = DocumentPixels.isHalfFloat(ctx) && s.mode != .dissolve
+                let own = s.stroke.brush == nil ? nil : brushed(s, box: box, W: W, H: H, deep: deep)
+                guard let dab = own?.mask ?? (s.stroke.brush == nil ? coverage(s, box: box, W: W, H: H, deep: deep) : nil) else { continue }
+                func paint(_ dab: CGImage) { stroke(s, dab: dab, colour: own?.colour, box: box, in: ctx, full: full, source: source, lab: space.isLab, mask: mask) }
+                if dab.bitsPerComponent == 8 { paint(dab) }
+                else if let white, mix(box, dab, in: ctx, paint: { paint(white) }) {}       // through its 16 bits (PaintThroughMask.swift)
+                else if let low = eightBit(dab) { paint(low) }
 
             case .gradient(let gr):
                 guard gr.opacity > 0 else { continue }
@@ -263,6 +213,67 @@ public enum PaintRaster {
                 ctx.restoreGState()
             }
         }
+    }
+
+    /// Paints (or erases) a stroke on `ctx` through its coverage `dab`, which lies on `box`.
+    private static func stroke(_ s: PaintStroke, dab: CGImage, colour: CGImage?, box: CGRect, in ctx: CGContext, full: CGRect,
+                               source: (String) -> CGImage?, lab: Bool, mask: (Mask) -> CGImage?) {
+        let W = full.width, H = full.height
+        let atop = s.preserveAlpha == true
+        // locked transparency: nothing to do for Behind (only paints transparent pixels) or erasing
+        if atop, s.erase || s.behind == true { return }
+        if !s.erase, s.behind != true, s.sourceAssetID == nil, let m = s.mode, softwareModes.contains(m) || (lab && m != .normal) {
+            if atop {
+                preservingAlpha(ctx, in: box) { blendStroke(s, mode: m, dab: dab, colour: colour, box: box, in: ctx, full: full, lab: lab, mask: mask) }
+            } else {
+                blendStroke(s, mode: m, dab: dab, colour: colour, box: box, in: ctx, full: full, lab: lab, mask: mask)
+            }
+            return
+        }
+        if atop, s.sourceAssetID == nil, let m = s.mode, cgMode(m) != nil {
+            preservingAlpha(ctx, in: box) {
+                stroke(unlocked(s), dab: dab, colour: colour, box: box, in: ctx, full: full, source: source, lab: lab, mask: mask)
+            }
+            return
+        }
+        ctx.saveGState()
+        if let clip = s.clip {
+            guard let cm = mask(clip) else { ctx.restoreGState(); return }
+            ctx.clip(to: full, mask: cm)
+        }
+        ctx.clip(to: box, mask: dab)
+        if let src = s.sourceAssetID {
+            // History Brush: lerp towards the source state's pixels by the dab's coverage
+            // (premultiplied: D·(1−m), then + S·m), so transparency comes back too; with
+            // the layer's transparency locked, only the colours come back (source-atop)
+            if let img = source(src) {               // a missing raster paints nothing
+                ctx.interpolationQuality = .high
+                // a patch (PixelBrush) covers only its rect; a History Brush raster the layer
+                let at = s.sourceRect.flatMap { r in r.count == 4 ? CGRect(x: r[0] * W, y: (1 - r[1] - r[3]) * H, width: r[2] * W, height: r[3] * H) : nil } ?? full
+                if atop {
+                    ctx.setBlendMode(.sourceAtop)
+                    ctx.draw(img, in: at)
+                } else {
+                    ctx.setBlendMode(.destinationOut)
+                    ctx.setFillColor(gray: 0, alpha: 1)
+                    ctx.fill(box)
+                    ctx.setBlendMode(.plusLighter)
+                    ctx.draw(img, in: at)
+                }
+            }
+            ctx.restoreGState()
+            return
+        }
+        if s.erase {
+            ctx.setBlendMode(.destinationOut)
+            ctx.setFillColor(gray: 0, alpha: 1)
+            ctx.fill(box)
+        } else {
+            if atop { ctx.setBlendMode(.sourceAtop) }
+            else if s.behind == true { ctx.setBlendMode(.destinationOver) } else if let m = s.mode, let cg = Self.cgMode(m) { ctx.setBlendMode(cg) }
+            fillColour(s, colour, box, in: ctx)
+        }
+        ctx.restoreGState()
     }
 
     // MARK: Lock Transparent Pixels

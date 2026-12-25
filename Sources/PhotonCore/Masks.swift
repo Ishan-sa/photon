@@ -11,9 +11,10 @@ public enum MaskRenderer {
     /// (Core Image doesn't give the bitmap back.)
     private final class Box: NSObject, @unchecked Sendable {
         let image: CIImage, bitmap: CGImage
+        var cost: Int { bitmap.bytesPerRow * bitmap.height }
         init(_ b: CGImage) { bitmap = b; image = CIImage(cgImage: b, options: [.colorSpace: NSNull()]) }
     }
-    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 16)
+    private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, costLimit: 700 << 20, keepCount: 16, keepCost: 300 << 20)
     private static let wanted = WantedTwice()
 
     /// - Parameters:
@@ -124,13 +125,14 @@ public enum MaskRenderer {
                 before = cache.object(forKey: k)?.bitmap
                 if before == nil, wanted.again(k.hash) {
                     let b = bitmap(Array(items.dropLast()), w: w, h: h)
-                    cache.setObject(Box(b), forKey: k)
+                    let kept = Box(b)
+                    cache.setObject(kept, forKey: k, cost: kept.cost)
                     before = b
                 }
             }
             let b = Box(bitmap(items, w: w, h: h, after: before))
             img = b.image
-            cache.setObject(b, forKey: k0)
+            cache.setObject(b, forKey: k0, cost: b.cost)
         }
         let sx = extent.width / CGFloat(w), sy = extent.height / CGFloat(h)
         return img.transformed(by: CGAffineTransform(scaleX: sx, y: sy)
@@ -145,8 +147,14 @@ public enum MaskRenderer {
 
     /// `after`: the same items without the last, already drawn.
     static func bitmap(_ items: [MaskItem], w: Int, h: Int, after: CGImage? = nil) -> CGImage {
-        // 16 bits under a gradient: in 8 its 256 steps show as bands in a smooth sky
-        let deep = items.contains { switch $0.shape { case .linear, .radial: true; default: false } }
+        // 16 bits under a gradient or a soft brush: in 8 its 256 steps show as bands in a smooth sky
+        let deep = items.contains {
+            switch $0.shape {
+            case .linear, .radial: true
+            case .stroke(let s): s.hardness < 1 || s.flow < 1 || s.opacity < 1 || s.brush != nil
+            default: false
+            }
+        }
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: deep ? 16 : 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                             bitmapInfo: CGImageAlphaInfo.none.rawValue | (deep ? CGBitmapInfo.byteOrder16Little.rawValue : 0))!
         ctx.setFillColor(gray: 0, alpha: 1)
@@ -192,7 +200,7 @@ public enum MaskRenderer {
         let box = PaintRaster.box(PaintStroke(stroke: s, color: .black), W: W, H: H).intersection(CGRect(x: 0, y: 0, width: W, height: H))
         let look = StrokeCoverage.Look(size: s.size, hardness: s.hardness, flow: s.flow, opacity: s.opacity, deep: deep, W: W, H: H)
         let made = s.brush == nil ? StrokeCoverage.image(points: s.points, pressures: nil, look: look, box: box)
-            : PaintRaster.brushed(PaintStroke(stroke: s, color: .black, pressures: s.pen?.pressure), box: box, W: W, H: H)?.mask
+            : PaintRaster.brushed(PaintStroke(stroke: s, color: .black, pressures: s.pen?.pressure), box: box, W: W, H: H, deep: deep)?.mask
         guard let c = made else { return }
         ctx.saveGState()
         ctx.interpolationQuality = .none

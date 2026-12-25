@@ -24,7 +24,8 @@ struct BrushEngineTests {
 
     struct Grey {
         let w: Int, h: Int, p: [UInt8]
-        init(_ i: CGImage) {
+        init(_ image: CGImage) {
+            let i = PaintRaster.eightBit(image)!
             w = i.width; h = i.height
             var b = [UInt8](repeating: 0, count: w * h)
             let c = CGContext(data: &b, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpace(name: CGColorSpace.linearGray)!, bitmapInfo: 0)!

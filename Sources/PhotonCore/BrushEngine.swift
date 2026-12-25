@@ -243,6 +243,8 @@ public final class BrushBuild {
     let W: Double, H: Double
     let x0: Int, y0: Int, w: Int, h: Int
     let size: Double, opacity: Double, aliased: Bool
+    /// The coverage it shows has 16 bits, for documents that do.
+    let deep: Bool
 
     private var walker: BrushWalker
     private var second: BrushWalker?
@@ -265,10 +267,10 @@ public final class BrushBuild {
     public var waiting: Bool { walker.waiting }
 
     /// `size`: the brush, and `W`, `H` and `area`: the layer and the part of it to cover, all in the same px.
-    public init?(_ mark: BrushMark, size: Double, flow: Double, opacity: Double, aliased: Bool = false, color: RGB = .black, W: Double, H: Double, area: CGRect) {
+    public init?(_ mark: BrushMark, size: Double, flow: Double, opacity: Double, aliased: Bool = false, color: RGB = .black, W: Double, H: Double, area: CGRect, deep: Bool = false) {
         let a = area.integral
         guard a.width >= 1, a.height >= 1, a.width * a.height < 2e9, W >= 1, H >= 1 else { return nil }
-        self.mark = mark; self.W = W; self.H = H; self.size = max(size, 0.5); self.aliased = aliased
+        self.mark = mark; self.W = W; self.H = H; self.size = max(size, 0.5); self.aliased = aliased; self.deep = deep
         self.opacity = min(max(opacity, 0), 1)
         x0 = Int(a.minX); y0 = Int(a.minY); w = Int(a.width); h = Int(a.height)
         let s = mark.settings, all = CGRect(x: 0, y: 0, width: W, height: H), f = min(max(flow, 0.01), 1)
@@ -280,11 +282,11 @@ public final class BrushBuild {
         texture = s.texture.flatMap(BrushTextureTile.of)
         let k = px / max(s.tip.diameter, 0.01)
         grainScale = Float(100 / max(s.texture?.pattern.scale ?? 100, 1) / k)
-        guard let c = LayerRaster.grayContext(w, h) else { return nil }
+        guard let c = StrokeCoverage.context(CGSize(width: w, height: h), deep: deep) else { return nil }
         shown = c
         if mark.coloursDabs {
-            guard let t = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: LayerRaster.srgb,
-                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            guard let t = CGContext(data: nil, width: w, height: h, bitsPerComponent: deep ? 16 : 8, bytesPerRow: w * (deep ? 8 : 4), space: LayerRaster.srgb,
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | (deep ? CGBitmapInfo.byteOrder16Little.rawValue : 0)) else { return nil }
             shownTint = t
         } else { shownTint = nil }
         guard let p = calloc(w * h, 2) else { return nil }
@@ -500,18 +502,22 @@ public final class BrushBuild {
 
     /// Brings `shown` up to date.
     private func settle() {
-        guard let d = dirty, let out = shown.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        if deep { settle(UInt16.self) } else { settle(UInt8.self) }
+    }
+
+    private func settle<V: FixedWidthInteger & UnsignedInteger>(_: V.Type) {
+        guard let d = dirty, let out = shown.data else { return }
         dirty = nil
-        let row = shown.bytesPerRow, s = mark.settings, top = Float(opacity) * 255
+        let row = shown.bytesPerRow, s = mark.settings, most = Float(V.max), full = UInt32(V.max), top = Float(opacity) * most
         let dual = s.dual?.mode, grain = s.texture.flatMap { $0.eachTip ? nil : $0 }, depth = Float(grain?.depth ?? 0), wet = s.wetEdges
         let plain = dual == nil && (grain == nil || texture == nil) && !wet
-        let tintOut = shownTint?.data?.assumingMemoryBound(to: UInt8.self), tintRow = shownTint?.bytesPerRow ?? 0
+        let tintOut = shownTint?.data, tintRow = shownTint?.bytesPerRow ?? 0
         Self.bands(d.y0, d.y1, work: (d.x1 - d.x0) * (d.y1 - d.y0) / (plain ? 4 : 1)) { from, to in
             for y in from..<to {
-                let p = self.paint + y * self.w, o = out + y * row
+                let p = self.paint + y * self.w, o = (out + y * row).assumingMemoryBound(to: V.self)
                 if plain {
-                    let k = UInt32((top / 255 * 65536).rounded())
-                    for x in d.x0..<d.x1 { o[x] = UInt8(truncatingIfNeeded: ((UInt32(p[x]) &* 255 &+ 32767) / 65535 &* k &+ 32768) >> 16) }
+                    let k = UInt32((top / most * 65536).rounded())
+                    for x in d.x0..<d.x1 { o[x] = V(truncatingIfNeeded: ((UInt32(p[x]) &* full &+ 32767) / 65535 &* k &+ 32768) >> 16) }
                 } else {
                     for x in d.x0..<d.x1 {
                         guard p[x] > 0 else { o[x] = 0; continue }
@@ -519,14 +525,14 @@ public final class BrushBuild {
                         if let dual, let q = self.other { a = dual.mix(a, Float(q[y * self.w + x]) / 65535, 1) }
                         if let grain, let t = self.texture { a = grain.mode.mix(a, self.height(t, x, y), depth) }
                         if wet { a = Self.wet[Int(a * 1024)] }
-                        o[x] = UInt8(min(max(a * top + 0.5, 0), 255))
+                        o[x] = V(min(max(a * top + 0.5, 0), most))
                     }
                 }
                 if let tintOut, let q = self.tint {
-                    let r = q + y * self.w, o = tintOut + y * tintRow
+                    let r = q + y * self.w, o = (tintOut + y * tintRow).assumingMemoryBound(to: V.self)
                     for x in d.x0..<d.x1 where p[x] > 0 {
-                        let c = SIMD4<Float>(r[x]) / Float(p[x]) * 255 + 0.5
-                        o[x * 4] = UInt8(min(c.x, 255)); o[x * 4 + 1] = UInt8(min(c.y, 255)); o[x * 4 + 2] = UInt8(min(c.z, 255))
+                        let c = SIMD4<Float>(r[x]) / Float(p[x]) * most + 0.5
+                        o[x * 4] = V(min(c.x, most)); o[x * 4 + 1] = V(min(c.y, most)); o[x * 4 + 2] = V(min(c.z, most))
                     }
                 }
             }
