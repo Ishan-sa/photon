@@ -53,6 +53,8 @@ import SwiftUI
         case "file.artboardsToFiles": return Action(enabled: { doc?.document.hasArtboards == true }, run: d { ArtboardsToFilesDialog.present($0) })
         case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
         case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
+        case "file.importDataSets": return Action(enabled: { doc.map { !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { ImportDataSetsDialog.present($0) })
+        case "file.dataSetsToFiles": return Action(enabled: { doc.map { !$0.document.dataSets.isEmpty && !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { DataSetsAsFilesDialog.present($0) })
         case "file.batch": return Action { _ in ActionsBatchDialog.present(action: nil) }
         case "filter.neuralFilters": return Action(enabled: { NeuralWorkspace.canOpen(doc) }) { _ in NeuralWorkspace.open(in: doc) }
         case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
@@ -122,6 +124,9 @@ import SwiftUI
             return Action(enabled: { doc?.canRunFilter(.shadowsHighlights) == true && SmartFilterDialog.current == nil }) { _ in
                 SmartFilterDialog.open(.shadowsHighlights, in: doc, values: ShadowsHighlightsUI.shared.defaults)
             }
+        case "image.variables": return Action(enabled: { VariablesDialog.canOpen(doc, .define) }, run: d { VariablesDialog.present($0, .define) })
+        case "image.dataSets": return Action(enabled: { VariablesDialog.canOpen(doc, .dataSets) }, run: d { VariablesDialog.present($0, .dataSets) })
+        case "image.applyDataSet": return Action(enabled: { ApplyDataSetDialog.canOpen(doc) }, run: d { ApplyDataSetDialog.present($0) })
         case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isRGB == true }) { _ in PixelAdjustCommands.present(.match, doc) }
         case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }

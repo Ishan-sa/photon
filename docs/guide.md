@@ -533,6 +533,24 @@ Curves, Brightness/Contrast and Hue/Saturation's ranges use Photoshop's own arit
 
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize. **Image ▸ Apply Image** blends a layer, the merged image or a single channel into the active layer or its mask, with Photoshop's Add and Subtract (Scale and Offset): frequency separation and luminosity masks. **Image ▸ Calculations** blends two channels into a new one: a channel (saved selection), a new document or the selection.
 
+**One design, many files: Variables.** For a card or a sheet that is the same every time but for the address, the price and the photo:
+
+1. **Image ▸ Variables ▸ Define…** Pick a layer in the pop-up and tick what changes: **Visibility** (any layer or group), **Pixel Replacement** (a pixel layer or a smart object, whose box the new picture goes in: Fit, Fill, As Is or Conform, with where it sits and *Clip to Bounding Box*) or **Text Replacement** (a type layer, which keeps its style). Give each a name, such as `price`. Two layers with the same name change together.
+2. Make a spreadsheet with those names in the first row and a listing in each row under it, and save it as CSV or tab-delimited text:
+
+   ```
+   listing,address,price,photo,sold
+   Maple,"12 Maple Way, Faketown","$899,000",photos/maple.jpg,false
+   Oak,9 Oak Row,"$1,250,000",photos/oak.jpg,true
+   ```
+
+   A picture is its file, from the text file's own folder unless it's a full path; an empty one leaves the layer's picture. Visibility is `true` or `false`.
+3. **File ▸ Import ▸ Variable Data Sets…** reads it. *Use First Column For Data Set Names* names the sets after the first column, which then needn't be a variable.
+4. **Image ▸ Variables ▸ Data Sets…** steps through them with a preview, and adds, changes or removes them by hand. **Image ▸ Apply Data Set…** puts one's values in the layers, as one step in History.
+5. **File ▸ Export ▸ Data Sets as Files…** writes a PSD for each, named from up to six parts (the document, the set, numbers, the date). The document stays as it is.
+
+Photon's documents keep the variables and data sets; a PSD doesn't. On the command line: `doc variables`.
+
 **Finding layers.** The bar over the blend mode filters the Layers panel by kind, name, effect, mode, attribute, colour, smart object state or artboard; the switch at its end turns it off and on. **Select ▸ Find Layers** (⌥⇧⌘F) goes straight to the name, and **Select ▸ Isolate Layers** lists only the selected ones until you choose it again. The picture never changes. **Layer ▸ Delete ▸ Hidden Layers** clears out what's hidden, and **Layer ▸ Arrange ▸ Reverse** turns the selected layers' order over.
 
 **Select ▸ Grow** adds the pixels next to the selection whose colour is within the Magic Wand's Tolerance of the ones selected; **Similar** adds them anywhere in the picture.

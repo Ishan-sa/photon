@@ -67,6 +67,7 @@ extension DocumentModel {
     var shownDocument: PhotonDocument {
         if let f = FramePlayer.shared.shown(self) { return document.showing(frame: f) }
         if let t = TimelinePlayer.shared.shown(self) { return document.showing(time: t) }
+        if let d = DataSetPreview.shared.shown(self) { return d }                      // Image ▸ Variables, Apply Data Set
         return MaskPreview.shared.applied(to: self)
     }
 }

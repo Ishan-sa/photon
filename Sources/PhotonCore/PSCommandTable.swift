@@ -74,7 +74,7 @@ public enum PSCommandTable {
         .menu("Export", [
             p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"),
             p("file.compsToFiles", "Layer Comps to Files…"), p("file.compsToPDF", "Layer Comps to PDF…"),
-            p("file.renderVideo", "Render Video…"),
+            p("file.dataSetsToFiles", "Data Sets as Files…"), p("file.renderVideo", "Render Video…"),
         ]),
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
@@ -86,6 +86,7 @@ public enum PSCommandTable {
             p("file.deleteEmptyLayers", "Delete All Empty Layers"), p("file.flattenEffects", "Flatten All Layer Effects"), p("file.flattenMasks", "Flatten All Masks"),
             p("file.loadFilesIntoStack", "Load Files into Stack…"), p("file.statistics", "Statistics…"),
         ]),
+        .menu("Import", [p("file.importDataSets", "Variable Data Sets…")]),
         k("file.print"),
     ]
 
@@ -124,6 +125,7 @@ public enum PSCommandTable {
         ]),
         p("image.crop", "Crop"), p("image.trim", "Trim…"), p("image.revealAll", "Reveal All"), p("image.duplicate", "Duplicate…"),
         p("image.applyImage", "Apply Image…"), p("image.calculations", "Calculations…"),
+        .menu("Variables", [p("image.variables", "Define…"), p("image.dataSets", "Data Sets…")]), p("image.applyDataSet", "Apply Data Set…"),
     ]
 
     private static let layer: [Item] = [

@@ -57,6 +57,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.artboardsToFiles")                              // artboards (Artboards/)
                 PSMenuItem(id: "file.compsToFiles")                                  // LayerComps/
                 PSMenuItem(id: "file.compsToPDF")
+                PSMenuItem(id: "file.dataSetsToFiles")                               // ImageMenu/
                 PSMenuItem(id: "file.renderVideo")                                   // Timeline/
             }
             .disabled(doc == nil)
@@ -85,6 +86,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.loadFilesIntoStack")
                 PSMenuItem(id: "file.statistics")
             }
+            Menu("Import") { PSMenuItem(id: "file.importDataSets") }                      // ImageMenu/
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")
@@ -193,6 +195,9 @@ struct PSMenus: Commands {
             PSMenuItems(["image.crop", "image.trim", "image.revealAll"])
             Divider()
             PSMenuItems(["image.duplicate", "image.applyImage", "image.calculations"])
+            Divider()
+            Menu("Variables") { PSMenuItems(["image.variables", "image.dataSets"]) }.disabled(doc == nil)   // ImageMenu/
+            PSMenuItem(id: "image.applyDataSet")
         }
         CommandMenu("Layer") {
             Group {
