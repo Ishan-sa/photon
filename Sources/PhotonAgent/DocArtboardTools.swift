@@ -30,11 +30,13 @@ enum DocArtboardTools {
                 "layers": prop(["array", "string"], "add: layers to move into the new artboard.", ["items": ["type": "string"]]),
                 "group": prop("string", "add: a group to turn into the artboard."),
                 "folder": prop("string", "export: where the files go."), "existing": ExportArguments.existingProp,
-                "format": prop("string", "export: png (default), jpg, tif or psd."),
+                "format": prop("string", "export: png (default), jpg, tif or psd; pdf: one PDF, a page for each artboard, named after the document or `prefix` (File ▸ Export ▸ Artboards to PDF)."),
                 "quality": prop("number", "export: JPEG quality 0–100 (default 90)."),
                 "prefix": prop("string", "export: put before each artboard's name."),
                 "overlapping": prop("boolean", "export: include other layers overlapping the artboard."),
                 "includeBackground": prop("boolean", "export: the artboard's background colour (default true)."),
+                "separate": prop("boolean", "export, pdf: a PDF for each artboard."), "reverse": prop("boolean", "export, pdf: the last artboard first."),
+                "names": prop("boolean", "export, pdf: each artboard's name above it."), "lossless": prop("boolean", "export, pdf: ZIP rather than JPEG inside."),
              ], required: ["action", "doc"], positionals: ["action", "doc"], aliases: [:], run: artboard),
         Tool(name: "photon_doc_slice", command: "doc slice",
              summary: "Slices (Photoshop's Slice tool): rectangles exported as separate images. User slices are stored in the document; auto slices fill the rest and are numbered with them left to right, top to bottom. action add: a user slice at rect (name, url optional; guides: true replaces every slice with the cells between the guides, as Slices From Guides). list: every slice with its number (user and auto). export: Save for Web (Legacy): the user slices (all: true for every slice) as JPEG (quality 0–100) or PNG into folder, named <document>_<NN> or by the slice's name. set / delete / divide / combine / arrange: change the user slices given in `slices`: set a rect, name, url or type (Slice Options); divide one into rows × columns; combine several into one; arrange front, forward, backward or back. An auto slice named there becomes a user slice first (Promote). clear: remove every slice.",
@@ -163,23 +165,28 @@ enum DocArtboardTools {
             guard d.doc.hasArtboards else { throw AgentError.badArgument("The document has no artboards.") }
             let folder = Operations.path(try a.string("folder"))
             let ids = try a.strings("artboards").map { try artboardRef(d.doc, $0).id }
-            let type: ArtboardFileType
+            var type = ArtboardFileType.png, pdf = false
             switch (try a.optString("format") ?? "png").lowercased() {
             case "png": type = .png
             case "jpg", "jpeg": type = .jpeg
             case "tif", "tiff": type = .tiff
             case "psd": type = .psd
-            case let f: throw AgentError.badArgument("format is png, jpg, tif or psd, not “\(f)”.")
+            case "pdf": pdf = true
+            case let f: throw AgentError.badArgument("format is png, jpg, tif, psd or pdf, not “\(f)”.")
             }
             let q = try a.optInt("quality") ?? 90
             try Operations.checkRange("quality", Double(q), 0...100)
             let scope = ArtboardOps.ExportScope(includeOverlapping: try a.bool("overlapping"),
                                                 includeBackground: a.has("includeBackground") ? try a.bool("includeBackground") : true)
             let prefix = try a.optString("prefix") ?? "", existing = try ExportArguments.existing(a)
+            var p = ArtboardsToPDF()
+            p.quality = Int((Double(q) / 100 * 12).rounded()); p.jpeg = try !a.bool("lossless"); p.multiPage = try !a.bool("separate"); p.reverseOrder = try a.bool("reverse")
+            p.includeNames = try a.bool("names"); p.includeOverlapping = scope.includeOverlapping; p.includeBackground = scope.includeBackground
             let sent: (files: [URL?], skipped: [URL])
             do {
                 sent = try ExportArguments.deliver(existing, to: folder, madeFrom: d.doc.sourceFiles) {
-                    try ArtboardOps.exportFiles(d.doc, ids: ids, renderer: DocumentRenderer(package: d.package), to: $0, prefix: prefix, type: type, quality: q, options: scope)
+                    if pdf { return try p.run(d.doc, ids: ids, renderer: DocumentRenderer(package: d.package), to: $0, name: prefix.isEmpty ? d.url.deletingPathExtension().lastPathComponent : prefix) }
+                    return try ArtboardOps.exportFiles(d.doc, ids: ids, renderer: DocumentRenderer(package: d.package), to: $0, prefix: prefix, type: type, quality: q, options: scope)
                 }
             } catch { throw AgentError.badArgument(error.localizedDescription) }
             var o: [String: JSON] = ["doc": .string(d.url.path), "folder": .string(folder.path), "files": .array(sent.files.compactMap { $0 }.map { .string($0.path) })]
