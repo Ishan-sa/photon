@@ -230,7 +230,8 @@ What goes over the network:
 
 - **Play** (Return) fills the screen; **Preview** (⌥Return) plays in the window; ⌘Return plays from any module. Space pauses, ← and → step, Esc ends it.
 - **Pan and Zoom** moves slowly over each photo. **Fit to Music** sets the slide length so the show lasts as long as the song.
-- **Export PDF…** (⌘J) and **Export JPEG…** (⇧⌘J) save the same slides as files. There's no video export, and a clip in a slideshow shows its poster frame.
+- **Export PDF…** (⌘J) and Slideshow ▸ **Export JPEG Slideshow…** (⇧⌘J) save the same slides as files.
+- **Export Video…** (⌥⌘J) saves the show as it plays, once through: an H.264 movie with its fades, Pan and Zoom, title screens and music. Music shorter than the show starts again, and it fades out at the end. A clip in a slideshow shows its poster frame.
 - **+** beside Template Browser saves your settings as a template.
 
 ## Print

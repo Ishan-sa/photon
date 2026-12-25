@@ -18,13 +18,13 @@ struct SlideStage: View {
     @State private var visible = false
 
     var body: some View {
-        let c = slide.cell.applying(.init(scaleX: 1 / scale, y: 1 / scale)), grows = turn % 2 == 0
+        let c = slide.cell.applying(.init(scaleX: 1 / scale, y: 1 / scale)), motion = SlideshowRenderer.motion(turn), grows = motion.grows
         ZStack(alignment: .topLeading) {
             Image(decorative: slide.under, scale: scale)
             if let p = slide.photo {
                 Image(decorative: p, scale: scale).resizable().interpolation(.high)
                     .frame(width: c.width, height: c.height)
-                    .scaleEffect(on == grows ? zoom : 1, anchor: [UnitPoint(x: 0.3, y: 0.4), UnitPoint(x: 0.7, y: 0.6), UnitPoint(x: 0.6, y: 0.3), UnitPoint(x: 0.4, y: 0.7)][turn % 4])
+                    .scaleEffect(on == grows ? zoom : 1, anchor: UnitPoint(x: motion.anchor.x, y: motion.anchor.y))
                     .frame(width: c.width, height: c.height).clipped()
                     .offset(x: c.minX, y: c.minY)
             }
@@ -48,7 +48,7 @@ struct SlideshowPlayerView: View {
             ZStack {
                 Color.black
                 ForEach(player.stack) { s in
-                    SlideStage(slide: s.slide, scale: scale, zoom: player.zoom, seconds: player.show.slideLength + 2 * player.show.crossfade, fade: s.fade, turn: s.id)
+                    SlideStage(slide: s.slide, scale: scale, zoom: player.zoom, seconds: SlideshowRenderer.moving(player.show), fade: s.fade, turn: s.id)
                 }
             }
             .frame(width: g.size.width, height: g.size.height)
@@ -203,8 +203,9 @@ struct SlideshowDock: View {
             Divider()
             HStack(spacing: 8) {
                 if side == .left {
-                    Button("Export PDF…") { s.export(pdf: true, model) }.help("Every slide as a page of a PDF (⌘J)")
-                    Button("Export JPEG…") { s.export(pdf: false, model) }.help("Every slide as a JPEG, in a new folder (⇧⌘J)")
+                    // Lightroom's two buttons; the JPEGs are in the menu there too
+                    Button("Export PDF…") { s.export(.pdf, model) }.help("Every slide as a page of a PDF (⌘J)")
+                    Button("Export Video…") { s.export(.video, model) }.help("The show with its fades and music as a movie (⌥⌘J)")
                 } else {
                     Button("Preview") { s.preview(model) }.help("Play it here (⌥Return)")
                     Button("Play") { s.play(model) }.help("Play it on the whole screen (Return). Space pauses, ← → step, Esc ends it")
@@ -366,11 +367,11 @@ struct SlideshowExportAccessory: View {
     var body: some View {
         HStack(spacing: 16) {
             Picker("Size:", selection: $options.size) { ForEach(SlideshowExport.sizes.indices, id: \.self) { Text(SlideshowExport.sizes[$0].label).tag($0) } }.fixedSize()
-            HStack {
+            if let v = options.video { Text(v).foregroundStyle(.secondary) } else { HStack {
                 Text("Quality:")
                 Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0) }), in: 10...100).frame(width: 140)
                 Text("\(options.quality)").monospacedDigit().frame(width: 28, alignment: .trailing)
-            }
+            } }
         }
         .padding(12)
     }
@@ -388,8 +389,9 @@ struct SlideshowMenu: Commands {
             Button("New Template…") { s.askTemplateName(model) }.disabled(!here)
             Button("Show Guides  (⇧⌘H)") { s.showGuides.toggle() }.disabled(!here)
             Divider()
-            Button("Export PDF Slideshow…  (⌘J)") { s.export(pdf: true, model) }.disabled(!here)
-            Button("Export JPEG Slideshow…  (⇧⌘J)") { s.export(pdf: false, model) }.disabled(!here)
+            Button("Export PDF Slideshow…  (⌘J)") { s.export(.pdf, model) }.disabled(!here)
+            Button("Export JPEG Slideshow…  (⇧⌘J)") { s.export(.jpegs, model) }.disabled(!here)
+            Button("Export Video Slideshow…  (⌥⌘J)") { s.export(.video, model) }.disabled(!here)
         }
     }
 }

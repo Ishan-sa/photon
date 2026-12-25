@@ -96,7 +96,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case gridView, loupeView, compareView, surveyView, peopleView, develop, libraryModule, developModule, slideshowModule
     case mapModule, mapHybrid, mapRoad, mapSatellite, mapLight, mapDark, mapNextStyle, mapZoomIn, mapZoomOut, mapLock, mapFilterBar, mapInfo
     case mapSavedLocations, mapSearch, mapNextTrack, mapPreviousTrack, mapDelete
-    case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowGuides
+    case impromptuSlideshow, slideshowPlay, slideshowPreview, slideshowPDF, slideshowJPEG, slideshowVideo, slideshowGuides
     case printModule, print, printPhotos, printOne, pageSetup, printGuides, printRulers, printBleed, printMargins, printCells, printDimensions
     case firstPage, previousPage, nextPage, lastPage
     case webModule, webReload, webBrowser, webExport
@@ -384,6 +384,7 @@ public enum LRShortcuts {
             LRRow("⌥Return", "Preview slideshow", .slideshow, [b(.opt(K.returnKey), .slideshowPreview, .slideshow)]),
             LRRow("⌘J", "Export PDF slideshow", .slideshow, [b(.cmd(K.j), .slideshowPDF, .slideshow)]),
             LRRow("⇧⌘J", "Export JPEG slideshow", .slideshow, [b(LRKey(K.j, command: true, shift: true), .slideshowJPEG, .slideshow)]),
+            LRRow("⌥⌘J", "Export video slideshow", .slideshow, [b(LRKey(K.j, command: true, option: true), .slideshowVideo, .slideshow)]),
             LRRow("⇧⌘H", "Hide/show guides", .slideshow, [b(LRKey(K.h, command: true, shift: true), .slideshowGuides, .slideshow)]),
 
             // Print

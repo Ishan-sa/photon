@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -25,6 +26,24 @@ import Testing
         c.interpolationQuality = .none
         c.draw(cg, in: CGRect(x: -x, y: y - cg.height + 1, width: cg.width, height: cg.height))
         return b.prefix(3).map(Int.init)
+    }
+
+    /// How loud a movie's sound is between two times: the root mean square of its 16-bit samples.
+    func loudness(_ url: URL, _ r: Range<Double>) throws -> Double {
+        let asset = AVURLAsset(url: url), reader = try AVAssetReader(asset: asset)
+        let out = AVAssetReaderTrackOutput(track: try #require(VideoAsset(url).audio.flatMap { t in asset.tracks(withMediaType: .audio).first { $0.trackID == t.trackID } }),
+                                           outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false])
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: r.lowerBound, preferredTimescale: 48_000), end: CMTime(seconds: r.upperBound, preferredTimescale: 48_000))
+        reader.add(out)
+        guard reader.startReading() else { throw try #require(reader.error) }
+        var sum = 0.0, n = 0.0
+        while let s = out.copyNextSampleBuffer() {
+            guard let b = CMSampleBufferGetDataBuffer(s) else { continue }
+            var d = Data(count: CMBlockBufferGetDataLength(b))
+            _ = d.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+            d.withUnsafeBytes { for v in $0.bindMemory(to: Int16.self) { sum += Double(v) * Double(v); n += 1 } }
+        }
+        return n > 0 ? (sum / n).squareRoot() : 0
     }
 
     func plain() -> Slideshow {
@@ -134,5 +153,65 @@ import Testing
         #expect(throws: (any Error).self) { try SlideshowExport.jpegs(s, [photos[1]], size: z, to: dir.appendingPathComponent("out/none")) }
         #expect(throws: CancellationError.self) { try SlideshowExport.jpegs(s, photos, size: z, to: dir.appendingPathComponent("out/none"), cancelled: { true }) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("out").path).sorted() == ["s.pdf", "show", "show 2"])
+    }
+
+    /// The video is the show as it plays: each slide in its time, fades between them, the music as long as it.
+    @Test func video() throws {
+        var s = plain(); s.slideLength = 1; s.crossfade = 0.5
+        s.marginLeft = 0; s.marginRight = 0; s.marginTop = 0; s.marginBottom = 0
+        s.intro.on = true; s.intro.color = .init(0, 1, 0)
+        let song = dir.appendingPathComponent("song.mov")                                        // 1 s, so it has to go round
+        var o = VideoSynth.Options(); o.seconds = 1; o.sound = true
+        try VideoSynth.write(to: song, o)
+        s.music = song.path
+        let bad = dir.appendingPathComponent("broken.jpg")
+        try Data("not a photo".utf8).write(to: bad)
+        let photos = [try photo("r.png", 320, 180), SlidePhoto(PhotoItem(master: bad), EditSettings()), try photo("w.png", 320, 180, .white)]
+        let url = dir.appendingPathComponent("out/show.mp4"), z = CGSize(width: 320, height: 180)
+        var told = 0.0
+        let made = try SlideshowExport.video(s, photos, size: z, to: url) { told = $0 }
+        #expect(made.slides == 3 && made.failed.map(\.photo.lastPathComponent) == ["broken.jpg"] && told == 1)
+        let clip = VideoAsset(url)
+        #expect(clip.info.size == z && abs(clip.info.duration - 4.5) < 0.05 && abs(clip.info.frameRate - 30) < 0.1)
+        let track = try #require(clip.audio)
+        #expect(abs(track.timeRange.duration.seconds - 4.5) < 0.1)
+        // the song is heard once more after its end, and has faded out by the show's
+        let first = try loudness(url, 0.2..<0.8), again = try loudness(url, 2.2..<2.8), last = try loudness(url, 4.42..<4.5)
+        #expect(first > 300 && abs(again - first) < first * 0.2 && last < first * 0.2, "\(first) \(again) \(last)")
+        func at(_ t: Double) throws -> [Int] { pixel(try #require(CIContext().createCGImage(VideoFrames.frame(clip, at: t), from: CGRect(origin: .zero, size: z))), 160, 90) }
+        func near(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) <= 8 } }
+        // 1.7 s is two fifths of the way from the green title to red, in sRGB's numbers
+        let green = try at(0.2), half = try at(1.701), red = try at(2.5), white = try at(4.2)
+        #expect(near(green, [0, 255, 0]), "\(green)")
+        #expect(near(half, [102, 153, 0]), "\(half)")
+        #expect(near(red, [255, 0, 0]), "\(red)")
+        #expect(near(white, [255, 255, 255]), "\(white)")
+        // nothing is left of one that's cancelled or can't be made
+        #expect(throws: CancellationError.self) { try SlideshowExport.video(s, photos, size: z, to: dir.appendingPathComponent("out/no.mp4"), cancelled: { true }) }
+        s.music = bad.path
+        #expect(throws: (any Error).self) { try SlideshowExport.video(s, photos, size: z, to: dir.appendingPathComponent("out/no.mp4")) }
+        #expect(throws: (any Error).self) { try SlideshowExport.video(plain(), photos, size: CGSize(width: 5000, height: 2000), to: dir.appendingPathComponent("out/no.mp4")) }
+        #expect(throws: (any Error).self) { try SlideshowExport.video(plain(), photos, size: z, to: photos[0].item.master) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("out").path) == ["show.mp4"])
+    }
+
+    /// Pan and Zoom goes on through both fades: no jump where one slide becomes the one before.
+    @Test func panAndZoomMovesInTheVideo() throws {
+        var s = plain(); s.slideLength = 1; s.crossfade = 0; s.panZoom = 100
+        s.marginLeft = 0; s.marginRight = 0; s.marginTop = 0; s.marginBottom = 0
+        // white, its left quarter black: the edge between them moves as the photo grows
+        let u = dir.appendingPathComponent("edge.png"), all = CGRect(x: 0, y: 0, width: 640, height: 360)
+        let img = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 160, height: 360)).composited(over: CIImage(color: .white).cropped(to: all))
+        try CIContext().writePNGRepresentation(of: img, to: u, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let p = SlidePhoto(PhotoItem(master: u), EditSettings()), url = dir.appendingPathComponent("move.mp4"), z = CGSize(width: 640, height: 360)
+        _ = try SlideshowExport.video(s, [p, p], size: z, to: url)
+        let clip = VideoAsset(url)
+        func edge(_ t: Double) throws -> Int {
+            let cg = try #require(CIContext().createCGImage(VideoFrames.frame(clip, at: t), from: CGRect(origin: .zero, size: z)))
+            return (0..<640).first { pixel(cg, $0, 180)[0] > 128 } ?? 640
+        }
+        // the first shrinks from 1.25 about 0.7, the second grows to it about 0.6
+        let e = try [0.0, 0.501, 0.901, 1.001, 1.901].map(edge), want = [88, 124, 153, 160, 110]
+        #expect(zip(e, want).allSatisfy { abs($0 - $1) <= 3 }, "\(e)")
     }
 }

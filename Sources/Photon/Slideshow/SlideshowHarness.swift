@@ -80,10 +80,18 @@ enum SlideshowHarness {
         s.show.caption = .filename; s.show.panZoom = 0
         for pdf in [true, false] {
             let url = out.appendingPathComponent(pdf ? "show.pdf" : "show"), before = s.exported?.url
-            s.export(s.photos(m), pdf: pdf, size: CGSize(width: 960, height: 540), quality: 80, to: url, m)
+            s.export(s.photos(m), pdf ? .pdf : .jpegs, size: CGSize(width: 960, height: 540), quality: 80, to: url, m)
             let ok = await until(60) { s.exported?.url != before }
             let count = pdf ? CGPDFDocument(url as CFURL)?.numberOfPages : try? FileManager.default.contentsOfDirectory(atPath: s.exported?.url.path ?? "").count
             check(pdf ? "Export PDF: a page a slide" : "Export JPEG: a file a slide", ok && count == n + 2)
+        }
+        do {
+            let url = out.appendingPathComponent("show.mp4"), keep = s.show
+            s.show.slideLength = 0.5; s.show.crossfade = 0.3; s.show.panZoom = 60
+            s.export(s.photos(m), .video, size: CGSize(width: 960, height: 540), quality: 0, to: url, m)
+            let ok = await until(90) { s.exported?.url == url }, i = VideoInfo.read(url)
+            check("Export Video: the show as a movie (\(i.duration) s)", ok && i.size == CGSize(width: 960, height: 540) && abs(i.duration - 0.8 * Double(n + 2)) < 0.1)
+            s.show = keep
         }
         s.saveTemplate("Suite", m)
         s.apply(Slideshow.builtIns[1])

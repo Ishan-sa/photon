@@ -220,7 +220,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Load Tracklog… · Auto-Tag Selected Photos · Set Time Zone Offset… | `photon_tag_from_track` | |
 | New Saved Location Here · Delete Saved Location | `photon_saved_locations` | |
 | Select Photos in Location | `photon_location` | `near` lists them |
-| Export PDF Slideshow… · Export JPEG Slideshow… · Export PDF… · Export JPEG… · New Template… · Delete Template · Fit to Music | `photon_slideshow` | Every setting of the module's panels, with `set`; Fit to Music only sets `slideLength` |
+| Export PDF Slideshow… · Export JPEG Slideshow… · Export Video Slideshow… · Export PDF… · Export Video… · New Template… · Delete Template · Fit to Music | `photon_slideshow` | Every setting of the module's panels, with `set`; Fit to Music only sets `slideLength` |
 | Page Setup… · Auto Layout · Clear Layout · Add Cell · Delete Cell · Duplicate Cell · Rotate Cell · Send to Front · Send to Back · Use the Current Photo · Take Photos in Turn · Print to File… | `photon_print` | Every setting of the module's panels, with `set`; `paper` is Page Setup, `package` lays out cells, and `cells` in `set` places each one, with its own photo if you like; `offset`, or `offsets` in `set`, is the photo dragged inside its cell |
 | Export Book to PDF… · Export Book to JPEG… · Export JPEG… · Create Saved Book… · Delete Book · Auto Layout · Clear Layout · Add Page · Add Blank Page · Add Blank · Remove Page · Move Page Back · Move Page Forward · Remove Photo from Page · Fill Cell · Whole Photo | `photon_book` | Every setting of the module's panels, with `set`; `auto` lays out photos, and `pages` in `set` gives each page its layout, photos, zoom and text |
 | Export Gallery… · Export Web Photo Gallery… | `photon_web` | Every setting of the module's panels, with `set` |
@@ -299,7 +299,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Hide Tethered Capture Window · Show Tethered Capture Window · Show Session Photos · Connection Help · Dismiss | — | The tether bar's own: `photon_tether` says the same things in its answer |
 | Expand Stack · Collapse Stack · Show in Loupe · Face Regions · Hide Face Regions | — | How People shows: `photon_faces list` gives every face with its place |
 | Next Map Style · Zoom to All Photos · Lock Markers · Show on Map · Select Photos · Previous Track · Next Track · Turn Off Tracklog · Show Location Filter · Show Map Info · Show Saved Location Overlay | — | What the Map module shows and selects: `location` names its photos |
-| Play Slideshow · Preview Slideshow · Impromptu Slideshow · Preview · Play · Show Guides | — | Plays on the screen: `slideshow pdf` and `jpeg` make files of the same slides |
+| Play Slideshow · Preview Slideshow · Impromptu Slideshow · Preview · Play · Show Guides | — | Plays on the screen: `slideshow pdf`, `jpeg` and `video` make files of the same slides |
 | Book Module · Multi-Page · Spread · Single Page · Show Guides | — | How the book shows: `book show` lists a saved one's pages |
 | Web Module · Reload · Preview in Browser… | — | Shows the gallery: `web export` makes the same one, to open in any browser |
 | Print · Print… · Printer… · Print One Copy | — | Sends pages to your printer: `print pdf` and `print jpeg` make files of the same pages |

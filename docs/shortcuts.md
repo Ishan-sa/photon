@@ -188,6 +188,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥Return | Preview slideshow |
 | ⌘J | Export PDF slideshow |
 | ⇧⌘J | Export JPEG slideshow |
+| ⌥⌘J | Export video slideshow |
 | ⇧⌘H | Hide/show guides |
 
 ### Print

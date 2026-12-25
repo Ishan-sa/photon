@@ -139,7 +139,8 @@ public struct SlidePhoto: Sendable {
     public var aspect: Double? { (try? opened().whole).map { $0.width / $0.height } }
 
     /// Its size once finished, px.
-    public var finishedSize: CGSize? { try? opened().whole }
+    public var finishedSize: CGSize? { try? finished() }
+    func finished() throws -> CGSize { try opened().whole }
 
     struct Opened {
         let src: SourceImage, e: EditSettings

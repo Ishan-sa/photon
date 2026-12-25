@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 import PhotonCore
 import SwiftUI
 
@@ -185,29 +186,46 @@ import SwiftUI
         show.slideLength = (show.fitted(to: a.duration, slides: items(m).count + (show.intro.on ? 1 : 0) + (show.ending.on ? 1 : 0)) * 10).rounded(.down) / 10
     }
 
-    /// Export PDF Slideshow…, Export JPEG Slideshow….
-    func export(pdf: Bool, _ m: LibraryModel) {
+    enum Export { case pdf, jpegs, video }
+
+    /// Export PDF Slideshow…, Export JPEG Slideshow…, Export Video Slideshow….
+    func export(_ kind: Export, _ m: LibraryModel) {
         let list = photos(m)
         guard !list.isEmpty else { m.catalog.showToast("There are no photos to show"); return }
         guard !LRSystem.harness else { return }
         let p = NSSavePanel(), o = SlideshowExportOptions()
-        p.nameFieldStringValue = m.title + " Slideshow" + (pdf ? ".pdf" : "")
-        if pdf { p.allowedContentTypes = [.pdf] } else { p.message = "The slides go into a new folder with this name, as numbered JPEGs." }
+        p.nameFieldStringValue = m.title + " Slideshow" + (kind == .pdf ? ".pdf" : kind == .video ? ".mp4" : "")
+        switch kind {
+        case .pdf: p.allowedContentTypes = [.pdf]
+        case .jpegs: p.message = "The slides go into a new folder with this name, as numbered JPEGs."
+        case .video:
+            p.allowedContentTypes = [.mpeg4Movie]
+            let t = Int(SlideshowExport.videoLength(show, photos: list.count).rounded())
+            o.video = String(format: "H.264, 30 frames a second, %d:%02d", t / 60, t % 60)
+        }
         p.prompt = "Export"
         let v = NSHostingView(rootView: SlideshowExportAccessory(options: o))
         v.frame.size = v.fittingSize
         p.accessoryView = v
         guard p.runModal() == .OK, let u = p.url else { return }
-        export(list, pdf: pdf, size: SlideshowExport.sizes[o.size].size, quality: o.quality, to: u, m)
+        export(list, kind, size: SlideshowExport.sizes[o.size].size, quality: o.quality, to: u, m)
     }
 
-    func export(_ list: [SlidePhoto], pdf: Bool, size: CGSize, quality: Int, to url: URL, _ m: LibraryModel) {
+    func export(_ list: [SlidePhoto], _ kind: Export, size: CGSize, quality: Int, to url: URL, _ m: LibraryModel) {
         let s = show, a = ActivityCenter.shared.start("Exporting slideshow, \(list.count) photo\(list.count == 1 ? "" : "s")"), flag = a.flag
         Task.detached(priority: .userInitiated) {
             let progress: @Sendable (Int, Int) -> Void = { n, of in Task { @MainActor in a.fraction = Double(n) / Double(of); a.detail = "\(n) of \(of)" } }
+            let percent = OSAllocatedUnfairLock(initialState: -1)
             let r = Result {
-                pdf ? try SlideshowExport.pdf(s, list, size: size, quality: quality, to: url, cancelled: { flag.isSet }, progress: progress)
-                    : try SlideshowExport.jpegs(s, list, size: size, quality: quality, to: url, cancelled: { flag.isSet }, progress: progress)
+                switch kind {
+                case .pdf: try SlideshowExport.pdf(s, list, size: size, quality: quality, to: url, cancelled: { flag.isSet }, progress: progress)
+                case .jpegs: try SlideshowExport.jpegs(s, list, size: size, quality: quality, to: url, cancelled: { flag.isSet }, progress: progress)
+                case .video:
+                    try SlideshowExport.video(s, list, size: size, to: url, cancelled: { flag.isSet }) { f in
+                        let whole = Int(f * 100)
+                        if percent.withLock({ let new = $0 != whole; $0 = whole; return new }) { Task { @MainActor in a.fraction = f; a.detail = "\(whole)%" } }
+                    }
+                }
             }
             await MainActor.run {
                 ActivityCenter.shared.end(a)
@@ -355,4 +373,6 @@ import SwiftUI
 final class SlideshowExportOptions: ObservableObject {
     @Published var size = 1
     @Published var quality = 90
+    /// A video's: how long it is and how it's written, in place of Quality.
+    var video: String?
 }

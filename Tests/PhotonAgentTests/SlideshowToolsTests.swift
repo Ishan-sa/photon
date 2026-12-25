@@ -32,13 +32,16 @@ import Testing
         r = try await Sandbox.call("photon_slideshow", ["action": "jpeg", "photos": [.string(shoot.appendingPathComponent("b.png").path)], "size": "320x180", "template": "Crop To Fill"])
         #expect(r["slides"] == 1 && r["folder"]?.string?.hasSuffix("shoot Slideshow") == true)
 
+        r = try await cli(["slideshow", "video", shoot.path, "--out", dir.appendingPathComponent("s").path, "--size", "320x180", "--fps", "10", "--set", #"{"slideLength":0.5,"crossfade":0}"#])
+        #expect(r["slides"] == 2 && r["seconds"] == 1 && r["video"]?.string?.hasSuffix("/s.mp4") == true && abs(VideoInfo.read(dir.appendingPathComponent("s.mp4")).duration - 1) < 0.05)
+
         _ = try await cli(["slideshow", "save", "--name", "Mine", "--template", "Widescreen", "--set", #"{"panZoom":40}"#])
         r = try await cli(["slideshow", "show", "--name", "mine"])
         #expect(r["settings"]?["panZoom"] == 40 && r["settings"]?["marginTop"] == 0 && r["builtIn"] == false)
         r = try await cli(["slideshow", "templates"])
         #expect(r["templates"]?.array?.count == 6)
 
-        for bad in [["pdf"], ["pdf", "/nope"], ["fly"], ["pdf", shoot.path, "--template", "None"], ["pdf", shoot.path, "--size", "9"], ["pdf", shoot.path, "--quality", "0"],
+        for bad in [["pdf"], ["pdf", "/nope"], ["fly"], ["pdf", shoot.path, "--template", "None"], ["pdf", shoot.path, "--size", "9"], ["pdf", shoot.path, "--quality", "0"], ["video", shoot.path, "--fps", "0"], ["video", shoot.path, "--size", "8000x4000"],
                     ["pdf", shoot.path, "--set", #"{"x":1}"#], ["pdf", shoot.path, "--set", "[1]"], ["save", "--name", "Default"], ["delete", "--name", "Default"], ["show", "--name", "No"]] {
             await #expect(throws: (any Error).self, "\(bad)") { try await cli(["slideshow"] + bad) }
         }
