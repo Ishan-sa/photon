@@ -42,8 +42,14 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` | `photon_doc_copy` | One step, between documents or in one; the clipboard isn't touched |
+| `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` · Paste Outside | `photon_doc_copy` | `outside` with `into` is Paste Outside. One step, between documents or in one; the clipboard isn't touched |
 | `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` (on the Background `--color` is the background colour) |
+| Clear | `photon_doc_area` | `clear` |
+| Paste without Formatting · Paste Lorem Ipsum | — | For type being edited in the open window; `photon_doc_set` `text=` sets a layer's words |
+| Find and Replace Text… | `photon_doc_text` | `find`, `replace` |
+| Check Spelling… | `photon_doc_text` | `spelling` lists the words with suggestions, `replace` changes one. Add (to this Mac's dictionary) is the person's own |
+| `edit.search` | — | `photon-cli help` lists the commands |
+| Clipboard · Histories · All | — | Edit ▸ Purge: the open window's memory |
 | `edit.fill` · `edit.fillKey` · `edit.fillForeground` · `edit.fillBackground` · `edit.fillForegroundPreserve` · `edit.fillBackgroundPreserve` | `photon_doc_area` | `fill`, `preserve_transparency`, `mode`; `photon_doc_paint` `fill` on a pixel layer. Contents ▸ History needs the app's History, which a command has none of |
 | Stroke… · `selection.stroke` | `photon_doc_area` | `stroke` |
 | `edit.fade` | `photon_doc_fade` | |
@@ -130,6 +136,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
+| Match Font… · Update All Text Layers · Manage Missing Fonts… | `photon_doc_text` | `match-font`, `update`, `fonts` and `replace-font` |
 | Standard Ligatures · Contextual Alternates · Discretionary Ligatures · Swash · Oldstyle · Stylistic Alternates · Titling Alternates · Ornaments · Ordinals · Fractions | `photon_doc_set` `photon_doc_type` | `text.swash=on`…, `text.stylisticSets=1+3`; `style` for part of a text. A variable font's sliders: `text.axis.wght=300` |
 | New Paragraph Style · New Character Style · Load Paragraph Styles… · Load Character Styles… · Style Options… · Clear Override · Redefine Style · Rename Style · Duplicate Style · Load Default Type Styles · Save Default Type Styles | `photon_doc_type_styles` | `new`, `edit`, `apply`, `clear`, `redefine`, `rename`, `duplicate`, `delete`, `load`, `save-defaults`, `load-defaults` |
 | `type.fauxBold` · `type.fauxItalic` · `type.horizontal` · `type.vertical` · Horizontal · Vertical | `photon_doc_set` | `text.fauxBold`, `text.orientation`, `text.antiAlias`… |

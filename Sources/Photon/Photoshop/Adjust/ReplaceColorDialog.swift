@@ -248,8 +248,8 @@ struct ReplaceColorView: View {
 /// A dialog window of its own beside the document, so the canvas stays in view and shows the
 /// preview (Photoshop's adjustment dialogs). One at a time.
 @MainActor final class AdjustPanel: NSObject, NSWindowDelegate {
-    private static var current: AdjustPanel?
-    static var isOpen: Bool { current != nil }
+    private static var current: AdjustPanel? { didSet { MenuConditions.changed() } }
+    static var isOpen: Bool { MenuConditions.read(); return current != nil }
     static func owns(_ w: NSWindow?) -> Bool { w != nil && w === current?.panel }
 
     private let panel: SmartFilterPanel

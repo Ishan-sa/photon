@@ -12,6 +12,7 @@ enum ParityTools {
         + DocVideoTimelineTools.all                      // its video timeline, Render Video
         + DocRetouchTools.all                            // healing, clone, remove, red eye; dodge, burn, sponge
         + DocTypeTools.all                               // the Type menu
+        + DocTextTools.all                               // Find and Replace Text, Check Spelling, missing fonts, Match Font
         + DocTypeStyleTools.all                          // the Character Styles, Paragraph Styles and Glyphs panels
         + DocLibraryTools.all                            // the Styles, Gradients, Patterns and Shapes panels' presets
         + DocCopyTools.all                               // Copy / Paste / Paste Into, Save As

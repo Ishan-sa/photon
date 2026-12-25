@@ -21,6 +21,7 @@ enum DocCopyTools {
                 "above": prop("string", "Paste above this layer of `to` (default: on top)."), "name": prop("string", "The new layer's name."),
                 "in_place": prop("boolean", "Another document: paste at the same place on the canvas (Paste in Place)."),
                 "into": SelectionSpec.prop("Paste Into: show the paste only inside this area of `to`, centred on it."),
+                "outside": prop("boolean", "With into: show the paste only outside that area (Paste Outside)."),
              ], required: ["doc"], positionals: ["doc", "to"], aliases: [:], run: copy),
         Tool(name: "photon_doc_save_as", command: "doc save-as",
              summary: "File ▸ Save As, and Image ▸ Duplicate: writes a copy of a document, with everything in it, to a new .photon. The original stays as it is, so this is also how to keep a version before a change that can't be taken back.",
@@ -51,7 +52,8 @@ enum DocCopyTools {
         guard let (cg, rect) = DocumentClipboard.pixels(from.doc, layer: layer?.id, selection: sel?.mask, renderer: DocumentRenderer(package: from.package)) else {
             throw AgentError.badArgument("There's nothing there to copy.")
         }
-        let inPlace = try a.bool("in_place")
+        let inPlace = try a.bool("in_place"), outside = try a.bool("outside")
+        if outside, !a.has("into") { throw AgentError.badArgument("outside needs the area: into.") }
         let window = try await SelectionSpec.from(a, "into", in: d)
         var center: CGPoint? = same || inPlace ? CGPoint(x: rect.midX, y: rect.midY) : nil
         if let window, let b = DocumentSelection.bounds(window.mask, canvas: d.doc.size, rasters: DocumentSelection.rasters(d.package)) { center = CGPoint(x: b.midX, y: b.midY) }
@@ -60,7 +62,7 @@ enum DocCopyTools {
             let l = try DocumentFactory.imageLayer(for: cg, name: try a.optString("name") ?? d.doc.nextLayerName(), canvas: d.doc.canvas, into: d.package, center: center)
             d.doc.insert(l, above: above ?? d.doc.layers.last?.id)
             made = l.id
-            if let window { _ = try DocumentSelection.maskFromSelection(window.mask, hide: false, layer: l.id, in: &d.doc, package: d.package) }
+            if let window { _ = try DocumentSelection.maskFromSelection(window.mask, hide: outside, layer: l.id, in: &d.doc, package: d.package) }
         }
         try DocOperations.save(d)
         return try DocOperations.result(d, ["copied": .string(layer?.name ?? "everything visible"), "from": .string(from.url.path), "copiedArea": DocOperations.rect(rect)], layer: made)

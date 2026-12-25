@@ -299,6 +299,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌘Z | Undo |
 | ⇧⌘Z | Redo |
 | ⌥⌘Z | Toggle last state |
+| ⌘F | Search: a command, tool or layer by name |
 | ⇧⌘F | Fade |
 | ⌘X / ⌘C / ⌘V | Cut / copy / paste |
 | ⇧⌘C | Copy merged |

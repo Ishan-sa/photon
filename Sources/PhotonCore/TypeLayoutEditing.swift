@@ -80,6 +80,9 @@ extension TextContent {
         return out.isEmpty ? [style(at: range.location)] : out
     }
 
+    /// The characters in `range` with their styles.
+    public func part(_ range: NSRange) -> [TextRun] { split(range).inside.filter { !$0.text.isEmpty } }
+
     /// Replaces `range` with `text` in `style` (default: the style at the range start). The
     /// paragraph settings follow: a return splits a paragraph (both halves keep its settings),
     /// deleting one joins two (the first's settings stay).

@@ -410,6 +410,12 @@ final class DocumentModel: Identifiable {
         dropMissingSelection()
     }
 
+    /// Edit ▸ Purge ▸ Histories: the steps go for good, and what they kept; the snapshots stay.
+    func purgeHistory() {
+        undoStack.removeAll(); redoStack.removeAll()
+        openingState = document
+    }
+
     /// Marks unsaved changes (e.g. recovered state).
     func markDirty() { isDirty = true }
 

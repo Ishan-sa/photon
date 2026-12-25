@@ -279,6 +279,7 @@ public enum PSShortcutTable {
         e("edit.pasteInPlace", "Edit", "Paste in Place", ["shift+cmd+v"], row: "⇧⌘V", .new, "Back at the spot it was copied from."),
         e("edit.pasteInto", "Edit", "Paste Into", ["opt+shift+cmd+v"], row: "⌥⇧⌘V", .new,
           "A new layer with a mask from the selection (the selection is dropped, as in Photoshop)."),
+        e("edit.search", "Edit", "Search…", ["cmd+f"], row: "⌘F", .new, "Finds a command, a tool or a layer by name and runs or picks it."),
         e("edit.fill", "Edit", "Fill…", ["shift+f5"], row: "⇧F5 / ⇧Delete"),
         e("edit.fillKey", "Edit", "Fill…", ["shift+delete"], row: "⇧F5 / ⇧Delete", .new),
         e("edit.clear", "Edit", "Clear", ["delete"], row: "Delete (with a selection)", dispatched: false, context: "a selection", .new,

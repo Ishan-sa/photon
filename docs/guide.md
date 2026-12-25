@@ -326,6 +326,10 @@ With **Path Selection** or **Direct Selection** (A), drag the × where the text 
 
 **Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
 
+**Words.** **Edit ▸ Find and Replace Text…** looks through every visible, unlocked text layer and shows each place selected in its layer; Change takes that one, Change All is one step in History. **Edit ▸ Check Spelling…** goes through the same layers with this Mac's own dictionaries; Add puts a word in the Mac's dictionary. While you edit type, Paste keeps the fonts, sizes and colours of type copied in Compose, and **Paste Special ▸ Paste without Formatting** takes only the words. **Type ▸ Paste Lorem Ipsum** puts placeholder text at the caret.
+
+**Fonts.** **Type ▸ Manage Missing Fonts…** lists the fonts a document uses that aren't on this Mac and sets their type in others. **Type ▸ Match Font…** compares a line of type in the picture with every font on this Mac: select the line first, or drag a box round it in the dialog; OK sets the selected type in the font you pick. It needs one level line of Latin type, and can only name fonts you have. **Type ▸ Update All Text Layers** redraws type from a PSD that still shows as Photoshop drew it.
+
 ## Other programs
 
 **Photo ▸ Edit In** hands a photo to another program, as in Lightroom Classic. ⌘E is *Edit in Compose*, Photon's own Photoshop side, and ⌥⌘E is the additional editor; the first time it asks which program that is. A dialog asks what to edit:
@@ -715,6 +719,10 @@ A custom server receives `POST` JSON in this form:
 ```
 
 It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`. For Generate Image there's no picture to send: it gets `{ "prompt": "…", "width": 1360, "height": 768 }`. For several variations it's asked several times.
+
+## Search and Purge
+
+**Edit ▸ Search…** (⌘F) finds a command, tool or layer by any part of its name; Return runs or picks the first, ↑ and ↓ choose another. **Edit ▸ Purge** frees what Undo, the clipboard and History hold: it can't be undone, and snapshots stay. **Paste Special ▸ Paste Outside** is Paste Into the other way round: the paste shows only outside the selection.
 
 ## Aligning and blending layers
 

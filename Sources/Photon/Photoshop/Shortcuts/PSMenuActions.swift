@@ -70,7 +70,19 @@ import SwiftUI
         case "file.statistics": return Action { _ in StatisticsDialog.present() }
         case "file.photomerge": return Action(enabled: { !PSDialog.isOpen }) { _ in PhotomergeDialog.present() }
         case "file.loadFilesIntoStack": return Action(enabled: { !PSDialog.isOpen }) { _ in LoadStackDialog.present() }
-        // Edit
+        // Edit (Edit/)
+        case "edit.pasteWithoutFormatting":
+            return Action(enabled: { PSClipboard.hasText && (TypeEditor.shared.editing != nil || NSApp.keyWindow?.firstResponder is NSTextView) }) { _ in
+                if TypeEditor.shared.editing != nil { TypeEditor.shared.pasteText(formatted: false) }
+                else { NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil) }
+            }
+        case "edit.pasteOutside": return Action(enabled: { hasSelection() && PSClipboard.hasImage }, run: d { PSClipboard.pasteOutside($0) })
+        case "edit.clearArea": return Action(enabled: { hasSelection() && (doc?.activeLayer != nil || doc?.targetsAlpha == true) }, run: d { $0.clearSelectedArea() })
+        case "edit.checkSpelling": return Action(enabled: { TextSearchModel.canRun(doc) }, run: d { SpellingDialog.present($0) })
+        case "edit.findReplace": return Action(enabled: { TextSearchModel.canRun(doc) }, run: d { FindReplaceDialog.present($0) })
+        case "purge.undo", "purge.clipboard", "purge.histories", "purge.all":
+            guard let k = Purge(rawValue: name) else { return nil }
+            return Action(enabled: { k.canRun && !PSDialog.isOpen }) { _ in PurgeDialog.present(k) }
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":
             return Action(enabled: { hasSelection() && doc?.editsWholePicture == true && !ContentAwareFillWorkspace.isOpen }) { _ in ContentAwareFillWorkspace.open(doc) }
@@ -320,6 +332,12 @@ import SwiftUI
         case "workPath": return Action(enabled: isText) { _ in doc?.createWorkPathFromType() }
         case "convertToShape": return Action(enabled: isText) { _ in doc?.convertTypeToShape() }
         case "rasterize": return Action(enabled: isText) { _ in doc?.rasterizeTypeLayer() }
+        case "matchFont": return Action(enabled: { doc != nil && !PSDialog.isOpen }) { _ in if let doc { MatchFontDialog.present(doc) } }
+        case "updateAll": return Action(enabled: { doc?.hasForeignType == true }) { _ in doc?.updateAllTextLayers() }
+        case "missingFonts": return Action(enabled: { doc?.document.allLayers.contains { if case .text = $0.content { true } else { false } } == true && !PSDialog.isOpen }) { _ in
+            if let doc { MissingFontsDialog.present(doc) }
+        }
+        case "loremIpsum": return Action(enabled: { editor.editing != nil }) { _ in editor.type(LoremIpsum.paragraph) }
         case "warp": return Action(enabled: { WarpTextPanel.canOpen(doc) }) { _ in if let doc { WarpTextPanel.present(doc) } }
         default: return nil
         }

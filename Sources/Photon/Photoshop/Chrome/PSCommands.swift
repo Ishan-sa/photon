@@ -113,9 +113,16 @@ struct PSCommands: Commands {
             }
             .psKey("edit.paste")
             Menu("Paste Special") {
+                PSMenuItem(id: "edit.pasteWithoutFormatting")
                 PSMenuItem(id: "edit.pasteInPlace")
                 PSMenuItem(id: "edit.pasteInto")
+                PSMenuItem(id: "edit.pasteOutside")
             }
+            PSMenuItem(id: "edit.clearArea")
+            Divider()
+            PSMenuItem(id: "edit.search")                  // Edit/
+            PSMenuItem(id: "edit.checkSpelling")
+            PSMenuItem(id: "edit.findReplace")
             Divider()
             // selections: Edit ▸ Fill / Stroke
             PSMenuItem(id: "edit.fill")
@@ -145,6 +152,8 @@ struct PSCommands: Commands {
             }
             .disabled(doc == nil)
             PSMenuItems(["edit.autoAlign", "edit.autoBlend"])      // Automate/
+            Divider()
+            Menu("Purge") { PSMenuItems(["purge.undo", "purge.clipboard", "purge.histories", "purge.all"]) }
             Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
             PSMenuItem(id: "edit.colorSettings")

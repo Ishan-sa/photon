@@ -148,6 +148,7 @@ enum InkSweep {
             c("rasterize", ["kind": "all-layers"]), c("rasterize", ["layer": "Word", "kind": "type"]), c("rasterize", ["layer": "Box", "kind": "shape"]),
             c("rasterize", ["layer": "Word", "kind": "layer-style"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
             c("type", ["layer": "Word", "action": "to-shape"]), c("type", ["layer": "Word", "action": "style", "text": "k", "set": ["color=$grey"]]),
+            c("text", ["action": "replace", "find": "k", "to": "n"]), c("text", ["action": "replace-font", "font": "HelveticaNeue", "to": "Georgia"]),
             c("type_styles", ["action": "new", "name": "Head", "from": "Word"]),
             c("path", ["action": "stroke", "name": "P", "layer": "Art", "color": "$black", "size": 9], after: [("path", ["action": "add", "name": "P", "data": "ellipse:30,30,120,80"])]),
             c("path", ["action": "fill", "name": "P", "layer": "Art", "color": "$grey"], after: [("path", ["action": "add", "name": "P", "data": "ellipse:30,30,120,80"])]),

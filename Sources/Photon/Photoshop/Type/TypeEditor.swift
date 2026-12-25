@@ -941,8 +941,15 @@ final class TypeInputView: NSTextView {
     override func pageDown(_ s: Any?) { if editor?.move(#selector(pageDown(_:))) != true { super.pageDown(s) } }
 
     override func cancelOperation(_ sender: Any?) { editor?.cancel() }
-    /// Plain text only: pasted text takes the style at the caret.
-    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+    /// Type copied in Photon keeps its formatting; other text takes the style at the caret.
+    override func paste(_ sender: Any?) { editor?.pasteText(formatted: true) }
+    override func pasteAsPlainText(_ sender: Any?) { editor?.pasteText(formatted: false) }
+    override func copy(_ sender: Any?) { editor?.copyText() }
+    override func cut(_ sender: Any?) {
+        guard selectedRange().length > 0 else { return }
+        editor?.copyText()
+        insertText("", replacementRange: selectedRange())
+    }
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
     // the colour and font panels talk to the Character panel, not to this view
     override func changeColor(_ sender: Any?) {}

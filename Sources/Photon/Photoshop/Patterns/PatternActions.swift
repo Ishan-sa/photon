@@ -162,7 +162,7 @@ extension DocumentModel {
 /// Shows a SwiftUI dialog as a sheet on the main window (the patterns and smart-object dialogs
 /// don't need a host in the view tree).
 @MainActor enum PSDialog {
-    private static var current: NSWindow?
+    private static var current: NSWindow? { didSet { MenuConditions.changed() } }
 
     @discardableResult
     static func present<V: View>(_ make: (_ close: @escaping () -> Void) -> V) -> Bool {
@@ -182,7 +182,7 @@ extension DocumentModel {
         return true
     }
 
-    static var isOpen: Bool { current != nil }
+    static var isOpen: Bool { MenuConditions.read(); return current != nil }
 
     /// Closes the open dialog as Cancel would (the harness).
     static func closeCurrent() {

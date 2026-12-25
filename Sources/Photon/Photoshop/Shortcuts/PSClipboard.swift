@@ -9,9 +9,10 @@ import PhotonCore
     /// Where the last copy came from (canvas px, top-left) and the pasteboard state it wrote.
     private(set) static var origin: (rect: CGRect, changeCount: Int)?
     /// The system pasteboard (the harness swaps in a private one so it never touches the user's).
-    static var pasteboard: NSPasteboard = .general
+    static var pasteboard: NSPasteboard = .general { didSet { MenuConditions.changed() } }
 
     static var hasImage: Bool {
+        MenuConditions.read()
         let pb = pasteboard
         return pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil || NSImage.canInit(with: pb)
     }
@@ -35,6 +36,7 @@ import PhotonCore
         pb.setData(png, forType: .png)
         origin = (rect, pb.changeCount)
         inks = cg.carriedInk == nil ? nil : cg
+        MenuConditions.changed()
     }
     /// The last copy out of a CMYK document, with its inks (the pasteboard gets how it looks).
     private static var inks: CGImage?
@@ -59,7 +61,7 @@ import PhotonCore
     }
 
     /// ⇧⌘V (and the layer for ⌥⇧⌘V): a new image layer above the active one.
-    @discardableResult static func paste(_ doc: DocumentModel, inPlace: Bool, label: String = "Paste", maskFromSelection: Bool = false) -> Bool {
+    @discardableResult static func paste(_ doc: DocumentModel, inPlace: Bool, label: String = "Paste", maskFromSelection: Bool = false, outside: Bool = false) -> Bool {
         // copied photo files go through the place path (a file's icon is on the pasteboard too)
         if !maskFromSelection, pasteboard == NSPasteboard.general,
            (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.isEmpty == false {
@@ -90,7 +92,7 @@ import PhotonCore
                 if let channels { l.blend(only: channels, in: d.canvas.colorSpace) }                    // pasted into Red: only Red changes
                 d.insert(l, above: above.flatMap { d.layer($0) != nil ? $0 : nil })
                 newID = l.id
-                if maskFromSelection, let sel { _ = try DocumentSelection.maskFromSelection(sel, hide: false, layer: l.id, in: &d, package: pkg) }
+                if maskFromSelection, let sel { _ = try DocumentSelection.maskFromSelection(sel, hide: outside, layer: l.id, in: &d, package: pkg) }
             } catch { failure = error }
         }
         if let failure { DocumentSession.shared.alert = "Couldn't paste: \(failure.localizedDescription)"; return false }
@@ -121,5 +123,39 @@ import PhotonCore
     static func pasteInto(_ doc: DocumentModel) {
         guard doc.selection != nil else { NSSound.beep(); return }
         paste(doc, inPlace: true, label: "Paste Into", maskFromSelection: true)
+    }
+
+    /// The pasteboard as a new layer showing only outside the selection.
+    static func pasteOutside(_ doc: DocumentModel) {
+        guard doc.selection != nil else { NSSound.beep(); return }
+        paste(doc, inPlace: true, label: "Paste Outside", maskFromSelection: true, outside: true)
+    }
+
+    // MARK: Type
+
+    /// Copied type keeps its formatting beside the plain words.
+    static let typeRuns = NSPasteboard.PasteboardType("com.ishansachdeva.photon.type")
+
+    static func copy(_ runs: [TextRun]) {
+        let pb = pasteboard
+        pb.clearContents()
+        pb.setString(runs.map(\.text).joined(), forType: .string)
+        if let d = try? JSONEncoder().encode(runs) { pb.setData(d, forType: typeRuns) }
+        origin = nil; inks = nil
+        MenuConditions.changed()
+    }
+    /// Type copied in Photon, when the pasteboard still has it.
+    static var runs: [TextRun]? {
+        guard let d = pasteboard.data(forType: typeRuns), let r = try? JSONDecoder().decode([TextRun].self, from: d), !r.isEmpty else { return nil }
+        return r
+    }
+    static var hasText: Bool { MenuConditions.read(); return pasteboard.string(forType: .string)?.isEmpty == false }
+
+    /// Edit ▸ Purge ▸ Clipboard: what Photon copied goes; another app's copy stays.
+    static var hasOwn: Bool { MenuConditions.read(); return origin?.changeCount == pasteboard.changeCount || pasteboard.data(forType: typeRuns) != nil }
+    static func purge() {
+        if hasOwn { pasteboard.clearContents() }
+        origin = nil; inks = nil
+        MenuConditions.changed()
     }
 }

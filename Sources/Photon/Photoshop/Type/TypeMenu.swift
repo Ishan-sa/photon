@@ -107,7 +107,10 @@ struct TypeMenuItems: View {
         Divider()
         PSMenuItem(id: "type.rasterize")
         Divider()
+        PSMenuItem(id: "type.matchFont")
         PSMenuItems(["type.loadDefaultStyles", "type.saveDefaultStyles"])
+        Divider()
+        PSMenuItems(["type.updateAll", "type.missingFonts", "type.loremIpsum"])
         Divider()
         Menu("Font Preview Size") {
             ForEach(FontPreviewSize.allCases, id: \.self) { s in

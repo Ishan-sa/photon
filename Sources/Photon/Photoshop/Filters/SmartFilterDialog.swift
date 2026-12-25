@@ -64,7 +64,11 @@ extension SmartFilter {
 
 @MainActor final class SmartFilterDialog: NSObject, NSWindowDelegate {
     /// The open dialog (one at a time, like Photoshop's modal filter dialogs).
-    static var current: SmartFilterDialog?
+    private static var open: SmartFilterDialog?
+    static var current: SmartFilterDialog? {
+        get { MenuConditions.read(); return open }
+        set { open = newValue; MenuConditions.changed() }
+    }
     static func owns(_ w: NSWindow?) -> Bool { w != nil && w === current?.panel }
 
     let doc: DocumentModel

@@ -91,7 +91,8 @@ public enum PSCommandTable {
 
     private static let edit: [Item] = [
         k("edit.undo"), k("edit.redo"), k("edit.toggleLastState"), k("edit.fade"), k("edit.cut"), k("edit.copy"), k("edit.copyMerged"), k("edit.paste"),
-        .menu("Paste Special", [k("edit.pasteInPlace"), k("edit.pasteInto")]),
+        .menu("Paste Special", [p("edit.pasteWithoutFormatting", "Paste without Formatting"), k("edit.pasteInPlace"), k("edit.pasteInto"), p("edit.pasteOutside", "Paste Outside")]),
+        p("edit.clearArea", "Clear"), k("edit.search"), p("edit.checkSpelling", "Check Spelling…"), p("edit.findReplace", "Find and Replace Text…"),
         k("edit.fill"), p("selection.stroke", "Stroke…"), p("selection.contentAwareFill", "Content-Aware Fill…"),
         p("edit.generativeFill", "Generative Fill…"), p("edit.generateImage", "Generate Image…"), k("edit.contentAwareScale"),
         p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.defineBrush", "Define Brush Preset…"), p("edit.definePattern", "Define Pattern…"),
@@ -102,6 +103,7 @@ public enum PSCommandTable {
             p("transform.rotateCCW", "Rotate 90° Counter Clockwise"), p("transform.flipH", "Flip Horizontal"), p("transform.flipV", "Flip Vertical"),
         ]),
         p("edit.autoAlign", "Auto-Align Layers…"), p("edit.autoBlend", "Auto-Blend Layers…"),
+        .menu("Purge", [p("purge.undo", "Undo"), p("purge.clipboard", "Clipboard"), p("purge.histories", "Histories"), p("purge.all", "All")]),
         k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
     ]
 
@@ -198,6 +200,8 @@ public enum PSCommandTable {
         p("type.toggleParagraph", "Convert to Paragraph Text"), p("type.workPath", "Create Work Path"), p("type.convertToShape", "Convert to Shape"),
         p("type.rasterize", "Rasterize Type Layer"), p("type.warp", "Warp Text…"),
         p("type.loadDefaultStyles", "Load Default Type Styles"), p("type.saveDefaultStyles", "Save Default Type Styles"),
+        p("type.matchFont", "Match Font…"), p("type.updateAll", "Update All Text Layers"), p("type.missingFonts", "Manage Missing Fonts…"),
+        p("type.loremIpsum", "Paste Lorem Ipsum"),
     ]
 
     private static let select: [Item] = [
