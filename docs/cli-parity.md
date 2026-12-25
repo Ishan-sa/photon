@@ -43,8 +43,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `edit.copy` · Copy · `edit.copyMerged` · `edit.paste` · Paste · `edit.pasteInPlace` · `edit.pasteInto` · Paste Outside | `photon_doc_copy` | `outside` with `into` is Paste Outside. One step, between documents or in one; the clipboard isn't touched |
-| `edit.cut` · Cut | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` (on the Background `--color` is the background colour) |
+| `edit.copy` · `edit.copyMerged` · `edit.paste` · `edit.pasteInPlace` · `edit.pasteInto` · Paste Outside | `photon_doc_copy` | `outside` with `into` is Paste Outside. One step, between documents or in one; the clipboard isn't touched |
+| `edit.cut` | `photon_doc_copy` `photon_doc_area` | Copy, then `clear` (on the Background `--color` is the background colour) |
 | Clear | `photon_doc_area` | `clear` |
 | Paste without Formatting · Paste Lorem Ipsum | — | For type being edited in the open window; `photon_doc_set` `text=` sets a layer's words |
 | Find and Replace Text… | `photon_doc_text` | `find`, `replace` |
@@ -72,6 +72,10 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Assign Profile… | `photon_doc_assign_profile` | |
 | Convert to Profile… | `photon_doc_convert_profile` | |
 | `edit.keyboardShortcuts` · Summarize… | `photon_shortcuts` | The dialog's buttons are its actions: `set` (Accept with `replace`), `add`, `remove`, `default`, `save`, `delete`, `summarize` |
+| `edit.presetManager` · `edit.exchangePresets` · Preset Manager… · Export/Import Presets… · Rename · Import · Export to File… · Export to Folder… | `photon_compose_presets` | `import` is the Preset Manager's Load… too, `export` its Save Set…; `rename`, `delete` and `move` (Move Up, Move Down) |
+| `edit.menus` | `photon_menus` | `hide`, `show`, `color` and the sets |
+| Show All Menu Items | — | One look at the menus as they'd be with nothing hidden |
+| `edit.toolbar` · Toolbar… | `photon_toolbar` | The dialog's buttons are its actions: `extras`, `toolbar`, `group` (Group Selected), `clear`, `reset` (Restore Defaults), `export` and `load` (Save and Load Preset…), `widgets`, `shortcuts` |
 | Sky Replacement… | `photon_doc_sky_replace` | `brush`, `move` and `mask_out` are the dialog's tools and its mask |
 | Import Folder… · Import Images… · Remove Selected Sky | `photon_skies` | `import`, `remove` |
 
@@ -122,14 +126,14 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `layer.clip` · Create Clipping Mask · Release Clipping Mask | `photon_doc_clip` | |
 | `layer.merge` · Merge Down · `layer.mergeVisible` · Merge Visible · `layer.stampVisible` · Flatten Image | `photon_doc_merge` | |
 | Link Layers · Unlink Layers · Select Linked Layers | `photon_doc_link_layers` | |
-| Hide All · Reveal Selection · Hide Selection · From Transparency · Add Mask · Apply · Apply Layer Mask · Disable · Enable · Disable Layer Mask · Enable Layer Mask · Link · Unlink · Invert · Delete Layer Mask · Subject · Sky · Background · People · Luminance Range | `photon_doc_mask` | `selection:` takes any selection, `selection:saved:<name>` too |
+| Hide All · Reveal Selection · Hide Selection · From Transparency · Add Mask · Apply · Apply Layer Mask · Disable · Disable Layer Mask · Enable Layer Mask · Unlink · Invert · Delete Layer Mask · Subject · Sky · Background · People · Luminance Range | `photon_doc_mask` | `selection:` takes any selection, `selection:saved:<name>` too |
 | Current Path · Disable Vector Mask · Enable Vector Mask · Delete Vector Mask · Make Vector Mask · `path.vectorMask` | `photon_doc_vector_mask` | |
 | Rasterize · Rasterize Layer · Rasterize Layer Style · Rasterize Vector Mask · Rasterize Type Layer · `type.rasterize` | `photon_doc_rasterize` | |
-| Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Show All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
+| Blending Options… · Clear Layer Style · Copy Layer Style · Paste Layer Style · Create Layers · Global Light… · Hide All Effects · Reset to Default | `photon_doc_style` | Copy and Paste are `copy-to`; the eyes are `enabled` |
 | New Style… · Rename Style… · Delete Style · New · New Gradient… · New Gradient Preset… · New Gradient Group… · Rename Gradient… · Delete Gradient · Import Gradients… · Export Selected Gradients… · Rename Pattern… · Delete Pattern · Delete Shape | `photon_doc_library` | Gradient groups: `group` with save, move, rename and delete |
 | New Swatch… · New Swatch Preset… · New Swatch Group… · Rename Swatch… · Delete Swatch · Rename Group… · Delete Group · Append Default Swatches · Import Swatches… · Export Selected Swatches… · Export Swatches for Exchange… · Add to Swatches | `photon_swatches` | |
 | New Brush Preset… · New Brush Group… · Rename Brush… · Delete Brush · Restore Default Brushes… · Import Brushes… · Replace Brushes… · Export Selected Brushes… · Export Brush… · Export Group… · Define Brush Preset… · Clear Brush Controls | `photon_brushes` | Replace Brushes… is `load`; Clear Brush Controls is `no-shape, no-scatter…` in `settings` |
-| Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
+| Convert to Smart Object · Convert for Smart Filters | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
 | None · Entropy · Kurtosis · Maximum · Mean · Median · Minimum · Range · Skewness · Standard Deviation · Summation · Variance | `photon_doc_stack_mode` | Layer ▸ Smart Objects ▸ Stack Mode |
 | Embed Linked | `photon_doc_embed` | |
 | Relink to File… | `photon_doc_relink` | |
@@ -140,7 +144,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| Convert to Paragraph Text · Convert to Point Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
+| Convert to Paragraph Text · `type.toggleParagraph` · Create Work Path · `type.workPath` · Convert to Shape · `type.convertToShape` | `photon_doc_type` | `style` sets the characters of part of a text |
 | Match Font… · Update All Text Layers · Manage Missing Fonts… | `photon_doc_text` | `match-font`, `update`, `fonts` and `replace-font` |
 | Standard Ligatures · Contextual Alternates · Discretionary Ligatures · Swash · Oldstyle · Stylistic Alternates · Titling Alternates · Ornaments · Ordinals · Fractions | `photon_doc_set` `photon_doc_type` | `text.swash=on`…, `text.stylisticSets=1+3`; `style` for part of a text. A variable font's sliders: `text.axis.wght=300` |
 | New Paragraph Style · New Character Style · Load Paragraph Styles… · Load Character Styles… · Style Options… · Clear Override · Redefine Style · Rename Style · Duplicate Style · Load Default Type Styles · Save Default Type Styles | `photon_doc_type_styles` | `new`, `edit`, `apply`, `clear`, `redefine`, `rename`, `duplicate`, `delete`, `load`, `save-defaults`, `load-defaults` |
@@ -151,7 +155,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Notes |
 | --- | --- | --- |
 | `select.all` · All · `select.inverse` · `select.feather` · Border… · Smooth… · Expand… · Contract… · Grow · Similar · `select.transformSelection` · Transform Selection · Color Range… · `selection.colorRange` · Focus Area… · Save Selection… · `selection.save` · Load Selection… · `selection.load` · Select Pixels · Add % To Selection · Subtract % From Selection · Intersect % With Selection · Make Selection · `path.makeSelection` | `photon_doc_selection` | A selection is a list of specs (shapes, `subject`, `sky`, `wand:`, `color:`, `focus`, `layer:`…) or a saved one |
-| Edit in Quick Mask Mode · Exit Quick Mask | `photon_doc_selection` | `brush:` paints a selection |
+| Edit in Quick Mask Mode | `photon_doc_selection` | `brush:` paints a selection |
 | `select.selectAndMask` · Select and Mask… | `photon_doc_refine_mask` | Every output; the Refine Edge Brush is left out (below) |
 | `selection.makeWorkPath` | `photon_doc_selection` | `work-path` |
 
@@ -223,20 +227,20 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Add Open Files | — | Adds the pictures of open windows: name the files instead (`photon_doc_export` makes one from a document) |
 | Stop | — | Stops a contact sheet being made: end the command instead |
 | `file.print` | — | Needs the print dialog and a printer; export instead |
-| `edit.undo` · `edit.redo` · Undo · Redo · Undo % · Redo % · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |
+| `edit.undo` · `edit.redo` · Undo · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |
 | `edit.transformAgain` | — | Repeats the last transform made on screen: give the same values again |
 | `select.deselect` · `select.reselect` · Clear Selection | — | There's no current selection to drop: each command names its own |
 | `layer.selectAll` · Deselect Layers · `layer.selectNext` · `layer.selectPrevious` · `layer.addNext` · `layer.addPrevious` · `layer.selectTop` · `layer.selectBottom` · `mask.target` · `mask.targetComposite` · `channel.select` · `path.freeTransform` | — | What's highlighted in the panel: each command names its layer |
 | `tool:magneticLasso` | — | Follows a hand-drawn line; `quick:`, `object:` and `polygon:` select the same things |
 | `crop.reset` · Clear · Cycle Overlay · Cycle Orientation | — | Drops a crop box being drawn, empties its fields; the lines over the box |
-| `edit.preferences` · Fit in Window · Fit Layer(s) on Screen · Fit Artboard on Screen · 200% · Print Size · Actual Size · Flip Horizontal · Layer Edges · Selection Edges · Pixel Grid · All · None · Show Extras Options… · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Show Mask Overlay · Hide Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
+| `edit.preferences` · Fit in Window · Fit Layer(s) on Screen · Fit Artboard on Screen · 200% · Print Size · Actual Size · Flip Horizontal · Layer Edges · Selection Edges · Pixel Grid · All · None · Show Extras Options… · `view.zoomIn` · `view.zoomOut` · `view.fit` · `view.actualPixels` · `view.200` · `view.rulers` · `view.extras` · `view.grid` · `view.guides` · `view.snap` · Smart Guides · Notes · Count · Guides · Grid · Layers · Document Bounds · `view.lockGuides` · Reset View Rotation · Mask Overlay · Slices · Lock Slices · Artboard Names · `tool:hand` · `tool:rotateView` · `tool:zoom` · `tool.screenMode` · Standard Screen Mode · Full Screen Mode With Menu Bar · Full Screen Mode · Zoom · Fit · Fit in View · 100% · Minimize · Hide Photon · Hide Others · Show All | — | How the window looks |
 | `view.proofColors` · `view.gamutWarning` · Photo's Proof Profile | — | The proof on screen; `photon_doc_render` takes `proof`, and for a photo `render_preview` and `histogram` do |
 | `panels.hideAll` · `panels.hideKeepTools` · `panels.brushSettings` · `panels.color` · `panels.layers` · `panels.info` · `panels.actions` · Histogram · Properties · Adjustments · Paths · Character · Paragraph · Swatches · Gradients · Brushes · Brush Settings · Patterns · Styles · Layer Comps · Clear Recent Brushes · Reset All Locked Settings · Channels · Panel Options… · History · Tool Bar · Options Bar · Timeline · Select All Frames · Character Panel · Paragraph Panel · Glyphs Panel · Character Styles Panel · Paragraph Styles Panel · Character Styles · Paragraph Styles · Glyphs · `paint.previousPreset` · `paint.nextPreset` · Foreground · Repopulate Views · Preview… · Clear · Measurement Log | — | Panels, and what they remember for the next stroke |
 | Copy Color as HTML · Copy Color's Hex Code | — | Puts the active colour on the clipboard; `photon_doc_sample_color` and `photon_swatches` return colours as hex |
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
-| Browse… · Choose… · Select Folder… · Add Open Files · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+| Browse… · Choose… · Keep · Select None · Select Folder… · Add Open Files · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 
 ## Photos
 
