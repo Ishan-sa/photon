@@ -45,6 +45,7 @@ import PhotonCore
         await WideAngleHarness.run(a)                 // Filter ▸ Adaptive Wide Angle (WideAngle/)
         await ContactSheetHarness.run(a)              // File ▸ Automate ▸ Contact Sheet II (Automate/)
         await AutomateHarness.run(a)                  // Crop and Straighten Photos, Duplicate, Trim (Automate/)
+        await AlignHarness.run(a)                     // Auto-Align, Auto-Blend, Load Files into Stack, Photomerge (Automate/)
         await FilterMenuHarness.run(a)
         await track3(a, session: s)                    // track 3: puppet/split warp, custom shapes, links, rasterize (Track3Harness.swift)
         await patterns(a, session: s)

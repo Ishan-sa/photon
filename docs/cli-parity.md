@@ -25,6 +25,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Create Video Timeline · Delete Timeline · Convert to Frame Animation · Convert to Video Timeline · Split at Playhead · Trim Start at Playhead · Trim End at Playhead · Move Layer In Point to Playhead · Move Layer End Point to Playhead · Fade… · Audio… · Add Media… · Add Audio… · Delete Audio Clip · Delete Keyframe · Set Start of Work Area · Set End of Work Area · Whole Timeline · Set Timeline Frame Rate… · New Video Layer from File… · Render Video… · Render… | `photon_doc_video_timeline` | the panel's moves and trims at the playhead are `set` with the times; Loop Playback and muting the playback are the app's alone |
 | Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
+| Photomerge… | `photon_doc_photomerge` | |
 | Load Files into Stack… | `photon_doc_load_stack` | `align` and `smart_object` are the dialog's two boxes |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |

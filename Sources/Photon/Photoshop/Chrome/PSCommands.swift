@@ -65,6 +65,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.contactSheet")
                 Divider()
                 PSMenuItem(id: "file.cropAndStraighten")
+                PSMenuItem(id: "file.photomerge")
             }
             Menu("Scripts") {                                                           // Automate/
                 PSMenuItem(id: "file.loadFilesIntoStack")

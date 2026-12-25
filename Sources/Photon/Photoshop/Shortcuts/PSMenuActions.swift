@@ -56,6 +56,7 @@ import SwiftUI
         case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
+        case "file.photomerge": return Action(enabled: { !PSDialog.isOpen }) { _ in PhotomergeDialog.present() }
         case "file.loadFilesIntoStack": return Action(enabled: { !PSDialog.isOpen }) { _ in LoadStackDialog.present() }
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }

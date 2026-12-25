@@ -54,6 +54,7 @@ enum InkSweep {
         "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
         "color_settings": "Photon's own setting; only RGB documents mix by it: ColorBlendingTests.printNumbersMixAsTheyDid",
         "load_stack": "makes a new document from files, always RGB or Grayscale",
+        "photomerge": "makes a new document from files, always RGB or Grayscale",
         "variations": "only Generative Layers have them: DocGenerativeToolsTests.variationsAreSeparatedWithTheDocument",
     ]
 

@@ -689,6 +689,10 @@ Both work on RGB and Grayscale documents of 8 or 16 bits.
 
 **File ▸ Scripts ▸ Load Files into Stack…** opens photos, documents or a folder of them as one document with a layer per file, the first on top, each named after its file. Photos come in with their edits. *Attempt to Automatically Align Source Images* runs Auto-Align on them, and *Create Smart Object after Loading Layers* puts them all in one smart object. For a focus stack, load the photos with aligning on, then use Auto-Blend Layers with Stack Images.
 
+**File ▸ Automate ▸ Photomerge…** does it all in one go: choose a layout and the photos, and the panorama opens as a new document with a masked layer per photo. *Blend Images Together* is Auto-Blend's Panorama with Seamless Tones and Colors. A photo that doesn't belong is kept as a hidden layer. **Photo ▸ Photo Merge ▸ Panorama…** in Photos makes one DNG instead.
+
+On the command line: `doc auto-align`, `doc auto-blend`, `doc load-stack` and `doc photomerge`.
+
 ## Other keys
 
 | Key | What it does |
