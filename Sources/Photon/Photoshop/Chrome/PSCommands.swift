@@ -2,6 +2,9 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
+/// Submenus that Edit ▸ Menus… can hide.
+private typealias Menu = CommandSubmenu
+
 /// Photoshop mode's menu bar: File, Edit, Image, Layer, Type, Select, Filter, View (and the shared
 /// Window and Help), with Photoshop's shortcuts. Items with a shortcut are `PSMenuItem`s: their
 /// title, keys and action come from `PSShortcutTable` / `PSShortcutActions` (Shortcuts/), the same
@@ -90,29 +93,30 @@ struct PSCommands: Commands {
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")
+            ShowAllMenuItems(menu: "File")
         }
         // Edit
         CommandGroup(replacing: .undoRedo) {
-            Button(doc?.undoLabel.map { "Undo \($0)" } ?? "Undo") {
+            Button {
                 if editingText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else { doc?.undo() }
-            }
+            } label: { MenuLabel("edit.undo", doc?.undoLabel.map { "Undo \($0)" } ?? "Undo") }
             .psKey("edit.undo")
-            Button(doc?.redoLabel.map { "Redo \($0)" } ?? "Redo") {
+            Button {
                 if editingText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } else { doc?.redo() }
-            }
+            } label: { MenuLabel("edit.redo", doc?.redoLabel.map { "Redo \($0)" } ?? "Redo") }
             .psKey("edit.redo")
             PSMenuItem(id: "edit.toggleLastState")
             PSMenuItem(id: "edit.fade", title: FadeCommand.menuTitle(doc))      // pixels & colour agent
         }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.cut") } }
+            Button { if editingText { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.cut") } } label: { MenuLabel("edit.cut", "Cut") }
                 .psKey("edit.cut")
-            Button("Copy") { if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.copy") } }
+            Button { if editingText { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.copy") } } label: { MenuLabel("edit.copy", "Copy") }
                 .psKey("edit.copy")
             PSMenuItem(id: "edit.copyMerged")
-            Button("Paste") {
+            Button {
                 if editingText { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) } else { PSShortcutActions.perform("edit.paste") }
-            }
+            } label: { MenuLabel("edit.paste", "Paste") }
             .psKey("edit.paste")
             Menu("Paste Special") {
                 PSMenuItem(id: "edit.pasteWithoutFormatting")
@@ -158,12 +162,16 @@ struct PSCommands: Commands {
             Divider()
             Menu("Purge") { PSMenuItems(["purge.undo", "purge.clipboard", "purge.histories", "purge.all"]) }
             Divider()
+            Menu("Presets") { PSMenuItems(["edit.presetManager", "edit.exchangePresets"]) }    // Presets/
+            Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
             PSMenuItem(id: "edit.colorSettings")
             PSMenuItem(id: "edit.assignProfile")
             PSMenuItem(id: "edit.convertProfile")
             Divider()
             PSMenuItem(id: "edit.keyboardShortcuts")
+            PSMenuItems(["edit.menus", "edit.toolbar"])    // Presets/
+            ShowAllMenuItems(menu: "Edit")
         }
     }
 }
@@ -222,6 +230,7 @@ struct PSMenus: Commands {
                 PSMenuItem(id: "image.placeScaleMarker")
             }
             .disabled(doc == nil)
+            ShowAllMenuItems(menu: "Image")
         }
         CommandMenu("Layer") {
             Group {
@@ -269,8 +278,8 @@ struct PSMenus: Commands {
                 Divider()
                 PSMenuItems(["layerMask.delete", "layerMask.apply"])
                 Divider()
-                Button(m?.enabled == false ? "Enable" : "Disable") { PSShortcutActions.perform("layerMask.enable") }.psCommand("layerMask.enable")
-                Button(m?.linked == false ? "Link" : "Unlink") { PSShortcutActions.perform("layerMask.link") }.psCommand("layerMask.link")
+                PSMenuItem(id: "layerMask.enable", title: m?.enabled == false ? "Enable" : "Disable")
+                PSMenuItem(id: "layerMask.link", title: m?.linked == false ? "Link" : "Unlink")
                 PSMenuItem(id: "layerMask.invert")
                 Divider()
                 PSMenuItem(id: "mask.target")
@@ -280,8 +289,7 @@ struct PSMenus: Commands {
                 PSMenuItems(["vectorMask.revealAll", "vectorMask.hideAll", "vectorMask.currentPath"])
                 Divider()
                 PSMenuItem(id: "vectorMask.delete")
-                Button(doc?.activeLayer?.vectorMask?.enabled == false ? "Enable" : "Disable") { PSShortcutActions.perform("vectorMask.enable") }
-                    .psCommand("vectorMask.enable")
+                PSMenuItem(id: "vectorMask.enable", title: doc?.activeLayer?.vectorMask?.enabled == false ? "Enable" : "Disable")
                 PSMenuItem(id: "vectorMask.rasterize")
             }
             .disabled(doc?.activeLayer == nil)
@@ -317,7 +325,7 @@ struct PSMenus: Commands {
             Group {
             PSMenuItem(id: "layer.lock")
             Divider()
-            Button(doc?.linkCommandTitle ?? "Link Layers") { PSShortcutActions.perform("layer.link") }.psCommand("layer.link")   // track 3
+            PSMenuItem(id: "layer.link", title: doc?.linkCommandTitle ?? "Link Layers")   // track 3
             PSMenuItem(id: "layer.selectLinked")
             Divider()
             PSMenuItem(id: "layer.merge", title: doc?.mergePlan?.label ?? "Merge Down")
@@ -331,17 +339,19 @@ struct PSMenus: Commands {
                 PSMenuItems(["matting.black", "matting.white"])
             }
             .disabled(!PSShortcutActions.isEnabled("matting.black"))
+            ShowAllMenuItems(menu: "Layer")
             }
         }
         CommandMenu("Type") {
             TypeMenuItems(session: session)   // type agent
             Divider()
             PSMenuItem(id: "type.warp")       // warp agent
+            ShowAllMenuItems(menu: "Type")
         }
         CommandMenu("Select") {
-            Button("All") {
+            Button {
                 if editingText { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } else { doc?.selectAll() }
-            }
+            } label: { MenuLabel("select.all", "All") }
             .psKey("select.all")
             PSMenuItem(id: "select.deselect")
             PSMenuItem(id: "select.reselect")
@@ -368,11 +378,9 @@ struct PSMenus: Commands {
             Divider()
             // its single key isn't a menu key, so the title says it
             let quickMaskKey = psKeys("tool.quickMask").map { "  (\($0))" } ?? ""
-            Button((doc?.quickMask == true ? "Exit Quick Mask" : "Edit in Quick Mask Mode") + quickMaskKey) {
-                PSShortcutActions.perform("select.quickMask")
-            }
-            .psCommand("select.quickMask")
+            PSMenuItem(id: "select.quickMask", title: (doc?.quickMask == true ? "Exit Quick Mask" : "Edit in Quick Mask Mode") + quickMaskKey)
             PSMenuItems(["selection.save", "selection.load"])
+            ShowAllMenuItems(menu: "Select")
             }
         }
         CommandMenu("Filter") {
@@ -387,6 +395,7 @@ struct PSMenus: Commands {
             PSMenuItem(id: "filter.vanishingPoint")
             Divider()
             SmartFilterMenuItems(doc: doc)                                 // Blur, Distort, Noise, Pixelate, Render, Sharpen, Stylize, Other
+            ShowAllMenuItems(menu: "Filter")
         }
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
@@ -431,6 +440,7 @@ struct PSMenus: Commands {
             PSMenuItem(id: "view.guidesFromShape")
             SliceViewMenuItems()                                                     // slices (Artboards/)
             }
+            ShowAllMenuItems(menu: "View")
             Divider()
         }
         // Window: Photoshop's panel keys (the shared Window menu lists the panels themselves)
@@ -443,6 +453,7 @@ struct PSMenus: Commands {
             let _ = HistoryBrushToolHandler.installOptionsBar()                         // history agent
             PSMenuItem(id: "panels.info")
             PSMenuItem(id: "panels.actions")
+            ShowAllMenuItems(menu: "Window")
         }
     }
 }

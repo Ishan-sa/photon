@@ -113,6 +113,7 @@ struct MeasurementLogPanel: View {
             PSMenuItem(id: "image.placeScaleMarker")
         } label: { Image(systemName: "line.3.horizontal").font(.system(size: 10)) }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).help("Measurement Log menu")
+        .environment(\.isMenuBar, false)
     }
 
     private func icon(_ s: String, _ help: String, _ off: Bool, _ act: @escaping () -> Void) -> some View {

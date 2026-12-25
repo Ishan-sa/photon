@@ -532,8 +532,7 @@ struct LayerStyleMenuItems: View {
         Divider()
         PSMenuItems(["style.globalLight", "style.createLayers"])
         Divider()
-        Button(doc?.anyEffectShowing == true || doc?.hasAnyEffects != true ? "Hide All Effects" : "Show All Effects") { PSShortcutActions.perform("style.toggleAll") }
-            .psCommand("style.toggleAll")
+        PSMenuItem(id: "style.toggleAll", title: doc?.anyEffectShowing == true || doc?.hasAnyEffects != true ? "Hide All Effects" : "Show All Effects")
     }
 }
 

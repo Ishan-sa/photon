@@ -40,6 +40,7 @@ private struct ChannelsPanelMenu: View {
             Divider()
             Button("Panel Options…") { ChannelsPanelOptions.present() }
         } label: { Image(systemName: "line.3.horizontal") }
+            .environment(\.isMenuBar, false)
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Channels panel menu").accessibilityLabel("Channels panel menu")
             .disabled(doc == nil)

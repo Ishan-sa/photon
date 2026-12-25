@@ -62,10 +62,10 @@ import SwiftUI
         PSKeyCombo("cmd+z"): ("edit.undo", Selector(("undo:"))), PSKeyCombo("shift+cmd+z"): ("edit.redo", Selector(("redo:"))),
     ]
 
-    /// True when the text took the key. With the default keys the menu items do this themselves.
+    /// True when the text took the key. With the default keys the menu items do this themselves, unless they're hidden.
     static func handle(_ e: NSEvent) -> Bool {
         guard e.modifierFlags.contains(.command), NSApp.keyWindow?.firstResponder is NSTextView, let c = PSShortcutActions.combo(e),
-              let (id, action) = standard[c], PSKeySettings.shared.map.command(for: c)?.id != id else { return false }
+              let (id, action) = standard[c], PSKeySettings.shared.map.command(for: c)?.id != id || MenuSettings.shared.hides(id) else { return false }
         return NSApp.sendAction(action, to: nil, from: nil)
     }
 }

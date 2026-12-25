@@ -5,14 +5,16 @@ import UniformTypeIdentifiers
 
 // Edit ▸ Keyboard Shortcuts… (⌥⇧⌘K): every command and tool of Compose with its key, by menu.
 // Click a key and type another; nothing changes until OK. The keys, the conflicts and the sets are
-// PhotonCore's PSShortcutEditor, which photon-cli and photon-mcp use too.
+// PhotonCore's PSShortcutEditor, which photon-cli and photon-mcp use too. Edit ▸ Menus… is the same
+// dialog's other side (Presets/MenusPane.swift).
 
 @MainActor enum PSShortcutsWindow {
     private static var model: PSShortcutsModel?
 
-    static func show() {
+    static func show(_ pane: PSShortcutsModel.Pane = .keys) {
         guard model == nil else { return }
         let m = PSShortcutsModel()
+        m.pane = pane
         m.search = harnessSearch ?? ""
         if PSDialog.present({ close in PSShortcutsView(model: m) { dismiss(close) } }) { model = m }
     }
@@ -61,6 +63,10 @@ import UniformTypeIdentifiers
             }
         }
     }
+
+    enum Pane: String, CaseIterable { case keys = "Keyboard Shortcuts", menus = "Menus" }
+    var pane = Pane.keys { didSet { if pane != oldValue { select(nil) } } }
+    let menus = MenusModel()
 
     private(set) var editor = PSShortcutEditor()
     var list = List.menus { didSet { if list != oldValue { select(nil) } } }
@@ -285,8 +291,10 @@ import UniformTypeIdentifiers
     func commit() -> Bool {
         guard !hasConflict else { return false }
         settle()
-        guard attempt({ try $0.commit() }) else { return false }
+        guard attempt({ try $0.commit() }) else { pane = .keys; return false }
         PSKeySettings.shared.reload()
+        guard menus.sets.commit() else { pane = .menus; return false }
+        MenuSettings.shared.reload()
         return true
     }
 
@@ -295,6 +303,7 @@ import UniformTypeIdentifiers
         naming = nil
         selected = nil
         editor = PSShortcutEditor()
+        menus.sets.reset()
     }
 }
 
@@ -306,7 +315,28 @@ struct PSShortcutsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Keyboard Shortcuts").font(.headline)
+            HStack {
+                Text("Keyboard Shortcuts and Menus").font(.headline)
+                Spacer()
+                Picker("", selection: $model.pane) { ForEach(PSShortcutsModel.Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 280)
+            }
+            if model.pane == .menus { MenusPane(model: model.menus) } else { keys }
+            HStack {
+                if model.pane == .keys { Button("Summarize…") { model.askSummarize() }.help("Write the set's keys to a web page to read or print") }
+                Spacer()
+                PSCancelButton(cancel: { if model.naming != nil { model.naming = nil } else if model.menus.sets.naming != nil { model.menus.sets.naming = nil } else { close() } }, reset: model.reset)
+                Button("OK") { if model.commit() { close() } }.keyboardShortcut(.defaultAction)
+                    .disabled(model.hasConflict || model.naming != nil || model.menus.sets.naming != nil)
+            }
+        }
+        .frame(width: 720)
+        .onChange(of: searching) { _, on in if on { model.select(model.selected) } }
+        .onDisappear { model.stopRecording() }
+    }
+
+    private var keys: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("Shortcuts For:", selection: $model.list) {
                     ForEach(PSShortcutsModel.List.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -323,24 +353,14 @@ struct PSShortcutsView: View {
             }
             .frame(height: 400)
             note
-            HStack {
-                Button("Summarize…") { model.askSummarize() }.help("Write the set's keys to a web page to read or print")
-                Spacer()
-                PSCancelButton(cancel: { if model.naming != nil { model.naming = nil } else { close() } }, reset: model.reset)
-                Button("OK") { if model.commit() { close() } }.keyboardShortcut(.defaultAction)
-                    .disabled(model.hasConflict || model.naming != nil)
-            }
         }
-        .frame(width: 720)
-        .onChange(of: searching) { _, on in if on { model.select(model.selected) } }
-        .onDisappear { model.stopRecording() }
     }
 
     private var setRow: some View {
         HStack {
             if model.naming != nil {
                 Text("New Set:")
-                TextField("Name", text: Binding(get: { model.naming ?? "" }, set: { model.naming = $0 }))
+                TextField("Name", text: Binding(get: { model.naming ?? "" }, set: { if model.naming != nil { model.naming = $0 } }))
                     .textFieldStyle(.roundedBorder).frame(width: 240).focused($nameFocused)
                     .onSubmit { model.finishNaming() }
                     .onAppear { nameFocused = true }

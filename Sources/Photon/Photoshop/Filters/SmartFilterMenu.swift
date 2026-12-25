@@ -13,10 +13,7 @@ struct SmartFilterMenuTop: View {
         PSMenuItem(id: "filter.last", title: last.map { $0.label })
         Divider()
         // Photoshop greys it out on a smart object; here it says why
-        Button(doc?.activeIsSmartObject == true ? "Convert for Smart Filters (Already a Smart Object)" : "Convert for Smart Filters") {
-            PSShortcutActions.perform("filter.convert")
-        }
-        .psCommand("filter.convert")
+        PSMenuItem(id: "filter.convert", title: doc?.activeIsSmartObject == true ? "Convert for Smart Filters (Already a Smart Object)" : "Convert for Smart Filters")
     }
 }
 
@@ -26,7 +23,7 @@ struct SmartFilterMenuItems: View {
     var body: some View {
         let ok = (doc?.canAddSmartFilter == true || doc?.canRunFilter(.gaussianBlur) == true) && SmartFilterDialog.current == nil
         ForEach(SmartFilterKind.menus, id: \.0) { title, kinds in
-            Menu(title) {
+            CommandSubmenu(title) {
                 PSMenuItems(kinds.map { "filter.\($0.rawValue)" })
             }
             .disabled(!ok)
