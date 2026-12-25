@@ -352,6 +352,23 @@ Compose opens `.psd` and `.psb` files with their layers: **File ▸ Open…**, o
 
 A Grayscale file opens as a Grayscale document, and a Grayscale document is written as one: a single channel, its transparency, and a grey profile. A CMYK file opens as a CMYK document (`.psd`, `.psb`, and CMYK TIFFs and JPEGs with **File ▸ Open…**), and is written as one with the same inks and profile. Lab is the same in `.psd` and `.psb`.
 
+## Stacks, scripts and batches
+
+**Stack modes.** Select the layers of several shots, choose **Layer ▸ Smart Objects ▸ Convert to Smart Object**, then a mode in **Stack Mode**. **Median** takes away whatever is in fewer than half of the shots, like people walking by; **Mean** smooths noise; **Maximum** joins light trails; the others measure how much the shots differ. Each channel is worked out on its own, and transparent parts of a layer don't count. The mode can be changed or set back to **None** at any time, and the layers stay in the smart object. A PSD gets the result as pixels.
+
+**File ▸ Scripts ▸ Statistics…** does all of that from files: choose the mode, add files or a folder, and tick **Attempt to Automatically Align Source Images** for shots taken by hand.
+
+**File ▸ Scripts ▸ Image Processor…** saves every photo in a folder, or every open document, as a JPEG, a PSD and a TIFF, any or all of them. Each kind goes in a folder of its own (JPEG, PSD, TIFF) beside the photos or in a folder you choose. It can fit the pictures into a size, run an action on each and write a copyright notice. The originals aren't touched, and a name that's taken gets a number. TIFFs are flattened. With **Maximize Compatibility** off a PSD is smaller, but blank or wrong in programs that don't read layers, Finder and Preview among them.
+
+**File ▸ Scripts** also has **Delete All Empty Layers**, **Flatten All Layer Effects** and **Flatten All Masks**, for the whole document at once. Layers that are fully locked are left alone.
+
+**File ▸ Automate** has four more:
+
+- **PDF Presentation…** makes a PDF with a page for each picture. **Include** puts the file name, title, author or camera settings under it. Saved as a **Presentation**, it opens full screen and turns its own pages, with a transition if you like, in a reader that plays them, like Acrobat.
+- **Fit Image…** resizes the document to fit in a width and a height.
+- **Conditional Mode Change…** changes the mode only if the document is in one of the modes you tick.
+- **Lens Correction…** corrects a set of files, each with the profile of the camera and lens it was taken with, and saves them in a folder.
+
 ## Frame animation
 
 **Window ▸ Timeline** opens across the bottom of a Compose document. **Create Frame Animation** makes the first frame from the layers as they are. A frame keeps which layers show, where they are, and their opacity, blending and styles; pixels, text and masks are the same in every frame. The document shows the selected frame, and changing a layer changes that frame, so a simple animation is: New Frame (the plus), move something, New Frame, move it again.

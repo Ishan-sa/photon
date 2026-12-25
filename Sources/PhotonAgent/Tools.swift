@@ -287,7 +287,7 @@ public enum Tools {
         + DocPixelsTools.all    // moving selected pixels, Fade
         + DocArtboardTools.all  // artboards and slices
         + DocContactSheetTools.all
-        + DocStraightenTools.all
+        + DocStraightenTools.all + DocStackTools.all + DocScriptTools.all + DocAutomateTools.all
         + DocLayerCompTools.all
         + LocationTools.all     // Lightroom's Map: locations, tracklogs, saved locations
         + SlideshowTools.all    // Lightroom's Slideshow

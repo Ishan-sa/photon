@@ -56,6 +56,8 @@ enum InkSweep {
         "hdr_presets": "lists HDR Toning's presets, or keeps one for later",
         "color_table": "Indexed Color documents only, which are RGB",
         "generate_image": "refuses: DocGenerativeToolsTests.printDocumentsAreRefused",
+        "pdf_presentation": "reads documents and writes a PDF of them: DocScriptToolsTests.printDocumentsKeepTheirInks",
+        "lens_correction": "reads files and writes others: DocScriptToolsTests.printDocumentsKeepTheirInks",
         "color_settings": "Photon's own setting; only RGB documents mix by it: ColorBlendingTests.printNumbersMixAsTheyDid",
         "variations": "only Generative Layers have them: DocGenerativeToolsTests.variationsAreSeparatedWithTheDocument",
     ]
@@ -108,7 +110,8 @@ enum InkSweep {
     // MARK: layers
 
     static var layers: [Case] {
-        [
+        let stack: (String, [String: JSON]) = ("smart_object", ["layers": ["Art", "Word"]])
+        return [
             c("info", [:]), c("sample_color", ["at": "10,10"]), c("guides", ["action": "add", "vertical": "50"]),
             c("note", ["action": "add", "at": "20,20", "text": "Hello"]), c("count", ["action": "add", "at": "20,20/30,30"]),
             c("measure", ["line": "10,10,200,20", "straighten": ["Art"]]),
@@ -131,6 +134,13 @@ enum InkSweep {
             c("layer_comp", ["action": "export", "folder": "$out", "format": "psd"], after: [("layer_comp", ["action": "add", "name": "One"])]),
             c("merge", ["action": "down", "layers": "Word"]), c("merge", ["action": "visible"]), c("merge", ["action": "stamp"]), c("merge", ["action": "flatten"]),
             c("smart_object", ["layers": ["Art", "Word"]]),
+            c("stack_mode", ["layer": "Word", "mode": "median"], after: [stack]), c("stack_mode", ["layer": "Word", "mode": "maximum"], after: [stack]),
+            c("stack_mode", ["layer": "Word", "mode": "variance"], .adds("how much the layers differ in each channel, not a picture in its inks"), after: [stack]),
+            c("statistics", ["doc": "$out/stack.photon", "files": ["$doc", "$other"], "mode": "mean"], look: "$out/stack.photon"),
+            c("statistics", ["doc": "$out/stack.photon", "files": ["$tif", "$jpg"], "mode": "minimum"], lab: .adds("the files are RGB"), look: "$out/stack.photon"),
+            c("script", ["script": "delete-empty-layers"], after: [("add_layer", ["paint": true])]),
+            c("script", ["script": "flatten-effects"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
+            c("script", ["script": "flatten-masks"], after: [("mask", ["layer": "Art", "spec": "selection:ellipse:20,20,150,100", "feather": 8])]),
             c("rasterize", ["kind": "all-layers"]), c("rasterize", ["layer": "Word", "kind": "type"]), c("rasterize", ["layer": "Box", "kind": "shape"]),
             c("rasterize", ["layer": "Word", "kind": "layer-style"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
             c("type", ["layer": "Word", "action": "to-shape"]), c("type", ["layer": "Word", "action": "style", "text": "k", "set": ["color=$grey"]]),
@@ -287,6 +297,7 @@ enum InkSweep {
     static var changing: [Case] {
         [
             c("canvas", ["action": "canvas_size", "width": 300, "height": 200], lab: .adds("the new canvas is white paper")), c("canvas", ["action": "canvas_size", "width": 300, "height": 200, "color": "$grey"]),
+            c("fit_image", ["width": 150, "height": 150]), c("fit_image", ["width": 480, "height": 900]),
             c("canvas", ["action": "image_size", "width": 150]), c("canvas", ["action": "image_size", "width": 400]),
             c("canvas", ["action": "rotate", "direction": "cw"]), c("canvas", ["action": "rotate", "direction": 17], lab: .adds("the new canvas is white paper")), c("canvas", ["action": "rotate", "direction": 17, "color": "$grey"]), c("canvas", ["action": "rotate", "direction": "flip-h"]),
             c("crop", ["rect": "20,20,150,100"]), c("crop", ["rect": "20,20,150,100", "delete_pixels": true]), c("crop", ["rect": "40,30,120,80", "angle": 12, "delete_pixels": true]),
@@ -300,6 +311,7 @@ enum InkSweep {
             c("video_timeline", ["action": "to-frames"], after: [("video_timeline", ["action": "create", "end": 0.2])]),
             c("transform", ["layer": "Art", "action": "rotate-ccw"]), c("transform", ["layer": "Art", "action": "skew", "values": "12"]),
             c("transform", ["layer": "Art", "action": "distort", "values": "20,20,200,10,220,150,10,140"]), c("warp", ["layer": "Art", "style": "flag"]), c("warp", ["layer": "Word", "style": "arc"]),
+            c("conditional_mode", ["source": "rgb", "target": "grayscale"]), c("conditional_mode", ["source": "all", "target": "rgb"], .adds("an RGB document")),
             c("mode", ["bits": 16]), c("mode", ["mode": "rgb"], .adds("an RGB document"), lab: .adds("an RGB document")),
             c("convert_profile", ["profile": "$profile"], .adds("the same document in the same profile, or its look in another")),
             c("assign_profile", ["profile": "$profile"]),
@@ -314,6 +326,7 @@ enum InkSweep {
         [
             c("render", ["out": "$out/look.png"]), c("export", ["out": "$out/k.tif"]), c("export", ["out": "$out/k.jpg", "quality": 100]), c("export", ["out": "$out/k.tif", "width": 100]),
             c("export_psd", ["out": "$out/k.psd"]), c("export_psd", ["out": "$out/k.psb"]),
+            c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"]]), c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"], "fit": "100x100", "no_icc": true]),
             c("slice", ["action": "export", "folder": "$out", "all": true], after: [("slice", ["action": "add", "rect": "20,20,90,90"])]),
             c("slice", ["action": "add", "layer": "Art"]),
             c("save_for_web", ["out": "$out/web.jpg", "format": "jpg"]),
@@ -477,7 +490,9 @@ enum InkSweep {
             if look.isEmpty { return "made nothing" }
             var bad = try look.flatMap { try faults($0, lab: lab, outside: area) }
             // the print files it wrote
-            for f in try fm.contentsOfDirectory(at: out, includingPropertiesForKeys: nil) where !lab && ["tif", "psd", "psb"].contains(f.pathExtension) {
+            for f in try fm.contentsOfDirectory(at: out, includingPropertiesForKeys: nil).flatMap({ f in
+                ["TIFF", "PSD"].contains(f.lastPathComponent) ? try fm.contentsOfDirectory(at: f, includingPropertiesForKeys: nil) : [f]                // Image Processor's
+            }) where !lab && ["tif", "psd", "psb"].contains(f.pathExtension) {
                 let back = dir.appendingPathComponent("back-\(f.lastPathComponent).photon")
                 _ = f.pathExtension == "tif" ? try await call("new", ["doc": .string(back.path), "from": .string(f.path)], w) : try await call("import_psd", ["psd": .string(f.path), "out": .string(back.path)], w)
                 bad += try faults(back, lab: false).map { "\(f.lastPathComponent), \($0)" }

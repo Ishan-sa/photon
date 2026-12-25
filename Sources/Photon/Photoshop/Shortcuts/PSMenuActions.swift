@@ -59,6 +59,15 @@ import SwiftUI
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
         case "file.mergeToHDRPro": return Action { _ in HDRProDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
+        case "file.pdfPresentation": return Action { _ in PDFPresentationDialog.present() }
+        case "file.conditionalMode": return on { ConditionalModeDialog.present($0) }
+        case "file.fitImage": return on { FitImageDialog.present($0) }
+        case "file.lensCorrectionBatch": return Action { _ in LensCorrectionBatchDialog.present() }
+        case "file.imageProcessor": return Action { _ in ImageProcessorDialog.present() }
+        case "file.deleteEmptyLayers", "file.flattenEffects", "file.flattenMasks":
+            guard let s = LayerScript(rawValue: String(id.dropFirst(5))) else { return nil }
+            return Action(enabled: { doc?.canRun(s) == true }, run: d { $0.run(s) })
+        case "file.statistics": return Action { _ in StatisticsDialog.present() }
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":
@@ -232,6 +241,10 @@ import SwiftUI
     private static func smartObject(_ name: String) -> Action? {
         let isOne: () -> Bool = { doc?.smartObject != nil }
         let linked: () -> Bool = { doc?.smartObject?.image.linkedPath != nil }
+        if name.hasPrefix("stack.") {
+            let mode = StackMode(rawValue: String(name.dropFirst(6)))
+            return Action(enabled: { doc?.canSetStackMode == true }) { _ in doc?.setStackMode(mode) }
+        }
         switch name {
         case "convert": return Action(enabled: { doc?.canConvertToSmartObject == true }) { _ in doc?.convertToSmartObject() }
         case "embed": return Action(enabled: linked) { _ in doc?.embedLinked() }

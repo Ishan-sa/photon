@@ -62,11 +62,26 @@ struct PSCommands: Commands {
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
                 PSMenuItem(id: "file.batch")
-                PSMenuItem(id: "file.contactSheet")
+                PSMenuItem(id: "file.pdfPresentation")
                 Divider()
                 PSMenuItem(id: "file.cropAndStraighten")
                 Divider()
+                PSMenuItem(id: "file.contactSheet")
+                Divider()
+                PSMenuItem(id: "file.conditionalMode")
+                PSMenuItem(id: "file.fitImage")
+                PSMenuItem(id: "file.lensCorrectionBatch")
+                Divider()
                 PSMenuItem(id: "file.mergeToHDRPro")
+            }
+            Menu("Scripts") {                                                           // Scripts/
+                PSMenuItem(id: "file.imageProcessor")
+                Divider()
+                PSMenuItem(id: "file.deleteEmptyLayers")
+                PSMenuItem(id: "file.flattenEffects")
+                PSMenuItem(id: "file.flattenMasks")
+                Divider()
+                PSMenuItem(id: "file.statistics")
             }
         }
         CommandGroup(replacing: .printItem) {

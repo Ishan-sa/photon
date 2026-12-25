@@ -264,6 +264,8 @@ struct SmartObjectMenuItems: View {
         PSMenuItems(["smartObject.embed", "smartObject.toLinked"])
         Divider()
         PSMenuItems(["smartObject.update", "smartObject.edit", "smartObject.relink", "smartObject.reveal"])
+        Divider()
+        StackModeMenu()
     }
 }
 

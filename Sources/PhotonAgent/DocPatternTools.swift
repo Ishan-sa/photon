@@ -63,6 +63,7 @@ enum DocPatternTools {
     static func describe(_ i: ImageContent, into o: inout [String: JSON]) {
         if let p = i.linkedPath { o["linked"] = .string(p) }
         if LinkedAssets.holdsDocument(i) { o["smartObject"] = "document" }
+        if let m = i.stackMode { o["stackMode"] = .string(m.cliName) }
     }
 
     // MARK: add-layer --pattern
@@ -214,6 +215,7 @@ enum DocPatternTools {
             guard let s = states[r.layer.id], case .image(let i) = r.layer.content else { return nil }
             var o: [String: JSON] = ["id": .string(r.layer.id.uuidString), "name": .string(r.layer.name), "index": .number(Double(r.index)),
                                      "state": .string(s.rawValue), "document": .bool(LinkedAssets.holdsDocument(i))]
+            if let m = i.stackMode { o["stackMode"] = .string(m.cliName) }
             if let p = i.linkedPath { o["file"] = .string(p) } else if LinkedAssets.holdsDocument(i) { o["contents"] = .string(LinkedAssets.url(i, package: d.package).path) }
             return .object(o)
         }

@@ -24,6 +24,13 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Create Frame Animation · New Frame · Delete Frame · Delete Animation · Copy Frame · Copy Frames · Paste Frame… · Paste Frames… · Tween… · Reverse Frames · Optimize Animation… · Make Frames From Layers · Flatten Frames Into Layers · Match Layer Across Frames… · No delay · Once · 3 times · Forever · Other… · First Frame · Last Frame · Next Frame · Previous Frame | `photon_doc_timeline` | A frame is shown with `select` (its number); copying and pasting is `copy`; delays with `set`, looping and Optimize Animation with `options`; `export` writes a GIF, an animated PNG or HEICS |
 | Create Video Timeline · Delete Timeline · Convert to Frame Animation · Convert to Video Timeline · Split at Playhead · Trim Start at Playhead · Trim End at Playhead · Move Layer In Point to Playhead · Move Layer End Point to Playhead · Fade… · Audio… · Add Media… · Add Audio… · Delete Audio Clip · Delete Keyframe · Set Start of Work Area · Set End of Work Area · Whole Timeline · Set Timeline Frame Rate… · New Video Layer from File… · Render Video… · Render… | `photon_doc_video_timeline` | the panel's moves and trims at the playhead are `set` with the times; Loop Playback and muting the playback are the app's alone |
 | Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
+| Image Processor… | `photon_doc_image_processor` | Every setting of the dialog; photos, folders or saved documents |
+| Statistics… | `photon_doc_statistics` | |
+| Delete All Empty Layers · Flatten All Layer Effects · Flatten All Masks | `photon_doc_script` | `delete-empty-layers`, `flatten-effects`, `flatten-masks` |
+| PDF Presentation… | `photon_doc_pdf_presentation` | Multi-Page Document, or Presentation with `--presentation` |
+| Conditional Mode Change… | `photon_doc_conditional_mode` | |
+| Fit Image… | `photon_doc_fit_image` | |
+| Lens Correction… | `photon_doc_lens_correction` | File ▸ Automate's, on files; the filter of that name is `photon_doc_filter` |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
@@ -108,6 +115,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | New Swatch… · New Swatch Preset… · New Swatch Group… · Rename Swatch… · Delete Swatch · Rename Group… · Delete Group · Append Default Swatches · Import Swatches… · Export Selected Swatches… · Export Swatches for Exchange… · Add to Swatches | `photon_swatches` | |
 | New Brush Preset… · New Brush Group… · Rename Brush… · Delete Brush · Restore Default Brushes… · Import Brushes… · Replace Brushes… · Export Selected Brushes… · Export Brush… · Export Group… · Define Brush Preset… · Clear Brush Controls | `photon_brushes` | Replace Brushes… is `load`; Clear Brush Controls is `no-shape, no-scatter…` in `settings` |
 | Convert to Smart Object · Convert for Smart Filters · Convert for Smart Filters (Already a Smart Object) | `photon_doc_smart_object` | `doc filter` takes pixel, text and shape layers without it |
+| None · Entropy · Kurtosis · Maximum · Mean · Median · Minimum · Range · Skewness · Standard Deviation · Summation · Variance | `photon_doc_stack_mode` | Layer ▸ Smart Objects ▸ Stack Mode |
 | Embed Linked | `photon_doc_embed` | |
 | Relink to File… | `photon_doc_relink` | |
 | Convert to Linked… · Update Modified Content · Edit Contents | `photon_doc_linked` | Edit Contents: a nested document's `contents` opens with the same tools |
@@ -211,7 +219,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
-| Browse… · Choose… · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+| Browse… · Choose… · Select Folder… · Add Open Files · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 
 ## Photos
 

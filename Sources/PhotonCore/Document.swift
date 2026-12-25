@@ -505,6 +505,9 @@ public struct ImageContent: Codable, Equatable, Sendable {
     /// Edit ▸ Assign Profile on the document: the photo's numbers re-read in another profile, in
     /// order (oldest first). nil = none. See DocumentColorProfile.swift.
     public var reinterpret: [ColorReinterpretation]?
+    /// Layer ▸ Smart Objects ▸ Stack Mode, for a smart object made of layers: a statistic of them
+    /// instead of the layers on top of each other. nil = None. See StackMode.swift.
+    public var stackMode: StackMode?
 
     public init(assetID: String, originalName: String? = nil, settings: EditSettings = EditSettings(),
                 pixelWidth: Int, pixelHeight: Int, transform: LayerTransform) {
