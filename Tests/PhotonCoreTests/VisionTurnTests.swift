@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import os
 import Testing
@@ -17,8 +18,42 @@ struct VisionTurnTests {
             guard text.contains("import Vision") else { continue }
             checked += 1
             #expect(!text.contains("andler.perform(") && !text.contains(").perform(["), "\(f.lastPathComponent) calls Vision directly: use VisionTurn.perform")
+            #expect(!text.contains("VNRecognizeTextRequest("), "\(f.lastPathComponent) reads text itself: use VisionTurn.readText")
         }
         #expect(checked >= 6)
+    }
+
+    /// The Neural Engine refused it: once more, on the processor. The first error is told if that fails too.
+    @Test func refusedRequestsRunAgain() throws {
+        struct Refused: Error, Equatable { var n: Int }
+        var runs = 0
+        func work(failing n: Int) -> () throws -> Void { { runs += 1; if runs <= n { throw Refused(n: runs) } } }
+        try VisionTurn.again(work(failing: 0), prepare: { Issue.record("nothing failed"); return true })
+        #expect(runs == 1)
+        runs = 0; try VisionTurn.again(work(failing: 1), prepare: { true })
+        #expect(runs == 2)
+        runs = 0; #expect(throws: Refused(n: 1)) { try VisionTurn.again(work(failing: 2), prepare: { true }) }
+        #expect(runs == 2)
+        runs = 0; #expect(throws: Refused(n: 1)) { try VisionTurn.again(work(failing: 1), prepare: { false }) }
+        #expect(runs == 1)
+        #expect(VisionTurn.onProcessor(VNRecognizeTextRequest()))
+    }
+
+    /// Texts read while every worker waits for other Vision requests: this hung for ever when they shared a thread,
+    /// or when a text's caller held its worker.
+    @Test(.timeLimit(.minutes(10))) func textsAreReadWhileWorkersWait() async throws {
+        let c = try #require(CGContext(data: nil, width: 640, height: 160, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        c.setFillColor(.white); c.fill(CGRect(x: 0, y: 0, width: 640, height: 160)); c.textPosition = CGPoint(x: 40, y: 60)
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Harbour View", attributes: [kCTFontAttributeName as NSAttributedString.Key: CTFontCreateWithName("Georgia" as CFString, 64, nil)])), c)
+        let cg = try #require(c.makeImage()), n = ProcessInfo.processInfo.activeProcessorCount * 2
+        let texts = try await withThrowingTaskGroup(of: String?.self) { g in
+            for _ in 0..<n {
+                g.addTask { try? VisionTurn.perform([VNGeneratePersonInstanceMaskRequest()], on: VNImageRequestHandler(cgImage: cg)); return nil }
+                g.addTask { try await VisionTurn.readText(cg).first?.topCandidates(1).first?.string ?? "" }
+            }
+            return try await g.reduce(into: [String]()) { if let t = $1 { $0.append(t) } }
+        }
+        #expect(texts == Array(repeating: "Harbour View", count: n))
     }
 
     /// Three callers per core, from tasks: this hung for ever when they called Vision themselves.

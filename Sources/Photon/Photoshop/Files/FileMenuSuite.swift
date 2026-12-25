@@ -61,13 +61,13 @@ import Vision
     private func enabled(_ path: String...) async -> Bool? { await opened(path)?.1.isEnabled }
 
     /// The words a window shows, read off its picture.
-    private static func words(_ w: NSWindow?) -> String {
+    private static func words(_ w: NSWindow?) async -> String {
         guard let v = w?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "" }
         v.cacheDisplay(in: v.bounds, to: rep)
         guard let cg = rep.cgImage else { return "" }
-        let r = VNRecognizeTextRequest()
-        try? VNImageRequestHandler(cgImage: cg).perform([r])
-        return (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+        let found: [VNRecognizedTextObservation]
+        do { found = try await VisionTurn.readText(cg) } catch { print("words:", error); return "" }
+        return found.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
     }
 
     private func box(_ r: CGRect, _ name: String) -> DocLayer {
@@ -96,10 +96,10 @@ import Vision
             m.pane = p
             await picture("info-\(p.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")).png", window?.attachedSheet)
         }
-        let read = Self.words(window?.attachedSheet)
+        let read = await Self.words(window?.attachedSheet)
         check("Camera Data says there is none", read.contains("no camera data"), read)
         m.pane = .basic; await pause(200)
-        let basic = Self.words(window?.attachedSheet)
+        let basic = await Self.words(window?.attachedSheet)
         check("Basic shows its fields", basic.contains("Document Title") && basic.contains("Open house") && basic.contains("Copyright Status"), basic)
         m.apply(); PSDialog.closeCurrent(); await pause(300)
         let i = d.document.fileInfo
@@ -126,7 +126,7 @@ import Vision
         await pick("Layer", "Export As…")
         if case .exportLayers(let ids)? = session.sheet { check("Export As is for the selected layers", Set(ids) == [a, b]) } else { check("Export As is for the selected layers", false) }
         await pause(400)
-        let read = Self.words(window?.attachedSheet)
+        let read = await Self.words(window?.attachedSheet)
         check("its sheet names them", read.contains("2 layers") && read.contains("Sign"), read)
         await picture("export-layers.png", window?.attachedSheet)
         session.sheet = nil; await pause(400)

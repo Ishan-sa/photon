@@ -110,7 +110,7 @@ enum DocTextTools {
             let limit = try a.optInt("limit") ?? 12
             guard limit > 0 else { throw AgentError.badArgument("limit is 1 or more.") }
             guard let cg = renderer.cgImage(renderer.picture(d.doc, scale: 1), colorSpace: .sRGB)?.cropping(to: r) else { throw AgentError.badArgument("Couldn't draw the document.") }
-            let m = try FontMatcher.match(cg, text: try a.optString("text"), limit: limit)
+            let m = try await FontMatcher.match(cg, text: try a.optString("text"), limit: limit)
             return ToolOutput(.object(["text": .string(m.text), "matches": .array(m.matches.map { .object(["font": .string($0.font), "score": .number(($0.score * 1000).rounded() / 1000)]) })]))
         }
     }

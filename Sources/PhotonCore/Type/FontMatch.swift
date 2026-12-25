@@ -26,22 +26,17 @@ public enum FontMatcher {
     static let height = 48
 
     /// The most likely line in a picture (nil: none).
-    public static func read(_ cg: CGImage) -> (text: String, box: CGRect)? {
-        StackRoom.offWorkers {
-            let r = VNRecognizeTextRequest()
-            r.recognitionLevel = .accurate
-            r.usesLanguageCorrection = false
-            try? VNImageRequestHandler(cgImage: cg).perform([r])
-            let best = (r.results ?? []).max { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }
-            guard let b = best, let t = b.topCandidates(1).first?.string, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-            let q = b.boundingBox, w = CGFloat(cg.width), h = CGFloat(cg.height)
-            return (t, CGRect(x: q.minX * w, y: (1 - q.maxY) * h, width: q.width * w, height: q.height * h))
-        }
+    public static func read(_ cg: CGImage) async throws -> (text: String, box: CGRect)? {
+        let found = try await VisionTurn.readText(cg, correcting: false)
+        let best = found.max { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }
+        guard let b = best, let t = b.topCandidates(1).first?.string, !t.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let q = b.boundingBox, w = CGFloat(cg.width), h = CGFloat(cg.height)
+        return (t, CGRect(x: q.minX * w, y: (1 - q.maxY) * h, width: q.width * w, height: q.height * h))
     }
 
     /// The best fonts first. `text`: what it says, when that's known.
-    public static func match(_ cg: CGImage, text: String? = nil, limit: Int = 12, fonts: [String]? = nil) throws -> (text: String, matches: [FontMatch]) {
-        let read = Self.read(cg)
+    public static func match(_ cg: CGImage, text: String? = nil, limit: Int = 12, fonts: [String]? = nil) async throws -> (text: String, matches: [FontMatch]) {
+        let read = try await Self.read(cg)
         guard let words = text ?? read?.text, !words.isEmpty else { throw FontMatchError.noText }
         // a little round the line, for tails and accents the box leaves out
         let all = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)

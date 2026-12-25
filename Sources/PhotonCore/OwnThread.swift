@@ -10,6 +10,8 @@ import Foundation
 /// plain thread all the calls finished.
 final class OwnThread: Thread, @unchecked Sendable {
     static let vision = OwnThread("photon.vision")
+    /// Reading text, apart from `vision`: see `VisionTurn.readText`.
+    static let text = OwnThread("photon.text")
     static let subject = OwnThread("photon.subject")
     static let lama = OwnThread("photon.lama")
 
@@ -45,6 +47,16 @@ final class OwnThread: Thread, @unchecked Sendable {
         condition.unlock()
         done.wait()
         return try result!.get()
+    }
+
+    /// Runs `job` on this thread. The caller's worker is free meanwhile.
+    func run<T>(_ job: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in
+            condition.lock()
+            jobs.append { c.resume(with: Result { try job() }) }
+            condition.signal()
+            condition.unlock()
+        }
     }
 
     /// `DispatchQueue.concurrentPerform` on plain threads, for work that may block on dispatch.

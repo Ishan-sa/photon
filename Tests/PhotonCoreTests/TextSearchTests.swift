@@ -74,7 +74,7 @@ import Testing
 
     /// A line set in a font, dark on light or light on dark, is that font again.
     @Test(arguments: [("Georgia-Bold", false), ("Didot", true), ("Futura-Medium", false), ("CourierNewPSMT", true)])
-    func matchFontNamesTheFont(font: String, inverse: Bool) throws {
+    func matchFontNamesTheFont(font: String, inverse: Bool) async throws {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Harbour View", attributes: [
             kCTFontAttributeName as NSAttributedString.Key: CTFontCreateWithName(font as CFString, 64, nil),
             kCTForegroundColorAttributeName as NSAttributedString.Key: CGColor(gray: inverse ? 0.95 : 0.1, alpha: 1)]))
@@ -82,7 +82,7 @@ import Testing
         c.setFillColor(CGColor(gray: inverse ? 0.15 : 0.9, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 640, height: 160))
         c.textPosition = CGPoint(x: 40, y: 60)
         CTLineDraw(line, c)
-        let m = try FontMatcher.match(try #require(c.makeImage()))
+        let m = try await FontMatcher.match(try #require(c.makeImage()))
         #expect(m.text == "Harbour View")
         // a family's twin (Courier New and Courier New PS) may tie with it
         let first = m.matches.prefix(3).map { CTFontCopyFamilyName(CTFontCreateWithName($0.font as CFString, 12, nil)) as String }
@@ -92,10 +92,10 @@ import Testing
         #expect((m.matches.first?.score ?? 0) > (other?.score ?? 0) + 0.02 && (m.matches.first?.score ?? 0) > 0.6, "\(m.matches.prefix(6))")
     }
 
-    @Test func matchFontNeedsType() throws {
+    @Test func matchFontNeedsType() async throws {
         let c = try #require(CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let blank = try #require(c.makeImage())
-        #expect(throws: FontMatchError.noText) { try FontMatcher.match(blank) }
+        await #expect(throws: FontMatchError.noText) { try await FontMatcher.match(blank) }
     }
 
     @Test func searchRanksTitles() {

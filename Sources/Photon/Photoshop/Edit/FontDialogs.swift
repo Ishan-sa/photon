@@ -115,7 +115,9 @@ private struct FontStylePopupPlain: View {
         isBusy = true
         nonisolated(unsafe) let cg = part
         task = Task {
-            let found = await Task.detached(priority: .userInitiated) { Result { try FontMatcher.match(cg) } }.value
+            let found = await Task.detached(priority: .userInitiated) { () -> Result<(text: String, matches: [FontMatch]), Error> in
+                do { return .success(try await FontMatcher.match(cg)) } catch { return .failure(error) }
+            }.value
             guard !Task.isCancelled else { return }
             isBusy = false
             switch found {

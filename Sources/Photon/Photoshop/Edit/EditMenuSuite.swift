@@ -65,13 +65,13 @@ import Vision
     private func enabled(_ path: String...) async -> Bool? { await opened(path)?.1.isEnabled }
 
     /// The words a window shows, read off its picture.
-    private static func words(_ w: NSWindow?) -> String {
+    private static func words(_ w: NSWindow?) async -> String {
         guard let v = w?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "" }
         v.cacheDisplay(in: v.bounds, to: rep)
         guard let cg = rep.cgImage else { return "" }
-        let r = VNRecognizeTextRequest()
-        try? VNImageRequestHandler(cgImage: cg).perform([r])
-        return (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+        let found: [VNRecognizedTextObservation]
+        do { found = try await VisionTurn.readText(cg) } catch { print("words:", error); return "" }
+        return found.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
     }
 
     private func text(_ d: DocumentModel, _ id: UUID) -> TextContent? { if case .text(let t)? = d.document.layer(id)?.content { t } else { nil } }
@@ -193,7 +193,7 @@ import Vision
         m.query = "flip"; m.move(1); await pause(100)
         await picture("search.png", window?.attachedSheet)
         check("the arrows move down the list", m.picked == 1)
-        let shown = Self.words(window?.attachedSheet)
+        let shown = await Self.words(window?.attachedSheet)
         check("the list shows what was typed last", !shown.contains("Lasso") && shown.contains("Flip Horizontal"), shown)
         PSDialog.closeCurrent(); await pause(100)
         if let h = CommandSearch.find("Invert").first(where: { $0.id == "select.inverse" || $0.id == "image.invert" }) { check("Search finds Invert", h.id == "image.invert", h.id) }
