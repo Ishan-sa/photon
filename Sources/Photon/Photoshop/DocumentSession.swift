@@ -63,6 +63,7 @@ final class DocumentSession {
     func add(_ doc: DocumentModel) {
         documents.append(doc)
         activeID = doc.id
+        ImageAssetsWatcher.shared.opened(doc)                       // Exports/
     }
 
     func activate(_ doc: DocumentModel) { activeID = doc.id }

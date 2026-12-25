@@ -55,12 +55,21 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.exportAs")
                 PSMenuItem(id: "file.saveForWeb")
                 PSMenuItem(id: "file.artboardsToFiles")                              // artboards (Artboards/)
+                PSMenuItem(id: "file.artboardsToPDF")                                // Exports/
                 PSMenuItem(id: "file.compsToFiles")                                  // LayerComps/
                 PSMenuItem(id: "file.compsToPDF")
                 PSMenuItem(id: "file.dataSetsToFiles")                               // ImageMenu/
+                Divider()
+                PSMenuItem(id: "file.layersToFiles")                                 // Exports/
+                PSMenuItem(id: "file.pathsToIllustrator")
+                PSMenuItem(id: "file.lookupTables")
+                PSMenuItem(id: "file.zoomify")
+                Divider()
                 PSMenuItem(id: "file.renderVideo")                                   // Timeline/
             }
             .disabled(doc == nil)
+            Menu("Generate") { PSMenuItem(id: "file.imageAssets", title: (ImageAssetsWatcher.isOn(doc) ? "✓ " : "") + "Image Assets") }
+            PSMenuItem(id: "file.package")
             Menu("Automate") {                                                          // actions agent
                 PSMenuItem(id: "file.batch")
                 PSMenuItem(id: "file.pdfPresentation")
@@ -86,7 +95,10 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.loadFilesIntoStack")
                 PSMenuItem(id: "file.statistics")
             }
-            Menu("Import") { PSMenuItem(id: "file.importDataSets") }                      // ImageMenu/
+            Menu("Import") {
+                PSMenuItem(id: "file.importDataSets")                                    // ImageMenu/
+                PSMenuItem(id: "file.videoFrames")                                       // Exports/
+            }
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")

@@ -51,6 +51,15 @@ import SwiftUI
         case "file.quickExport": return on { session.quickExportPNG($0) }
         case "file.renderVideo": return Action(enabled: { doc?.document.video != nil || doc?.document.animation != nil }, run: d { RenderVideoDialog.present($0) })
         case "file.artboardsToFiles": return Action(enabled: { doc?.document.hasArtboards == true }, run: d { ArtboardsToFilesDialog.present($0) })
+        // Exports/
+        case "file.artboardsToPDF": return Action(enabled: { doc?.document.hasArtboards == true && !PSDialog.isOpen }, run: d { ArtboardsToPDFDialog.present($0) })
+        case "file.layersToFiles": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { LayersToFilesDialog.present($0) })
+        case "file.pathsToIllustrator": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { PathsToIllustratorDialog.present($0) })
+        case "file.lookupTables": return Action(enabled: { doc?.canvas.isRGB == true && !PSDialog.isOpen }, run: d { LookupTablesDialog.present($0) })
+        case "file.zoomify": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { ZoomifyDialog.present($0) })
+        case "file.imageAssets": return on { ImageAssetsWatcher.shared.toggle($0) }
+        case "file.package": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { PackageDialog.present($0) })
+        case "file.videoFrames": return Action(enabled: { !PSDialog.isOpen }) { _ in VideoFramesDialog.choose() }
         case "file.compsToFiles": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: false) })
         case "file.compsToPDF": return Action(enabled: { doc?.document.comps.isEmpty == false }, run: d { LayerCompsExportView.present($0, pdf: true) })
         case "file.importDataSets": return Action(enabled: { doc.map { !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { ImportDataSetsDialog.present($0) })

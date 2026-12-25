@@ -17,7 +17,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
 | `file.exportAs` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3 |
 | `file.saveForWeb` · Save… | `photon_doc_save_for_web` | `dry_run` gives the sizes the dialog shows |
-| Artboards to Files… · Run | `photon_doc_artboard` | `export` |
+| Artboards to Files… · Run · Artboards to PDF… | `photon_doc_artboard` | `export`; `format` `pdf` for the PDF |
+| Layers to Files… · Paths to Illustrator… · Color Lookup Tables… · Zoomify… · Image Assets · Package… · Done | `photon_doc_export_files` | A mode for each: `layers`, `paths`, `lookup`, `zoomify`, `assets`, `package`. `assets` with `on` turns Image Assets on in the document |
+| Video Frames to Layers… | `photon_doc_video_frames` | Every setting of the dialog |
 | Place Embedded… | `photon_doc_add_layer` | `image` |
 | Place Linked… | `photon_doc_place_linked` | |
 | Layer Comps to Files… · Layer Comps to PDF… · Apply Layer Comp · Update Layer Comp · Duplicate Layer Comp · Delete Layer Comp · Layer Comp Options… | `photon_doc_layer_comp` | `export` with a format, or `pdf` for one PDF; Last Document State is `restore` |
