@@ -66,6 +66,7 @@ import SwiftUI
         case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
         case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
         case "edit.autoAlign": return Action(enabled: { AutoAlignModel.canRun(doc) }, run: d { AutoAlignDialog.present($0) })
+        case "edit.autoBlend": return Action(enabled: { AutoBlendModel.canRun(doc) }, run: d { AutoBlendDialog.present($0) })
         case "edit.defineBrush": return on { DefineBrushDialog.run($0) }
         case "edit.definePattern": return on { DefinePatternDialog.run($0) }
         case "edit.defineShape": return Action(enabled: { doc?.canDefineCustomShape == true }) { _ in DefineCustomShapeDialog.run(doc) }

@@ -125,7 +125,7 @@ struct PSCommands: Commands {
                 PSMenuItems(["transform.flipH", "transform.flipV"])
             }
             .disabled(doc == nil)
-            PSMenuItem(id: "edit.autoAlign")      // Automate/
+            PSMenuItems(["edit.autoAlign", "edit.autoBlend"])      // Automate/
             Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
             PSMenuItem(id: "edit.colorSettings")

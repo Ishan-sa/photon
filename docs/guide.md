@@ -665,7 +665,7 @@ A custom server receives `POST` JSON in this form:
 
 It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`. For Generate Image there's no picture to send: it gets `{ "prompt": "…", "width": 1360, "height": 768 }`. For several variations it's asked several times.
 
-## Aligning layers
+## Aligning and blending layers
 
 In Compose, select two or more layers with pictures of the same thing (pixel layers or smart objects).
 
@@ -678,7 +678,14 @@ In Compose, select two or more layers with pictures of the same thing (pixel lay
 
 The reference is the layer whose position is locked, or else the one with most in common with the others. The canvas grows to hold them all, and a Background becomes a layer. No pixel is changed: what Auto-Align does is a Free Transform or a Warp you can carry on with. A layer with nothing in common with the rest stays where it was, and Photon names it. Photoshop's Lens Correction boxes (Vignette Removal and Geometric Distortion) aren't there: Lens Corrections in Photos does both, before the photos come in.
 
-It works on RGB and Grayscale documents of 8 or 16 bits.
+**Edit ▸ Auto-Blend Layers…** gives each layer a mask that shows it where it is the best of them:
+
+- **Panorama** hides the edges between pictures that overlap.
+- **Stack Images** shows the sharpest layer at each place. That is focus stacking.
+
+**Seamless Tones and Colors** evens out the layers' brightness and colour. This changes pixels, and a smart object it changes becomes a pixel layer; layers that already match keep theirs. **Content Aware Fill Transparent Areas** adds a merged layer on top with the canvas's empty edges filled, and leaves the filled part selected. The masks are ordinary ones: paint on them, or delete them.
+
+Both work on RGB and Grayscale documents of 8 or 16 bits.
 
 ## Other keys
 
