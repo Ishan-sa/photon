@@ -52,18 +52,21 @@ public final class Exporter: @unchecked Sendable {
 
     /// Exports every job into `folder` (created if needed), at most 4 at a time.
     /// `reserved`: names (lowercased) this export has written there already, never to be written again.
-    public func run(_ jobs: [ExportJob], to folder: URL, existing: Existing = .rename, reserved: Set<String> = [], cancelled: @escaping @Sendable () -> Bool = { false },
+    /// `names`: each file's name, when it has one already. `each`: told of every job's result as it's done.
+    public func run(_ jobs: [ExportJob], to folder: URL, existing: Existing = .rename, reserved: Set<String> = [], names given: [String]? = nil,
+                    cancelled: @escaping @Sendable () -> Bool = { false }, each: @escaping @Sendable (Int, ExportResult) -> Void = { _, _ in },
                     progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [ExportResult] {
+        func none(_ r: [ExportResult]) -> [ExportResult] { for (i, x) in r.enumerated() { each(i, x) }; return r }
         // a name with the finished file's size in it is made once that's known
-        let late = options.naming?.needsSize == true
-        let names = late ? jobs.map(\.item.displayName) : ExportNaming.names(for: jobs.map(\.item), options: options, avoiding: existing == .rename ? folder : nil, reserved: reserved)
-        if let p = options.naming?.problem { return names.map { ExportResult(name: $0, error: p) } }
+        let late = given == nil && options.naming?.needsSize == true
+        let names = given ?? (late ? jobs.map(\.item.displayName) : ExportNaming.names(for: jobs.map(\.item), options: options, avoiding: existing == .rename ? folder : nil, reserved: reserved))
+        if let p = options.naming?.problem { return none(names.map { ExportResult(name: $0, error: p) }) }
         // Never write into a folder that holds the originals.
         if jobs.contains(where: { SafeFiles.same($0.item.master.deletingLastPathComponent(), folder) }) {
-            return names.map { ExportResult(name: $0, error: "Refused: exports can't go into the folder with the original photos.") }
+            return none(names.map { ExportResult(name: $0, error: "Refused: exports can't go into the folder with the original photos.") })
         }
         do { try FileHygiene.makeDirectory(folder) } catch {
-            return names.map { ExportResult(name: $0, error: "Can't create \(folder.lastPathComponent): \(error.localizedDescription)") }
+            return none(names.map { ExportResult(name: $0, error: "Can't create \(folder.lastPathComponent): \(error.localizedDescription)") })
         }
         var used = late ? (existing == .rename ? ExportNaming.taken(in: folder) : []).union(reserved) : []
         var results = [ExportResult?](repeating: nil, count: jobs.count)
@@ -98,6 +101,7 @@ public final class Exporter: @unchecked Sendable {
                         if m.clip {
                             let name = ExportNaming.free(m.result.name, ext: options.fileExtension(for: jobs[named].item), used: &used)
                             results[named] = exportClip(jobs[named], name: name, to: folder, existing: existing, cancelled: cancelled)
+                            each(named, results[named]!)
                             named += 1
                             continue
                         }
@@ -105,9 +109,10 @@ public final class Exporter: @unchecked Sendable {
                         var r = m
                         r.result.name = m.data == nil ? names[named] : ExportNaming.free(ExportNaming.stem(f, options: options), options: options, used: &used)
                         results[named] = write(r, jobs[named], to: folder, existing: existing)
+                        each(named, results[named]!)
                         named += 1
                     }
-                } else { results[i] = r }
+                } else { results[i] = r; if let r { each(i, r) } }
                 done += 1
                 progress(done, jobs.count)
                 add()

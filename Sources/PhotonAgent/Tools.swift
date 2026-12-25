@@ -277,6 +277,7 @@ public enum Tools {
         + PresetGroupTools.all  // preset groups (folders): new, rename, delete, move, show / hide
         + SortTools.all         // View ▸ Sort and User Order (custom order)
         + CollectionTools.all   // collections, smart collections, collection sets
+        + PublishTools.all      // Publish Services
         + DocProfileTools.all   // Convert to Profile / Assign Profile
         + DocModeTools.all      // Image ▸ Mode ▸ 8 / 16 Bits/Channel
         + DocSpecialModeTools.all   // Color Table

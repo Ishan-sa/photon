@@ -352,6 +352,7 @@ extension LibraryModel {
         guard !ids.isEmpty else { return }
         dropEdits(of: ids)
         collections.change(self) { $0.removeEverywhere(ids) }
+        publish.forget(ids, model: self)
         removeFromView(ids)
     }
 

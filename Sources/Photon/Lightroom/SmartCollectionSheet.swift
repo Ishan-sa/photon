@@ -65,10 +65,22 @@ struct SmartCollectionSheet: View {
     @State private var matching: Int?
     @State private var option = OptionKeyWatcher()
 
-    init(model: LibraryModel, editing: UUID?, parent: UUID?) {
+    /// Rules kept somewhere else than in the Collections panel (a published smart folder's).
+    struct Elsewhere {
+        var title: String
+        var name: String
+        var rules: SmartRuleGroup?
+        var button: String
+        var save: (String, SmartRuleGroup) -> Void
+        var cancel: () -> Void
+    }
+    var elsewhere: Elsewhere?
+
+    init(model: LibraryModel, editing: UUID?, parent: UUID?, elsewhere: Elsewhere? = nil) {
         self.model = model
         self.editing = editing
-        let c = editing.flatMap { model.collections.lib[$0] }
+        self.elsewhere = elsewhere
+        let c = elsewhere.map { PhotoCollection(name: $0.name, kind: .smart, rules: $0.rules) } ?? editing.flatMap { model.collections.lib[$0] }
         _name = State(initialValue: c?.name ?? "Smart Collection")
         _inside = State(initialValue: parent != nil)
         _parent = State(initialValue: parent ?? model.collections.sets.first?.id)
@@ -77,9 +89,9 @@ struct SmartCollectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(editing.map { "Edit Smart Collection: “\(model.collections.lib[$0]?.name ?? "")”" } ?? "Create Smart Collection").font(.headline)
+            Text(elsewhere?.title ?? editing.map { "Edit Smart Collection: “\(model.collections.lib[$0]?.name ?? "")”" } ?? "Create Smart Collection").font(.headline)
             LabeledContent("Name:") { TextField("", text: $name).frame(width: 280) }
-            if editing == nil {
+            if editing == nil, elsewhere == nil {
                 GroupBox("Location") {
                     HStack {
                         Toggle("Inside a Collection Set", isOn: $inside)
@@ -108,8 +120,8 @@ struct SmartCollectionSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .help("Every photo in the folders Photon's library knows (folders you've opened)")
                 Spacer()
-                Button("Cancel") { model.collections.dialog = nil }.keyboardShortcut(.cancelAction)
-                Button(editing == nil ? "Create" : "Save") { save() }.keyboardShortcut(.defaultAction)
+                Button("Cancel") { if let elsewhere { elsewhere.cancel() } else { model.collections.dialog = nil } }.keyboardShortcut(.cancelAction)
+                Button(elsewhere?.button ?? (editing == nil ? "Create" : "Save")) { save() }.keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -131,6 +143,7 @@ struct SmartCollectionSheet: View {
 
     private func save() {
         let rules = root.group
+        if let elsewhere { elsewhere.save(name, rules); return }
         if let id = editing {
             model.collections.editSmart(id, name: name, rules: rules, model: model)
             model.collections.dialog = nil

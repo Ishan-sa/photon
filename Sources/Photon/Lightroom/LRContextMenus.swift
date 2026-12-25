@@ -143,8 +143,16 @@ enum LRContextMenu {
             .divider,
         ]
         // Delete takes photos out of the collection shown, as in Lightroom; the Trash is asked for by name
-        let inCollection = m.collections.activeCollection?.kind == .collection
-        if inCollection { items.append(.action("Remove from Collection  (Delete)") { p(); _ = m.collections.removeSelectedFromActive(model: m) }) }
+        let published = m.publish.shown(m)
+        if published != nil {
+            items += [
+                .action("Mark as Up-To-Date") { p(); m.publish.mark(current: true, m) },
+                .action("Mark to Republish") { p(); m.publish.mark(current: false, m) },
+                .divider,
+            ]
+        }
+        let inCollection = m.collections.activeCollection?.kind == .collection || published?.kind == .collection
+        if inCollection { items.append(.action(published == nil ? "Remove from Collection  (Delete)" : "Remove from Published Folder  (Delete)") { p(); _ = m.collections.removeSelectedFromActive(model: m) }) }
         items += [
             .action((count > 1 ? "Remove Photos…" : "Remove Photo…") + (inCollection ? "" : "  (Delete)")) { p(); m.confirmRemovePhotos() },
         ]

@@ -1,4 +1,4 @@
-# Export: presets, names, sharpening, metadata
+# Export: presets, names, sharpening, metadata, Publish Services
 
 File ▸ Export… (⇧⌘E) follows Lightroom Classic's dialog: presets on the left, their settings on the right.
 
@@ -72,3 +72,23 @@ The HDR picture alone keeps the primaries of the colour space chosen: Rec. 709 f
 | All Metadata | Everything the photo's file has |
 
 *Remove person info* takes out the people shown and keywords with their names; *Remove location info* takes out GPS and the city, region and country. Photon exports what's in the photo's file: ratings, labels and keywords added in Photon aren't written to exports.
+
+## Publish Services
+
+The Library module's Publish Services panel, under Collections, keeps a folder on disk the same as folders of photos you put together in Photon: Lightroom Classic's Hard Drive service. Publish exports only what's new or was changed since last time. Use it for a website's folder, a client's shared folder or a synced one.
+
+1. **Set Up Hard Drive…** (the panel's + menu) names the service, says which folder it publishes to, and takes Export's settings: names, format, size, sharpening, metadata, watermark. **Use Preset** starts from an export preset.
+2. **Drop photos** on a published folder, or right-click for Create Published Folder…, Create Published Smart Folder… (its photos follow rules, as a smart collection's do) and Create Published Folder Set….
+3. **Click** the folder to see its photos. The bar over the Grid counts **New Photos to Publish**, **Modified Photos to Re-Publish**, **Published Photos** and **Deleted Photos to Remove**; a click on one of the first three shows only those.
+4. **Publish**, or right-click ▸ Publish Now on a folder, a set or the whole service.
+
+- A photo is modified when its edits, its file, or metadata an export carries (stars, label, keywords, title and so on) have changed, when the service's settings have, or when its published file is gone. A flag changes nothing. **Mark as Up-To-Date** and **Mark to Republish** are in the photo's right-click menu, **Republish All Photos** in the folder's.
+- A photo published again keeps its file name. Other settings for names or format give it a new one, and the old file goes to the Trash.
+- Delete takes the selected photos out of the published folder; their files go to the Trash with the next Publish. The photos themselves stay.
+- Files Photon didn't publish are never replaced, moved or removed: a new photo with the same name gets a number.
+- A published folder with a new name, or moved into a set, is renamed on disk with the next Publish.
+- Photos or a service's folder on a drive that isn't connected: nothing is taken for deleted, and Publish says what it can't find.
+- Deleting a published folder moves its published files to the Trash. Deleting a service leaves them.
+- Stopping Publish keeps what's done; the next one goes on from there.
+
+The services are in `publish.json` in Photon's library folder, and `photon-cli publish` works on the same ones.

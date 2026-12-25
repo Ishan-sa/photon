@@ -178,26 +178,31 @@ private struct ExportPresetList: View {
 }
 
 /// The settings, section by section in Lightroom's order.
-private struct ExportForm: View {
+struct ExportForm: View {
     @Bindable var session: ExportSession
     let model: LibraryModel
     @Binding var onlySelected: Bool
     let scope: [PhotoItem]
+    /// A publish service's settings: where it publishes to, and nothing about which photos.
+    var publishing = false
     let editTemplate: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Photos", selection: $onlySelected) {
-                Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
-                Text("Selected (\(model.selection.count))").tag(true)
+            if !publishing {
+                Picker("Photos", selection: $onlySelected) {
+                    Text(model.exportAll.count == model.items.count ? "All \(model.items.count) in this folder" : "All \(model.exportAll.count) the filter shows").tag(false)
+                    Text("Selected (\(model.selection.count))").tag(true)
+                }
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
             if !session.ticked.isEmpty {
                 Label("\(session.ticked.count) preset\(session.ticked.count == 1 ? " is" : "s are") ticked and \(session.ticked.count == 1 ? "exports with its" : "export with their") own settings. Untick to change these.", systemImage: "checkmark.square")
                     .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 10)
             }
             Form {
-                location; fileNaming; video; fileSettings; sizing; sharpening; metadata; watermark
+                if publishing { publishLocation } else { location }
+                fileNaming; video; fileSettings; sizing; sharpening; metadata; watermark
             }
             .formStyle(.grouped)
             .disabled(!session.ticked.isEmpty)
@@ -220,6 +225,18 @@ private struct ExportForm: View {
                 Text("Give a subfolder: exports never go in among the originals.").font(.caption).foregroundStyle(.orange)
             }
             Picker("Existing files", selection: $session.options.existing) { ForEach(ExportOptions.ExistingFiles.allCases, id: \.self) { Text($0.label).tag($0) } }
+        }
+    }
+
+    private var publishLocation: some View {
+        Section("Export Location") {
+            LabeledContent("Folder") {
+                HStack {
+                    Text(session.destination.path.isEmpty ? "None chosen" : (session.destination.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)
+                    Button("Choose…", action: chooseFolder)
+                }
+            }
+            Text("Each published folder gets a folder of its own in it.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -380,7 +397,7 @@ private struct ExportForm: View {
         p.canChooseDirectories = true
         p.canChooseFiles = false
         p.canCreateDirectories = true
-        p.prompt = "Export Here"
+        p.prompt = publishing ? "Publish Here" : "Export Here"
         if p.runModal() == .OK, let u = p.url { session.destination.path = u.path }
     }
 }

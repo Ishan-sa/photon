@@ -19,6 +19,10 @@ struct LibraryGrid: View {
                 LibraryFilterBar(model: model)
                 Divider()
             }
+            if model.collections.shownPublished != nil {
+                PublishBar(model: model)
+                Divider()
+            }
             // only the cells on screen are made, and they're reused as it scrolls (LibraryCollection);
             // each cell reads the model itself, so this view doesn't redraw for a thumbnail or a click
             LibraryCollection(model: model, place: .grid, token: LibraryListToken(items: shown),
@@ -32,6 +36,7 @@ struct LibraryGrid: View {
             .overlay(alignment: .top) {
                 if shown.isEmpty {
                     Text(model.catalog.showingQuickCollection ? "The Quick Collection is empty. Press B to add photos, ⌘B to go back."
+                                                              : model.collections.shownPublished != nil && model.items.isEmpty ? "No photos in this published folder. Drop some on it in the Publish Services panel."
                                                               : "No photos match the filter.")
                         .font(.callout).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 80)

@@ -18,6 +18,7 @@ struct LibraryDock: View {
                     CatalogPanel(model: model)
                     FolderPanel(model: model)
                     CollectionsPanel(model: model)
+                    PublishServicesPanel(model: model)
                 } else {
                     PanelSection(title: "Histogram") { HistogramPanel(model: model) }
                     // Lightroom's order

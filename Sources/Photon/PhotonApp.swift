@@ -661,6 +661,7 @@ enum Debug {
             await LibraryHarness.run(a, model: model)
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
+            await PublishHarness.run(a, model: model)          // --lr-publish-suite (Library/PublishHarness.swift)
             await MapHarness.run(a, model: model)              // --lr-map-suite (Map/)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)

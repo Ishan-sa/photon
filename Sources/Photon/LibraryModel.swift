@@ -118,6 +118,8 @@ final class LibraryModel {
     let catalog = LibraryCatalog()
     /// The Collections panel: collections, smart collections, sets, the target (Library/LibraryCollections.swift).
     let collections = LibraryCollections()
+    /// The Publish Services panel (Library/LibraryPublish.swift).
+    let publish = LibraryPublish()
     let keywords = LibraryKeywords()
     /// The Grid's spray can (Library/LibraryPainter.swift).
     let painter = LibraryPainter()

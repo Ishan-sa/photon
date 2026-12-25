@@ -191,6 +191,10 @@ Stacks go by how a face looks overall, hair and light included, because macOS ha
 
 Regions are read from a photo's own XMP and from a RAW's `.xmp`, where Lightroom and others write them, and written into a RAW's `.xmp` when it has one. Exports carry them along, moved to where the crop leaves each face. **Remove person info** in the export settings leaves out both the regions and the names.
 
+## Publish Services
+
+The Library module's Publish Services panel keeps a folder on disk the same as folders of photos you put together here: add photos, edit them, take some out, and **Publish** exports only what's new or changed and removes what's gone. [How it works](export.md#publish-services).
+
 ## Metadata files
 
 **Metadata ▸ Save Metadata to File** (⌘S) writes what Photon keeps about the selected photos where other programs look for it: rating, colour label, keywords, title, caption, creator, copyright, location, faces and the develop settings. **Read Metadata from File** takes the same from the file, over what Photon has. Use it when a photo was rated, tagged or edited in Lightroom, Bridge or Camera Raw after Photon already had it.

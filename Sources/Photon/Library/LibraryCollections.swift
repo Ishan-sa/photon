@@ -42,6 +42,9 @@ final class LibraryCollections {
     /// The keyword whose photos are shown (the arrow beside it in the Keyword List): its name, and
     /// the lowercased names of it and those inside it. `active` is then an id of its own.
     private(set) var keyword: (id: UUID, name: String, names: Set<String>)?
+    /// The published folder whose photos are shown, if one is (LibraryPublish shows them): then it's `active`.
+    private(set) var published: UUID?
+    var shownPublished: UUID? { active != nil && active == published ? published : nil }
     /// The Keyword List panel's counts are worked out with the smart collections'.
     @ObservationIgnored weak var keywords: LibraryKeywords?
     @ObservationIgnored private var refreshed = Date.distantPast
@@ -110,7 +113,7 @@ final class LibraryCollections {
     func reload() {
         let l = store.load()
         if l != lib { lib = l }
-        if let a = active, lib[a] == nil, a != keyword?.id { active = nil }
+        if let a = active, lib[a] == nil, a != keyword?.id, a != published { active = nil }
     }
 
     // MARK: The source
@@ -167,6 +170,15 @@ final class LibraryCollections {
                 self.evaluations += 1
             }
         }
+    }
+
+    /// Shows a published folder's photos.
+    func show(published id: UUID, name: String, photos: [PhotoItem], model: LibraryModel, keepCurrent: Bool = false) {
+        if active == nil { base = (model.folder, model.openedPhotos, model.sessionName); baseCount = model.items.count }
+        published = id
+        active = id
+        model.openCollection(photos, name: name, id: id, keepCurrent: keepCurrent)
+        evaluations += 1
     }
 
     /// Shows every photo in the library with a keyword, or one inside it (Lightroom: the arrow
@@ -428,6 +440,7 @@ final class LibraryCollections {
     /// Delete in a collection: takes the selected photos out of it (the photos stay on disk).
     /// False when no collection is shown (Delete removes photos as before).
     func removeSelectedFromActive(model: LibraryModel) -> Bool {
+        if shownPublished != nil { model.publish.removeSelected(model); return true }
         guard let c = activeCollection else { return false }
         guard c.kind == .collection else { NSSound.beep(); return true }        // a smart collection's photos follow its rules
         let photos = model.libraryTargets

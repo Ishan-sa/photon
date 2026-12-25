@@ -318,6 +318,7 @@ private struct LibrarySheets: ViewModifier {
                 if d == .edit { KeywordSetSheet(model: model) } else { KeywordShortcutSheet(model: model) }
             }
             .sheet(item: Bindable(model.collections).dialog) { CollectionDialogView(model: model, dialog: $0) }
+            .sheet(item: Bindable(model.publish).dialog) { PublishDialogView(model: model, dialog: $0) }
             .sheet(isPresented: $model.presetSheet) { NewPresetSheet(model: model, library: PresetLibrary.shared) }
             .sheet(isPresented: Binding(get: { model.enhance != nil }, set: { if !$0, model.enhance?.running != true { model.enhance = nil } })) {
                 if let s = model.enhance { EnhanceSheet(model: model, session: s) }
