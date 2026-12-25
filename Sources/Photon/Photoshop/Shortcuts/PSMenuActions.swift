@@ -97,6 +97,9 @@ import SwiftUI
         case "image.hdrToning":
             return Action(enabled: { doc.map { $0.canvas.special == nil && !$0.canvas.hasPlanes && !AdjustPanel.isOpen } ?? false }, run: d { HDRToningDialog.adjustment($0) })
         case "view.floatPreview": return Action(enabled: { doc?.canvas.isFloat == true && !AdjustPanel.isOpen }, run: d { FloatPreviewDialog.present($0) })
+        case "image.brightnessContrast", "image.exposure", "image.vibrance", "image.photoFilter", "image.channelMixer", "image.posterize", "image.threshold", "image.gradientMap", "image.selectiveColor":
+            guard let k = Adjustment.Kind(rawValue: String(id.dropFirst(6))) else { return nil }
+            return Action(enabled: { doc?.canAdjust(k) == true }, run: d { $0.addClippedAdjustment(k.defaultAdjustment, kind: k) })
         case "image.colorLookup":
             return Action(enabled: { doc?.canAdjust(.colorLookup) == true }, run: d { $0.addClippedAdjustment(.colorLookup(ColorLookup()), kind: .colorLookup) })
         case "image.shadowsHighlights":

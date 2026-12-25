@@ -132,7 +132,8 @@ public enum SpecialModes {
         if ["layer.opacity", "layer.fill"].contains(id) || id.hasPrefix("layer.blend") { return true }           // the painting tools' own
         if ["layer", "layers", "layerMask", "vectorMask", "fillLayer", "adjustmentLayer", "smartObject", "rasterize", "style", "fx", "type", "align", "distribute"].contains(family) { return false }
         let works = family == "filter" || family == "blurGallery"
-            || ["levels", "curves", "hueSaturation", "colorBalance", "blackWhite", "colorLookup", "shadowsHighlights", "desaturate", "equalize", "invert"].contains(id.dropFirst(6)) && family == "image"
+            || ["brightnessContrast", "levels", "curves", "exposure", "vibrance", "photoFilter", "channelMixer", "posterize", "threshold", "gradientMap", "selectiveColor",
+                "hueSaturation", "colorBalance", "blackWhite", "colorLookup", "shadowsHighlights", "desaturate", "equalize", "invert"].contains(id.dropFirst(6)) && family == "image"
         switch kind {
         case .bitmap: return id == "image.invert" || !works && !["channel.new", "channel.newSpot", "selection.save", "edit.assignProfile", "edit.convertProfile", "edit.fade"].contains(id)
         case .multichannel: return works ? onChannels : !["mask.targetComposite", "edit.assignProfile", "edit.convertProfile"].contains(id)

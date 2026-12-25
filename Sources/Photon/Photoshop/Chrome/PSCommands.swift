@@ -146,20 +146,15 @@ struct PSMenus: Commands {
         CommandMenu("Image") {
             ImageModeMenu(doc: doc)                                    // Image ▸ Mode (pixels agent)
             Menu("Adjustments") {
-                PSMenuItem(id: "image.levels")
-                PSMenuItem(id: "image.curves")
-                PSMenuItem(id: "image.hueSaturation")
-                PSMenuItem(id: "image.colorBalance")
-                PSMenuItem(id: "image.blackWhite")
-                PSMenuItem(id: "image.colorLookup")
+                PSMenuItems(["image.brightnessContrast", "image.levels", "image.curves", "image.exposure"])
                 Divider()
-                PSMenuItem(id: "image.invert")
+                PSMenuItems(["image.vibrance", "image.hueSaturation", "image.colorBalance", "image.blackWhite", "image.photoFilter", "image.channelMixer", "image.colorLookup"])
                 Divider()
-                PSMenuItem(id: "image.shadowsHighlights")              // Adjust/AdjustMenu.swift
-                PSMenuItem(id: "image.hdrToning")                      // Float32/FloatUI.swift
+                PSMenuItems(["image.invert", "image.posterize", "image.threshold", "image.gradientMap", "image.selectiveColor"])
                 Divider()
-                PSMenuItem(id: "image.desaturate")
-                PSMenuItems(["image.matchColor", "image.replaceColor", "image.equalize"])
+                PSMenuItems(["image.shadowsHighlights", "image.hdrToning"])        // Adjust/AdjustMenu.swift, Float32/FloatUI.swift
+                Divider()
+                PSMenuItems(["image.desaturate", "image.matchColor", "image.replaceColor", "image.equalize"])
             }
             .help("Photon adds these as adjustment layers clipped to the active layer")
             Divider()

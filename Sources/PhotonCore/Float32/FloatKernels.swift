@@ -183,7 +183,7 @@ enum FloatCommands {
         if without.contains(id) || id.hasPrefix("blurGallery.") { return false }
         let parts = id.split(separator: ".", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return true }
-        if parts[0] == "adjustmentLayer", let k = Adjustment.Kind(rawValue: parts[1]) { return k.inFloat }
+        if parts[0] == "adjustmentLayer" || parts[0] == "image", let k = Adjustment.Kind(rawValue: parts[1]) { return k.inFloat }
         if parts[0] == "filter", let k = SmartFilterKind(rawValue: parts[1]) { return k.inFloat }
         return true
     }

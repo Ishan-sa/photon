@@ -54,7 +54,7 @@ extension ModesSuite {
         check("the picture looks the same", zip(at(d, 100, 100), grey).allSatisfy { abs($0 - $1) <= 1 }, "\(grey) → \(at(d, 100, 100))")
 
         // what's there and what isn't
-        for (menu, there, not) in [("Adjustments", ["Levels…", "Hue/Saturation…", "HDR Toning…"], ["Curves…", "Color Balance…", "Invert", "Shadows/Highlights…"])] {
+        for (menu, there, not) in [("Adjustments", ["Levels…", "Exposure…", "Hue/Saturation…", "Channel Mixer…", "Photo Filter…", "HDR Toning…"], ["Brightness/Contrast…", "Vibrance…", "Threshold…", "Curves…", "Color Balance…", "Invert", "Shadows/Highlights…"])] {
             for t in there { check("\(menu) ▸ \(t) is there", enabled("Image", menu, t)) }
             for t in not { check("\(menu) ▸ \(t) is dimmed", !enabled("Image", menu, t)) }
         }

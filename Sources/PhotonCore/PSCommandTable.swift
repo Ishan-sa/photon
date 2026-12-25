@@ -102,8 +102,11 @@ public enum PSCommandTable {
                        p("image.rgbColor", "RGB Color"), p("image.cmykColor", "CMYK Color"), p("image.labColor", "Lab Color"), p("image.multichannel", "Multichannel"),
                        p("image.bits8", "8 Bits/Channel"), p("image.bits16", "16 Bits/Channel"), p("image.bits32", "32 Bits/Channel"), p("image.colorTable", "Color Table…")]),
         .menu("Adjustments", [
-            k("image.levels"), k("image.curves"), k("image.hueSaturation"), k("image.colorBalance"), k("image.blackWhite"),
-            p("image.colorLookup", "Color Lookup…"), k("image.invert"), p("image.shadowsHighlights", "Shadows/Highlights…"), p("image.hdrToning", "HDR Toning…"), k("image.desaturate"),
+            p("image.brightnessContrast", "Brightness/Contrast…"), k("image.levels"), k("image.curves"), p("image.exposure", "Exposure…"),
+            p("image.vibrance", "Vibrance…"), k("image.hueSaturation"), k("image.colorBalance"), k("image.blackWhite"), p("image.photoFilter", "Photo Filter…"),
+            p("image.channelMixer", "Channel Mixer…"), p("image.colorLookup", "Color Lookup…"),
+            k("image.invert"), p("image.posterize", "Posterize…"), p("image.threshold", "Threshold…"), p("image.gradientMap", "Gradient Map…"), p("image.selectiveColor", "Selective Color…"),
+            p("image.shadowsHighlights", "Shadows/Highlights…"), p("image.hdrToning", "HDR Toning…"), k("image.desaturate"),
             p("image.matchColor", "Match Color…"), p("image.replaceColor", "Replace Color…"), p("image.equalize", "Equalize"),
         ]),
         k("image.autoTone"), k("image.autoContrast"), k("image.autoColor"), k("image.imageSize"), k("image.canvasSize"),

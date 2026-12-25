@@ -26,6 +26,34 @@ import SwiftUI
     }
     private func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
     private var window: NSWindow? { NSApp.windows.first { $0.isVisible && !($0 is NSPanel) } }
+    /// Image ▸ Adjustments has Photoshop's commands in its order, and each one works in one step.
+    private func menu(_ d: DocumentModel) async {
+        var open = NSApp.mainMenu
+        for title in ["Image", "Adjustments"] {                          // SwiftUI fills a menu as it opens
+            open.map { $0.delegate?.menuNeedsUpdate?($0); $0.update() }
+            open = open?.items.first { $0.title == title }?.submenu
+        }
+        guard let m = open else { return check("Image ▸ Adjustments", false) }
+        m.delegate?.menuNeedsUpdate?(m); m.update()
+        let titles = m.items.filter { !$0.isSeparatorItem }.map(\.title)
+        check("Image ▸ Adjustments lists Photoshop's commands in its order", titles == [
+            "Brightness/Contrast…", "Levels…", "Curves…", "Exposure…", "Vibrance…", "Hue/Saturation…", "Color Balance…", "Black & White…", "Photo Filter…", "Channel Mixer…", "Color Lookup…",
+            "Invert", "Posterize…", "Threshold…", "Gradient Map…", "Selective Color…", "Shadows/Highlights…", "HDR Toning…", "Desaturate", "Match Color…", "Replace Color…", "Equalize"], "\(titles)")
+        d.newPixelLayer(); await pause(200)                                // over the Background, so that clipping matters
+        let kinds: [Adjustment.Kind] = [.brightnessContrast, .exposure, .vibrance, .photoFilter, .channelMixer, .posterize, .threshold, .gradientMap, .selectiveColor]
+        for k in kinds {
+            let layers = d.document.layers.count, steps = d.undoStack.count
+            m.delegate?.menuNeedsUpdate?(m); m.update()
+            guard let i = m.items.first(where: { $0.title == k.label + "…" }) else { check("\(k.label) is in the menu", false); continue }
+            m.performActionForItem(at: m.index(of: i)); await pause(400)
+            check("\(k.label): one clipped adjustment, one step", d.document.layers.count == layers + 1 && d.undoStack.count == steps + 1
+                  && d.activeLayer.map { l in if case .adjustment(let a) = l.content { return a.kind == k && l.clipped }; return false } == true,
+                  "\(i.isEnabled) \(layers) → \(d.document.layers.map { "\($0.name) \($0.clipped)" }), \(steps) → \(d.undoStack.count)")
+            d.undo(); await pause(150)
+        }
+        d.undo(); await pause(150)
+    }
+
     /// The strip once more, by itself: SwiftUI's drags take no posted mouse events inside a scrolling panel.
     private var panel: NSPanel?
 
@@ -77,6 +105,7 @@ import SwiftUI
         defer { print("adjustments suite: \(passed) passed, \(failed) failed") }
         guard let d = session.active else { return check("a document is open", false) }
         WorkspaceController.shared.update(animated: false) { l in if !l.isShowing(PanelID.properties) { l.show(PanelID.properties) } }
+        await menu(d)
         AdjustmentEditor.firstRange = ColorRange.blues.rawValue
         d.newAdjustmentLayer(.hueSaturation)
         await pause(500)

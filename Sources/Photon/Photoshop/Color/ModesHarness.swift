@@ -229,8 +229,8 @@ import SwiftUI
         check("⇧⌘Z takes it away again", d.document == done)
 
         // what is dimmed
-        for t in ["Black & White…", "Color Lookup…", "Match Color…"] { check("dimmed: \(t)", item("Image", "Adjustments", t).map { !$0.isEnabled } ?? false) }
-        for t in ["Levels…", "Curves…", "Hue/Saturation…", "Color Balance…", "Invert", "Equalize"] { check("not dimmed: \(t)", item("Image", "Adjustments", t)?.isEnabled == true) }
+        for t in ["Vibrance…", "Exposure…", "Black & White…", "Color Lookup…", "Match Color…"] { check("dimmed: \(t)", item("Image", "Adjustments", t).map { !$0.isEnabled } ?? false) }
+        for t in ["Brightness/Contrast…", "Levels…", "Curves…", "Hue/Saturation…", "Color Balance…", "Channel Mixer…", "Invert", "Selective Color…", "Equalize"] { check("not dimmed: \(t)", item("Image", "Adjustments", t)?.isEnabled == true) }
         check("Layer ▸ New Adjustment Layer", ["Vibrance…", "Exposure…", "Black & White…", "Color Lookup…"].allSatisfy { item("Layer", "New Adjustment Layer", $0)?.isEnabled == false }
               && ["Levels…", "Curves…", "Channel Mixer…", "Selective Color…"].allSatisfy { item("Layer", "New Adjustment Layer", $0)?.isEnabled == true })
 

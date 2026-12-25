@@ -59,7 +59,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Notes |
 | --- | --- | --- |
-| `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100); Hue/Saturation's eyedroppers: `photon_doc_hue_range` |
+| Brightness/Contrast… · Exposure… · Vibrance… · Photo Filter… · Channel Mixer… · Posterize… · Threshold… · Gradient Map… · Selective Color… · `image.levels` · `image.curves` · `image.hueSaturation` · `image.colorBalance` · `image.blackWhite` · `image.invert` · `image.desaturate` | `photon_doc_add_layer` | `adjustment` with `above` and `clipped` (Desaturate: hueSaturation, saturation −100); Hue/Saturation's eyedroppers: `photon_doc_hue_range` |
 | Color Lookup… · Load 3D LUT… | `photon_doc_color_lookup` | |
 | Shadows/Highlights… | `photon_doc_shadows_highlights` | `photon_doc_filter` changes it later |
 | Replace Color… | `photon_doc_replace_color` | |
