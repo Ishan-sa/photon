@@ -328,7 +328,7 @@ extension PhotonDocument {
             if l.isGenerative, let g = l.generative { s.formUnion(g.variations.map(\.assetID)) }
             if let m = l.mask { mask(m.mask) }
             if let m = l.filterMask { mask(m.mask) }
-            for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) } }
+            for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) }; if let a = f.neural?.assetID { s.insert(a) } }
             switch l.content {
             case .image(let i):
                 s.insert(i.assetID)

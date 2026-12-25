@@ -87,6 +87,7 @@ extension SmartFilter {
     /// no settings, applies at once).
     static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil, plugIn: PlugInManifest? = nil) {
         if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
+        if kind == .neural { NeuralWorkspace.open(in: doc); return }
         if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         guard let asked = doc, asked.canRunFilter(kind) else { NSSound.beep(); return }
         if kind == .plugIn, let why = PlugInLibrary.refusal(for: asked.document.canvas.colorSpace) { DocumentSession.shared.alert = why; return }
@@ -120,6 +121,7 @@ extension SmartFilter {
         guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
         guard l.filters[i].hasDialog || l.filters[i].plugInNotice != nil else { return }
         if l.filters[i].kind == .liquify { LiquifyWorkspace.edit(layer: id, index: i, in: doc); return }   // its own workspace
+        if l.filters[i].kind == .neural { NeuralWorkspace.edit(layer: id, index: i, in: doc); return }
         if l.filters[i].kind == .puppetWarp { PuppetWarpWorkspace.edit(layer: id, index: i, in: doc); return }   // track 3: on the canvas
         if l.filters[i].kind == .blurGallery { BlurGalleryWorkspace.edit(layer: id, index: i, in: doc); return }
         if doc.selectedLayerIDs != [id] { doc.select([id]) }

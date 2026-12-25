@@ -301,6 +301,8 @@ struct PSMenus: Commands {
         CommandMenu("Filter") {
             SmartFilterMenuTop(doc: doc)                                   // smart filters agent: Last Filter (⌃⌘F)
             Divider()
+            PSMenuItem(id: "filter.neuralFilters")
+            Divider()
             PSMenuItem(id: "filter.cameraRaw")
             PSMenuItem(id: "filter.lensCorrection")
             PSMenuItem(id: "filter.liquify")
@@ -383,6 +385,7 @@ struct PSMenus: Commands {
         if SkyReplacementDialog.current != nil, SkyReplacementDialog.handleKey(e, down: down) { return true }
         if let lq = LiquifyWorkspace.current { return lq.handleKey(e) }            // Liquify is modal: its keys while open
         if let vp = VanishingWorkspace.current { return vp.handleKey(e) }          // so is Vanishing Point
+        if let nf = NeuralWorkspace.current { return nf.handleKey(e) }             // and Neural Filters
         if SelectAndMask.isOpen { return SelectAndMask.handleKey(e, down: down) }  // the workspace owns the keys while open
         if ContentAwareFillWorkspace.isOpen { return ContentAwareFillWorkspace.handleKey(e, down: down) }   // content-aware agent
         // the shortcut list, Preferences and dialogs keep their keys (search fields, OK/Cancel)

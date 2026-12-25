@@ -90,7 +90,7 @@ struct SmartFilterRows: View {
             Rectangle().fill(Color(white: 0.1)).frame(width: 1)
             HStack(spacing: 4) {
                 Color.clear.frame(width: CGFloat(depth) * 16 + 56, height: 1)
-                if let n = f.plugInNotice { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(.yellow).help(n) }
+                if let n = f.plugInNotice ?? NeuralFilters.notice(layer, at: i, in: doc.document) { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(.yellow).help(n) }
                 Text(f.label)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { SmartFilterDialog.edit(layer: layer.id, index: i, in: doc) }

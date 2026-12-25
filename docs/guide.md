@@ -416,6 +416,20 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 X held zooms in for placing a corner. OK writes into the active pixel layer; with an empty layer active the result goes there and the photo stays as it was. The planes are saved with the document.
 
+**Filter ▸ Neural Filters…** in Compose lists Photoshop's neural filters with a switch each, runs them on your Mac and sends nothing anywhere. Fit shows the whole layer; **100%** shows its own pixels, which is where to judge the filters that work on fine detail (drag to look around).
+
+| Filter | How Photon does it |
+| --- | --- |
+| Skin Smoothing | On the skin of the faces macOS finds. Eyes, brows, lips and hair stay as they are |
+| Harmonization, Color Transfer | From the tones and colors of a reference: another layer, or a picture. There is no network in them, and Harmonization adds no shadows |
+| Super Zoom | Enhance's Super Resolution model. Drag the frame to choose the part that fills the layer; with New Document as the output the whole layer is enlarged |
+| Depth Blur | Lens Blur's depth model. It keeps the subject sharp, or the distance you set |
+| JPEG Artifacts Removal | Enhance's Denoise model |
+| Photo Restoration | Brings back faded tones, fills thin scratches and specks, evens out color noise. Noise Reduction uses Enhance's Denoise model. It doesn't rebuild faces, and torn or missing parts are for the Remove tool |
+| Smart Portrait, Makeup Transfer, Landscape Mixer, Style Transfer, Colorize | Not yet. Each is listed with the model it would need, where that comes from, its license and its size |
+
+**Output** puts the result on the current layer, a new layer (only what changed), a new layer with a mask, a Smart Filter or a new document. A selection limits it. The Smart Filter keeps its settings and its result in the document, so it looks the same on a Mac without the models. When the layer's own pixels change afterwards, or a filter before it does, the result no longer fits: it stops showing, and a yellow sign beside it in Layers says so. Double-click it and choose OK to run it again.
+
 Mask sources:
 - brush strokes
 - linear and radial gradients

@@ -111,7 +111,7 @@ enum PlugInResults {
     private static func read(_ u: URL) -> Kept? { (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
 
     /// The compositor's own numbers as they are.
-    private static func bitmap(_ img: CIImage, deep: Bool) -> CGImage? {
+    static func bitmap(_ img: CIImage, deep: Bool) -> CGImage? {
         let e = img.extent.integral, w = Int(e.width), h = Int(e.height), n = deep ? 8 : 4
         guard w > 0, h > 0, w * h <= 300_000_000 else { return nil }
         var px = Data(count: w * h * n)

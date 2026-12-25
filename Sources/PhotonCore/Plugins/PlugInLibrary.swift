@@ -227,8 +227,8 @@ extension SmartFilter {
     public var params: [SmartFilterParam] { kind == .plugIn ? plugIn?.parameters.map(\.param) ?? [] : kind.params }
     public func param(_ key: String) -> SmartFilterParam? { kind == .plugIn ? params.first { $0.key == key } : kind.param(key) }
     /// Its name in the Layers panel and History.
-    public var label: String { kind == .plugIn ? plugIn?.name ?? kind.label : kind.label }
-    public var hasDialog: Bool { kind == .plugIn ? !params.isEmpty : kind.hasDialog }
+    public var label: String { kind == .plugIn ? plugIn?.name ?? kind.label : neural?.label ?? kind.label }
+    public var hasDialog: Bool { kind == .plugIn ? !params.isEmpty : kind == .neural || kind.hasDialog }
 
     /// nil for Photon's own filters.
     public var plugInStatus: PlugInStatus? { kind != .plugIn ? nil : plugIn.map { PlugInLibrary.current.status($0) } ?? .missing }

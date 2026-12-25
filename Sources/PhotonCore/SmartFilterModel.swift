@@ -47,6 +47,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case blurGallery
     // Filter ▸ <a plug-in's name> (which one, and its settings, are in `SmartFilter.plugIn`; Plugins/)
     case plugIn
+    // Filter ▸ Neural Filters… (its filters and their result are in `SmartFilter.neural`; Neural/)
+    case neural
 
     public var label: String {
         switch self {
@@ -109,6 +111,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .shadowsHighlights: "Shadows/Highlights"
         case .blurGallery: "Blur Gallery"
         case .plugIn: "Plug-in"
+        case .neural: "Neural Filters"
         }
     }
 
@@ -129,6 +132,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .shadowsHighlights: "Adjustments"
         case .blurGallery: "Blur Gallery"
         case .plugIn: "Plug-ins"
+        case .neural: "Neural Filters"
         }
     }
 
@@ -235,7 +239,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("angle", "Angle", -360, 360, 135, unit: "°"),
                     P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
-        case .findEdges, .liquify, .puppetWarp, .plugIn:
+        case .findEdges, .liquify, .puppetWarp, .plugIn, .neural:
             return []
         case .shadowsHighlights:
             return ShadowsHighlights.params
@@ -359,6 +363,8 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var channels: ColorChannels?
     /// The plug-in it runs (nil for Photon's own filters). See Plugins/PlugInLibrary.swift.
     public var plugIn: PlugInUse?
+    /// Neural Filters' settings and what they made (nil for other kinds). See Neural/NeuralOutput.swift.
+    public var neural: NeuralUse?
     /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
     /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
     /// keeps looking as it did until it's updated.
@@ -390,6 +396,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
         plugIn = kind == .plugIn ? (try? c.decodeIfPresent(PlugInUse.self, forKey: .plugIn)) ?? nil : nil
+        neural = kind == .neural ? (try? c.decodeIfPresent(NeuralUse.self, forKey: .neural)) ?? nil : nil
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 
@@ -408,6 +415,7 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var summary: String {
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
         if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
+        if kind == .neural { return neural?.summary ?? "no filters" }
         let s = params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
@@ -555,6 +563,7 @@ public enum SmartFilterParams {
         if f.kind == .clouds { o["stark"] = (f.values["stark"] ?? 0) >= 0.5 ? "on" : "off" }
         if f.kind == .custom { o["matrix"] = f.weightsText }
         if f.kind == .shear { o["points"] = (f.shear ?? .straight).text }
+        if f.kind == .neural { o["neural"] = f.summary }
         if f.kind == .displace { o["map"] = f.displaceMap?.name ?? "none" }
         if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
         if f.hasOldLook { o["exact"] = "off (keeps the look it was saved with; exact=on updates it)" }

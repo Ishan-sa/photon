@@ -23,6 +23,8 @@ struct SmartFilterContext {
     var picture: ((String) -> CIImage?)? = nil
     /// What a plug-in's filter made last, for one that can't run (Plugins/PlugInResults.swift).
     var lastResult: ((SmartFilter) -> CIImage?)? = nil
+    /// What Neural Filters made of the layer (Neural/NeuralOutput.swift).
+    var neural: ((SmartFilter) -> CIImage?)? = nil
 }
 
 enum SmartFilterKernels {
@@ -269,6 +271,9 @@ public enum SmartFilterEngine {
         switch f.kind {
         case .plugIn:
             return PlugInEngine.run(f, img, ctx) ?? ctx.lastResult?(f) ?? img
+
+        case .neural:
+            return ctx.neural?(f) ?? img
 
         case .gaussianBlur:
             return gaussian(img, sigma: px("radius"))

@@ -131,6 +131,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `filter.vanishingPoint` · Flip · Flop | `photon_doc_vanishing_point` | Planes, stamp, brush, copy, fill, paste, measure; `flip` and `flop` turn what is copied or pasted |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
 | `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
+| Neural Filters… · Picture… · Stop | `photon_doc_neural` | The five outputs, and `update` for the double-click on its Smart Filter. `reference` or `reference_layer` is the Reference menu. A run is stopped with ⌃C |
 | Plug-ins… · Install Plug-in… · Remove | `photon_plugins` | Filter ▸ a plug-in is `photon_doc_filter` `add <identifier>`. Installing leaves it off, as in the app, unless `on` is given |
 | Turn On | `photon_plugins` | An Image Unit: `on <its identifier>`, which runs its program |
 | Update to % | `photon_doc_filter` | A plug-in's filter made with another version: `set <n> update=on` |
