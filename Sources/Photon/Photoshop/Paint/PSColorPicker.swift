@@ -19,8 +19,11 @@ struct PSColorPickerSheet: View {
     /// Inks typed, or the colour's own in a CMYK document: kept as they are until something else is changed.
     @State private var inks: Ink?
     @State private var original = RGB.black
+    /// 32 Bits/Channel: stops of light over what the fields show (the Intensity slider).
+    @State private var stops = 0.0
+    private var float: Bool { session.active?.canvas.isFloat == true }
     /// Hue, saturation and brightness as the picker opened (⌥ Reset; the hue of a grey too).
-    @State private var opening = (h: 0.0, s: 0.0, b: 0.0, inks: Ink?.none)
+    @State private var opening = (h: 0.0, s: 0.0, b: 0.0, inks: Ink?.none, stops: 0.0)
     @State private var hexText = ""
     @State private var loaded = false
 
@@ -29,14 +32,16 @@ struct PSColorPickerSheet: View {
     private var current: RGB { PSColorMath.rgb(h: h, s: s, b: b) }
     private var space: DocColorSpace { session.active?.canvas.colorSpace ?? .sRGB }
     /// `current` as a colour layers keep.
-    private var currentColour: RGB {
+    private var currentColour: RGB { float ? ColorIntensity.apply(stops, to: baseColour, in: space) : baseColour }
+    /// … without its intensity.
+    private var baseColour: RGB {
         if let inks { return DocumentPixels.compositorColor(numbers(inks), from: space) }
         return DocumentPixels.compositorColor(current, from: space)
     }
     /// The inks a colour is separated into: the document's profile's, or the working one's.
     private var profile: InkProfile { space.isCMYK ? space.ink ?? .working : .working }
-    private var currentInks: Ink { inks.flatMap { $0.isLab ? nil : $0 } ?? profile.ink(currentColour.plain) }
-    private var currentLab: LabColor { inks?.lab ?? LabColor(currentColour.plain) }
+    private var currentInks: Ink { inks.flatMap { $0.isLab ? nil : $0 } ?? profile.ink(baseColour.plain) }
+    private var currentLab: LabColor { inks?.lab ?? LabColor(baseColour.plain) }
     /// Inks (or a Lab colour) as the document's numbers (holding them, in CMYK; Lab ones in Lab).
     private func numbers(_ i: Ink) -> RGB {
         if let l = i.lab { return ColorSliders.lab.numbers([l.l, l.a, l.b], in: space) }
@@ -66,6 +71,7 @@ struct PSColorPickerSheet: View {
                 }
                 .frame(width: 272)
             }
+            if float { intensity }
             recent
         }
         .padding(18)
@@ -126,7 +132,7 @@ struct PSColorPickerSheet: View {
             Text("current").font(.system(size: 10)).foregroundStyle(.secondary)
         }
         .overlay(alignment: .topTrailing) {
-            if !space.isGray, inks.map(\.isLab) ?? true, !profile.holds(currentColour.plain) {
+            if !space.isGray, inks.map(\.isLab) ?? true, !float, !profile.holds(currentColour.plain) {
                 Button { setInks(currentInks) } label: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).font(.system(size: 13)) }
                     .buttonStyle(.plain).offset(x: 20, y: 16).suiteSpot("Out of gamut for printing")
                     .help("Warning: out of gamut for printing. Click to select the closest colour \(profile.name) can print.")
@@ -183,13 +189,35 @@ struct PSColorPickerSheet: View {
             }
             if space.isGray {
                 GridRow {
-                    label("K:"); number(Binding(get: { DocumentPixels.inkPercent(number: DocumentPixels.documentNumbers(currentColour, in: space).r) },
+                    label("K:"); number(Binding(get: { DocumentPixels.inkPercent(number: DocumentPixels.documentNumbers(baseColour, in: space).r) },
                                                 set: { let v = 1 - Double(min(max($0, 0), 100)) / 100; setNumbers(RGB(v, v, v)) })); unit("%")
                 }
             }
         }
         .font(.system(size: 12))
     }
+
+    /// Photoshop's Intensity, in stops: the light doubles with each. Beside it the colour a stop or two either way.
+    private var intensity: some View {
+        HStack(spacing: 8) {
+            Text("Intensity:").font(.system(size: 12)).foregroundStyle(.secondary)
+            Slider(value: $stops, in: ColorIntensity.range).controlSize(.small).suiteSpot("Intensity")
+            TextField("", value: Binding(get: { stops }, set: { stops = min(max($0, ColorIntensity.range.lowerBound), ColorIntensity.range.upperBound) }), format: .number.precision(.fractionLength(0...2)))
+                .textFieldStyle(.roundedBorder).frame(width: 52).multilineTextAlignment(.trailing).font(.system(size: 12))
+            HStack(spacing: 0) {
+                ForEach([-2.0, -1, 0, 1, 2], id: \.self) { d in
+                    let x = min(max(stops + d, ColorIntensity.range.lowerBound), ColorIntensity.range.upperBound)
+                    chip(shown(ColorIntensity.apply(x, to: baseColour, in: space))).frame(width: 26, height: 20).clipped()
+                        .overlay(Rectangle().stroke(Color.white.opacity(d == 0 ? 0.9 : 0.25), lineWidth: 1))
+                        .onTapGesture { stops = x }
+                        .help(d == 0 ? "The new colour" : "\(d > 0 ? "+" : "−")\(Int(abs(d))) stop\(abs(d) == 1 ? "" : "s")")
+                }
+            }
+        }
+        .help("Stops of light over the colour above. 0 is what the fields say, +1 is twice as bright")
+    }
+    /// A colour as the document is shown: moved by its preview exposure.
+    private func shown(_ c: RGB) -> RGB { ColorIntensity.apply(session.active?.canvas.floatPreview?.exposure ?? 0, to: c, in: space) }
 
     private var recent: some View {
         HStack(spacing: 4) {
@@ -258,17 +286,21 @@ struct PSColorPickerSheet: View {
         loaded = true
         original = foreground ? session.foreground : session.background
         set(original)
-        opening = (h, s, b, inks)
+        opening = (h, s, b, inks, stops)
     }
 
     private func reset() {
         h = opening.h; s = opening.s; b = opening.b
         syncHex()
-        inks = opening.inks
+        inks = opening.inks; stops = opening.stops
     }
 
     /// Shows colour `c` (the compositor's numbers) as the document's numbers.
-    private func set(_ c: RGB) { setNumbers(DocumentPixels.documentNumbers(c, in: space)) }
+    private func set(_ c: RGB) {
+        let x = float ? ColorIntensity.split(c, in: space) : (color: c, stops: 0)
+        stops = x.stops
+        setNumbers(DocumentPixels.documentNumbers(x.color, in: space))
+    }
 
     /// Shows the document's numbers `n`.
     private func setNumbers(_ n: RGB) {

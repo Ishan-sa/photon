@@ -68,7 +68,7 @@ final class ColorPanelModel {
         _ = moves
         let c = color(isForeground), k = kind, s = space
         if let x = kept, x.kind == k, x.space == s, x.color == c { return x.values }
-        let v = k.sliders.values(DocumentPixels.documentNumbers(c, in: s), in: s, keeping: kept.flatMap { $0.kind.sliders == k.sliders ? $0.values : nil })
+        let v = k.sliders.values(DocumentPixels.documentNumbers(parts.color, in: s), in: s, keeping: kept.flatMap { $0.kind.sliders == k.sliders ? $0.values : nil })
         kept = (k, s, c, v)
         return v
     }
@@ -83,8 +83,32 @@ final class ColorPanelModel {
 
     /// Sets one of the two colours to the document's numbers `n`.
     func put(_ n: RGB, other: Bool = false) {
-        let c = DocumentPixels.compositorColor(n, from: space)
+        let base = DocumentPixels.compositorColor(n, from: space), stops = stops, c = isFloat ? ColorIntensity.apply(stops, to: base, in: space) : base
         if isForeground != other { session.foreground = c } else { session.background = c }
+        if !other, isFloat { bright = (c, base, stops) }
+    }
+
+    // MARK: 32 Bits/Channel
+
+    var isFloat: Bool { session.active?.canvas.isFloat == true }
+    /// The active colour's foot and the stops above it, as the Intensity slider left them.
+    @ObservationIgnored private var bright: (color: RGB, base: RGB, stops: Double)?
+    private var parts: (color: RGB, stops: Double) {
+        let c = color(isForeground)
+        guard isFloat else { return (c, 0) }
+        if let b = bright, b.color == c { return (b.base, b.stops) }
+        return ColorIntensity.split(c, in: space)
+    }
+    /// The Intensity slider: stops of light over the colour the sliders show.
+    var stops: Double {
+        get { parts.stops }
+        set {
+            let v = values(), base = parts.color, x = min(max(newValue, ColorIntensity.range.lowerBound), ColorIntensity.range.upperBound), c = ColorIntensity.apply(x, to: base, in: space)
+            bright = (c, base, x)
+            if isForeground { session.foreground = c } else { session.background = c }
+            kept = (kind, space, c, v)
+            moves += 1
+        }
     }
 
     /// The end of a drag, or a number typed: the colour joins the recent ones.
@@ -145,7 +169,7 @@ final class ColorPanelModel {
     func copyHTML() { copy(PSColorMath.html(numbers)) }
     func copyHex() { copy(PSColorMath.hexCode(numbers)) }
     /// The active colour's numbers in the document.
-    var numbers: RGB { DocumentPixels.documentNumbers(color(isForeground), in: space) }
+    var numbers: RGB { DocumentPixels.documentNumbers(parts.color, in: space) }
 
     /// A click on one of the boxes: the active one opens the Color Picker, the other becomes active.
     func click(foreground: Bool) {
@@ -202,6 +226,14 @@ struct ColorPanel: View {
                 case .wheel: wheel(v)
                 default: sliders(v)
                 }
+            }
+            if model.isFloat {
+                HStack(spacing: 6) {
+                    Text("Intensity").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { model.stops }, set: { model.stops = $0 }), in: ColorIntensity.range) { on in if !on { model.finish() } }.controlSize(.mini)
+                    ColorField(value: model.stops, range: ColorIntensity.range, hex: false, decimals: true, name: "Intensity") { x in model.stops = x; model.finish() }
+                }
+                .help("Stops of light over the colour above: +1 is twice as bright")
             }
         }
     }
@@ -366,12 +398,13 @@ private struct ColorField: View {
     let value: Double
     let range: ClosedRange<Double>
     let hex: Bool
+    var decimals = false
     let name: String
     let set: (Double) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    private var shown: String { hex ? String(format: "%02X", Int(value.rounded())) : String(Int(value.rounded())) }
+    private var shown: String { hex ? String(format: "%02X", Int(value.rounded())) : decimals ? value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) : String(Int(value.rounded())) }
 
     var body: some View {
         TextField("", text: $text)
@@ -383,7 +416,7 @@ private struct ColorField: View {
             .onChange(of: focused) { _, f in if !f { submit() } }
             .onChange(of: shown, initial: true) { _, s in text = s }
             .psArrowSteps(focused: focused) { up, shift in
-                set(min(max(value.rounded() + (up ? 1 : -1) * (hex ? 51 : shift ? 10 : 1), range.lowerBound), range.upperBound))
+                set(min(max((decimals ? value : value.rounded()) + (up ? 1 : -1) * (hex ? 51 : shift ? 10 : 1), range.lowerBound), range.upperBound))
             }
             .accessibilityLabel(name)
     }

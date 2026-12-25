@@ -463,6 +463,7 @@ For pictures that hold more light than a screen can show: renders, merged exposu
 
 - A screen ends at white, so the slider in the status bar, **32-bit Exposure**, moves what you see up and down in stops. It changes nothing in the picture; double-click it to reset. **View ▸ 32-bit Preview Options…** sets how the document is shown from then on, and is saved with it.
 - **Info** reads the light under the pointer.
+- Colours can be brighter than white too: **Intensity** in the Color Picker and the Color panel adds stops of light to the colour above it, +1 for twice as bright. In the commands, write the stops after the colour: `#ffcc00+2`.
 - Layers blend as light does, so soft edges and see-through layers look different from the same layers at 8 bits. Merge first to keep the look; Photon asks.
 - There is less to work with than at 16 bits, as in Photoshop: the adjustments are Levels, Exposure, Hue/Saturation, Channel Mixer and Photo Filter, and the blend modes and filters that make no sense past white are dimmed.
 - **Export As** adds **OpenEXR**, **Radiance** and **Portable Bit Map**, and TIFF at 32 bits. OpenEXR keeps transparency; the other two are put on white. JPEG, PNG and the rest are written as the screen shows the document.

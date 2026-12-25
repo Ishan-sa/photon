@@ -123,14 +123,19 @@ public enum DocOperations {
 
     /// `#rrggbb`, `#rgb`, `rrggbb`, white or black; `cmyk(0/0/0/100)`, inks in percent, which a CMYK
     /// document keeps as they are; `lab(50/20/-30)`, which a Lab document keeps as it is.
+    /// "+2" after any of them: stops of light above it, for a 32 Bits/Channel document (Color Picker ▸ Intensity).
     static func color(_ s: String) throws -> RGB {
+        if let x = ColorIntensity.parse(s) {
+            guard ColorIntensity.range.contains(x.stops) else { throw AgentError.badArgument("“\(s)”: the intensity is -20 to +20 stops.") }
+            return ColorIntensity.apply(x.stops, to: try color(x.color), in: .sRGB)
+        }
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
         do { if let own = try InkProfile.color(text: s) { return own } } catch { throw AgentError.badArgument(error.localizedDescription) }
         if t == "white" { return .white }
         if t == "black" { return .black }
         var h = t.hasPrefix("#") ? String(t.dropFirst()) : t
         if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent, or lab(L/a/b)).") }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw AgentError.badArgument("“\(s)” isn't a colour: write #rrggbb (or cmyk(c/m/y/k), in percent, or lab(L/a/b)), with +2 after it for two stops brighter in a 32-bit document.") }
         return RGB(Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
     }
 

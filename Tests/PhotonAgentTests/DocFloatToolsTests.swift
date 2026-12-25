@@ -46,6 +46,21 @@ import Testing
         #expect(d.canvas.bitDepth == 8 && d.layers.count == 1 && d.layers[0].isBackground && d.canvas.floatPreview == nil)
     }
 
+    @Test func coloursBrighterThanWhite() async throws {
+        let url = Sandbox.dir().appendingPathComponent("bright.photon")
+        _ = try await cli(["doc", "new", url.path, "--width", "64", "--height", "40", "--bits", "32", "--replace"])
+        func light() async throws -> [Double] { try await cli(["doc", "sample-color", url.path, "20,20"])["samples"]?.array?.first?["light"]?.array?.compactMap(\.number) ?? [] }
+        _ = try await cli(["doc", "add-layer", url.path, "--fill", "#ff0000+3", "--name", "Lamp"])
+        var l = try await light()
+        #expect(l.count == 3 && abs(l[0] - 8) < 0.05 && abs(l[1]) < 0.01, "\(l)")
+        _ = try await cli(["doc", "set", url.path, "Lamp", "color=white-1"])
+        l = try await light()
+        #expect(l.count == 3 && l.allSatisfy { abs($0 - 0.5) < 0.005 }, "\(l)")
+        for bad in ["#ff0000+30", "#ff0000+x", "+2"] {
+            await #expect(throws: (any Error).self, "\(bad)") { try await cli(["doc", "add-layer", url.path, "--fill", bad]) }
+        }
+    }
+
     @Test func refusals() async throws {
         let dir = Sandbox.dir(), url = dir.appendingPathComponent("no.photon")
         _ = try await cli(["doc", "new", url.path, "--width", "32", "--height", "32", "--bits", "32", "--replace"])

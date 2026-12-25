@@ -132,6 +132,7 @@ import SwiftUI
         await gradientTool(d)
         await dropping(d)
         await profiles()
+        await intensity()
     }
 
     private func panels() async {
@@ -457,6 +458,40 @@ import SwiftUI
         let v = CanvasContextMenuProbe.canvas(d)
         check("the canvas takes the panels' drags", v?.registeredDraggedTypes.contains(NSPasteboard.PasteboardType(PresetDrag.type)) == true)
         d.undo()
+    }
+
+    // MARK: 32 Bits/Channel
+
+    private func intensity() async {
+        session.newDocument(width: 300, height: 200, ppi: 72, background: .white, color: .white, colorSpace: .sRGB, bitDepth: 32, name: "Light")
+        await pause(500)
+        guard let d = session.active, d.canvas.isFloat else { check("a 32-bit document", false); return }
+        colour.chosen = .rgb; colour.isForeground = true
+        session.foreground = RGB(1, 0.5, 0)
+        check("0 stops at first", colour.stops == 0)
+        colour.stops = 2.5
+        func most() -> Double { DocumentPixels.lightNumbers(session.foreground, in: .sRGB).r }
+        check("Intensity +2.5 is 5.66 times the light", abs(most() - pow(2, 2.5)) < 0.01, "\(most())")
+        check("the sliders stay where they were", colour.values().map { Int($0.rounded()) } == [255, 128, 0], "\(colour.values())")
+        colour.set([0, 0, 255])
+        check("another colour keeps the intensity", abs(colour.stops - 2.5) < 1e-6 && abs(DocumentPixels.lightNumbers(session.foreground, in: .sRGB).b - pow(2, 2.5)) < 0.01)
+        colour.stops = -3
+        check("below 0 it's darker, and the sliders stay", colour.values() == [0, 0, 255] && abs(DocumentPixels.lightNumbers(session.foreground, in: .sRGB).b - 0.125) < 0.001)
+        session.foreground = ColorIntensity.apply(3, to: RGB(1, 0.5, 0), in: .sRGB)
+        check("a bright colour from elsewhere shows its stops", abs(colour.stops - 3) < 0.01 && colour.values().map { Int($0.rounded()) } == [255, 128, 0], "\(colour.stops)")
+        d.change(label: "Fill") { $0.layers.append(DocLayer(.fill(FillContent(.solid(self.session.foreground))), name: "Bright")) }
+        let l = DocInfo.sample(d.document, renderer: d.renderer, at: CGPoint(x: 100, y: 100))?.light
+        check("a fill with it is 8 times white", l.map { abs($0.r - 8) < 0.05 } == true, "\(String(describing: l))")
+        await save("intensity-panel.png")
+        session.sheet = .colorPicker(foreground: true)
+        await pause(700)
+        if let w = NSApp.windows.first(where: { $0.sheetParent != nil }), let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            if let folder { try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("intensity-picker.png")) }
+            check("the Color Picker has Intensity", place("Intensity", in: w) != nil)
+        } else { check("the Color Picker opens", false) }
+        session.sheet = nil
+        await pause(400)
     }
 
     // MARK: Other profiles
