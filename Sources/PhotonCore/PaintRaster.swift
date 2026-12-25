@@ -144,6 +144,15 @@ public enum PaintRaster {
                     if let c = item.channels { keep(c, in: ctx, before: before, space: space) }
                 }
             }
+            // through a 16-bit selection (PaintThroughMask.swift)
+            var found = item.masks.first.flatMap(mask)
+            if let m = found, m.bitsPerComponent > 8 {
+                if through(m, item, in: ctx, w: w, h: h, paint: { one, all in
+                    draw([one], in: ctx, w: w, h: h, pattern: pattern, patternScale: patternScale, source: source, space: space, mask: all)
+                }) { continue }
+                found = eightBit(m)
+            }
+            let area = found, mask: (Mask) -> CGImage? = { _ in area }
             switch item {
             case .fill(let f):
                 guard f.opacity > 0, let m = mask(f.area) else { continue }

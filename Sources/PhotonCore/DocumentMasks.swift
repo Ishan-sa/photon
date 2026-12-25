@@ -140,11 +140,14 @@ public struct DocumentMaskSpace: Equatable, Sendable {
 }
 
 /// Grey mask rasters (white = reveal): the frozen image-derived masks in a package's `masks/`.
-/// Stored as 8-bit DeviceGray PNG and read back without colour management, so values round-trip.
+/// Stored as DeviceGray PNG, 8 bits or a 16 bits/channel document's 16, and read back without colour management, so values round-trip.
 public enum MaskRaster {
     private final class Box: NSObject, @unchecked Sendable { let image: CIImage; init(_ i: CIImage) { image = i } }
     private static let cache = WorkingSetCache<NSString, Box>(countLimit: 64, keepCount: 8)
     nonisolated(unsafe) static let ctx = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: NSNull()])
+    /// For 16-bit values: Core Image's usual half floats keep 11 bits. It works in the compositor's
+    /// space, so a mask made from a picture's light (a luminance range) reads as it does there.
+    nonisolated(unsafe) static let deepContext = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAf])
 
     /// A grey CIImage (value in red) as an 8-bit grey CGImage of its extent.
     public static func cgImage(_ mask: CIImage) -> CGImage? {
@@ -165,6 +168,14 @@ public enum MaskRaster {
     public static func ciImage(_ cg: CGImage) -> CIImage {
         // expand to RGBA bytes ourselves: CI would otherwise colour-manage a grey image
         let w = cg.width, h = cg.height
+        if cg.bitsPerComponent == 16 {
+            var v = [UInt16](repeating: 0, count: w * h)
+            if let c = CGContext(data: &v, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 2, space: LayerRaster.gray,
+                                 bitmapInfo: CGImageAlphaInfo.none.rawValue | CGBitmapInfo.byteOrder16Little.rawValue) {
+                c.draw(cg.copy(colorSpace: LayerRaster.gray) ?? cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            return SelectionBitmap(width: w, height: h, deep: v).ciImage
+        }
         var grey = [UInt8](repeating: 0, count: w * h)
         if let c = CGContext(data: &grey, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) {
@@ -235,6 +246,12 @@ extension DocumentPackage {
 
     /// Freezes a grey mask image into `masks/` and returns its id for `MaskShape.raster`.
     public func freezeMask(_ grey: CIImage) throws -> String {
+        if deepMasks {
+            let ext = grey.extent.integral
+            let v = SelectionBitmap(grey.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY)), width: Int(ext.width), height: Int(ext.height), deep: true)
+            guard let cg = v.cgImage else { throw DocumentError.unreadable(directory, "can't make the mask image") }
+            return try addMask(cg)
+        }
         guard let cg = MaskRaster.cgImage(grey) else { throw DocumentError.unreadable(directory, "can't make the mask image") }
         return try addMask(cg)
     }

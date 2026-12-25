@@ -55,7 +55,7 @@ public enum RefineEdgeDocument {
     /// The selection (canvas-normalised; nil = nothing) as a `width × height` matte.
     public static func matte(selection sel: Mask?, package: DocumentPackage, width: Int, height: Int) -> SelectionMatte {
         guard let sel else { return SelectionMatte(width: width, height: height) }
-        return SelectionMatte(DocumentSelection.bitmap(sel, width: width, height: height, rasters: DocumentSelection.rasters(package)))
+        return SelectionMatte(DocumentSelection.bitmap(sel, width: width, height: height, rasters: DocumentSelection.rasters(package), deep: package.deepMasks))
     }
 
     /// A layer's mask as it lands on the canvas (its feather and density included), as a
@@ -71,7 +71,7 @@ public enum RefineEdgeDocument {
 
     /// The matte as a selection: one frozen raster.
     public static func selection(_ m: SelectionMatte, into package: DocumentPackage) throws -> Mask {
-        Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(m.bitmap, into: package)))])
+        Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(m.bitmap(deep: package.deepMasks), into: package)))])
     }
 
     /// Makes the matte (canvas space) `id`'s layer mask, frozen, in the mask's own space (a linked

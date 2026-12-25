@@ -102,13 +102,16 @@ public struct SelectionMatte: Equatable, Sendable {
     // MARK: Images
 
     public init(_ b: SelectionBitmap) {
-        self.init(width: b.width, height: b.height, values: b.pixels.map { Float($0) / 255 })
+        self.init(width: b.width, height: b.height, values: b.deep?.map { Float($0) / 65535 } ?? b.pixels.map { Float($0) / 255 })
     }
 
     /// As the 8-bit bitmap selections freeze (`DocumentSelection.freeze`).
     public var bitmap: SelectionBitmap {
         SelectionBitmap(width: width, height: height, pixels: values.map { UInt8(max(0, min(255, ($0 * 255).rounded()))) })
     }
+
+    /// The same, with 16 bits when `deep`.
+    public func bitmap(deep: Bool) -> SelectionBitmap { deep ? SelectionBitmap(width: width, height: height, floats: values) : bitmap }
 
     /// An 8-bit grey image (white = selected), for `DocumentPackage.addMask`.
     public func cgImage() -> CGImage? {

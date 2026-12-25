@@ -65,11 +65,11 @@ public struct Calculations: Equatable, Sendable {
     }
 
     /// The result's values (at the inputs' size).
-    public func values(_ i: ApplyImage.Inputs) -> SelectionBitmap { ApplyImage.bits(grey(i)) }
+    public func values(_ i: ApplyImage.Inputs, deep: Bool = false) -> SelectionBitmap { ApplyImage.bits(grey(i), deep: deep) }
 
     /// The result as a selection, its picture stored in `package`.
     public func selection(_ i: ApplyImage.Inputs, into package: DocumentPackage) throws -> Mask {
-        Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(values(i), into: package)))])
+        Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(values(i, deep: package.deepMasks), into: package)))])
     }
 
     /// Alpha 1, Alpha 2…: the first that isn't taken.

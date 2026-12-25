@@ -537,31 +537,30 @@ public enum PSDImport {
             } else {
                 return nil
             }
-            let plane = rect.isEmpty ? [] : try file.decode(ch, width: rect.width, height: rect.height)
+            let deep = file.depth == 16                    // a 16-bit file's masks have 16 bits
             let w = region.width, h = region.height
             guard w > 0, h > 0 else { return nil }
-            var grey = [UInt8](repeating: def, count: w * h)
-            if !rect.isEmpty {
+            func laid<T>(_ plane: [T], _ def: T) -> [T] {
+                var grey = [T](repeating: def, count: w * h)
                 let x0 = max(rect.left, region.left), x1 = min(rect.right, region.right)
                 let y0 = max(rect.top, region.top), y1 = min(rect.bottom, region.bottom)
-                if x0 < x1, y0 < y1 {
-                    for y in y0..<y1 {
-                        let src = (y - rect.top) * rect.width + (x0 - rect.left)
-                        let dst = (y - region.top) * w + (x0 - region.left)
-                        grey.replaceSubrange(dst..<(dst + x1 - x0), with: plane[src..<(src + x1 - x0)])
-                    }
+                guard !rect.isEmpty, x0 < x1, y0 < y1 else { return grey }
+                for y in y0..<y1 {
+                    let src = (y - rect.top) * rect.width + (x0 - rect.left)
+                    let dst = (y - region.top) * w + (x0 - region.left)
+                    grey.replaceSubrange(dst..<(dst + x1 - x0), with: plane[src..<(src + x1 - x0)])
                 }
+                return grey
             }
+            let grey = deep ? SelectionBitmap(width: w, height: h, deep: laid(rect.isEmpty ? [] : try file.decode16(ch, width: rect.width, height: rect.height), UInt16(def) * 257))
+                : SelectionBitmap(width: w, height: h, pixels: laid(rect.isEmpty ? [] : try file.decode(ch, width: rect.width, height: rect.height), def))
             var lm: LayerMask
-            if grey.allSatisfy({ $0 == 255 }) {
+            if grey.uniform == 1 {
                 lm = LayerMask(Mask())
-            } else if grey.allSatisfy({ $0 == 0 }) {
+            } else if grey.uniform == 0 {
                 lm = LayerMask(Mask(base: 0))
             } else {
-                guard let provider = CGDataProvider(data: Data(grey) as CFData),
-                      let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w,
-                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-                                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+                guard let cg = grey.cgImage else { return nil }
                 let id = try package.addMask(cg)
                 lm = LayerMask(Mask(base: 0, items: [MaskItem(.add, .raster(id: id))]))
             }

@@ -45,9 +45,13 @@ enum PSDChannels {
         return [(names, short.data), (unicodeNames, long.data), (options, old.data), (laterOptions, new.data), (ids, id.data)]
     }
 
-    /// An alpha channel's rows, packed (16-bit files take each value twice: v × 257).
+    /// An alpha channel's rows, packed (16-bit files take the 16-bit values, or 8-bit ones × 257).
     static func plane(_ v: SelectionBitmap, bits: Int, plain: Bool = false) -> PSDChannelBuilder {
         var b = PSDChannelBuilder(rows: v.height, plain: plain)
+        if bits == 16, let deep = v.deep {
+            for y in 0..<v.height { b.append(deep[(y * v.width)..<((y + 1) * v.width)].flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] }) }
+            return b
+        }
         v.pixels.withUnsafeBufferPointer { p in
             for y in 0..<v.height {
                 let row = UnsafeBufferPointer(rebasing: p[(y * v.width)..<((y + 1) * v.width)])
@@ -62,14 +66,17 @@ enum PSDChannels {
     /// The alpha channels the file has after its colours, stored in `package`.
     static func read(_ f: PSDFile, into package: DocumentPackage) throws -> [NamedSelection] {
         let first = f.colorCount + (f.mergedTransparency ? 1 : 0)
-        guard f.channels > first, let planes = try f.decodeComposite(), planes.count > first else { return [] }
-        let n = planes.count - first
+        guard f.channels > first else { return [] }
+        let planes: [SelectionBitmap]
+        if f.depth == 16 { planes = (try f.decodeComposite16() ?? []).dropFirst(first).map { SelectionBitmap(width: f.width, height: f.height, deep: $0) } }
+        else { planes = (try f.decodeComposite() ?? []).dropFirst(first).map { SelectionBitmap(width: f.width, height: f.height, pixels: $0) } }
+        guard !planes.isEmpty else { return [] }
+        let n = planes.count
         let names = names(f), options = options(f)
         return try (0..<n).map { i in
             let name = entry(i, of: n, in: names).flatMap { $0.isEmpty ? nil : $0 } ?? "Alpha \(i + 1)"
             let o = entry(i, of: n, in: options) ?? AlphaOptions()
-            var v = SelectionBitmap(width: f.width, height: f.height, pixels: planes[first + i])
-            if o.showsHeldBlack { for k in v.pixels.indices { v.pixels[k] = 255 - v.pixels[k] } }
+            let v = o.showsHeldBlack ? planes[i].inverted : planes[i]
             var s = NamedSelection(name: name, mask: try DocumentChannels.mask(v, into: package))
             s.shown = o
             return s

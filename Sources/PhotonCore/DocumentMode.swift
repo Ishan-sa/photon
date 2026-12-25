@@ -61,6 +61,7 @@ public enum DocumentMode {
             for k in doc.layers.indices { try fix(&doc.layers[k]) }
         }
         doc.canvas.bitDepth = b
+        package.deepMasks = doc.canvas.deepMasks
     }
 }
 

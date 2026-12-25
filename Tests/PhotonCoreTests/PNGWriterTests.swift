@@ -177,6 +177,15 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// A 16 bits/channel document's mask: every value comes back.
+    @Test func sixteenBitGrey() throws {
+        let v = SelectionBitmap(width: 256, height: 256, deep: (0..<65536).map { UInt16($0) }), cg = try #require(v.cgImage)
+        let fast = try #require(PNGWriter.data(cg))
+        let back = try #require(Self.decode(fast)), ref = try #require(Self.decode(Self.imageIOPNG(cg)))
+        #expect(back.bitsPerComponent == 16 && back.colorSpace?.model == .monochrome)
+        #expect(back.dataProvider?.data as Data? == ref.dataProvider?.data as Data?)
+    }
+
     @Test func otherLayoutsAreLeftToImageIO() {
         let grey = CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                              bitmapInfo: CGImageAlphaInfo.none.rawValue)!.makeImage()!

@@ -228,7 +228,7 @@ public final class BackgroundEraser {
             for i in e.cover.values.indices { e.cover.values[i] *= m.values[i] }
         }
         guard e.cover.bounds(threshold: 1 / 512) != nil else { return nil }
-        let id = try DocumentSelection.freeze(e.cover.bitmap, into: package)
+        let id = try DocumentSelection.freeze(e.cover.bitmap(deep: package.deepMasks), into: package)
         // kept only where the stroke went
         let at = CGAffineTransform(a: box.width / canvas.width, b: 0, c: 0, d: box.height / canvas.height, tx: box.minX / canvas.width, ty: box.minY / canvas.height)
         return Mask(base: 0, items: [MaskItem(.add, .raster(id: MaskRasterPlacement.moved(id, by: at)))])

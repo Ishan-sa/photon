@@ -112,6 +112,8 @@ public struct DocCanvas: Codable, Equatable, Hashable, Sendable {
     }
     /// 16 for 16 (and anything above), else 8.
     public static func validDepth(_ b: Int) -> Int { b >= 16 ? 16 : 8 }
+    /// Alpha channels, masks and selections have the document's depth, as in Photoshop.
+    public var deepMasks: Bool { bitDepth == 16 }
     /// Image ▸ Mode ▸ Grayscale: the document has one Gray channel (DocumentGrayscale.swift).
     public var isGray: Bool { colorSpace.isGray }
     /// Photoshop's mode label for the tab title and status bar: "RGB/8", "Gray/16".

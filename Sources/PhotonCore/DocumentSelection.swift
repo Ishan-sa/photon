@@ -26,11 +26,20 @@ public enum SelectionOp: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// A grey bitmap, 8 bits per pixel, row 0 at the top (selection rasters, contours, bounds).
+/// A grey bitmap, row 0 at the top (selection rasters, channels, contours, bounds): 8 bits per pixel,
+/// and in a 16 bits/channel document the 16-bit values they are rounded from.
 public struct SelectionBitmap: Equatable, Sendable {
     public var width: Int
     public var height: Int
-    public var pixels: [UInt8]
+    /// 0…255. Changing them drops the 16-bit values: what's left is 8 bits.
+    public var pixels: [UInt8] { didSet { deep = nil } }
+    /// 0…65535, when the bitmap has them.
+    public private(set) var deep: [UInt16]?
+
+    public init(width: Int, height: Int, deep: [UInt16]) {
+        self.width = width; self.height = height; self.deep = deep
+        pixels = deep.map { UInt8((UInt32($0) + 128) / 257) }
+    }
 
     public init(width: Int, height: Int, pixels: [UInt8]) {
         self.width = width; self.height = height; self.pixels = pixels
@@ -42,9 +51,16 @@ public struct SelectionBitmap: Equatable, Sendable {
 
     public subscript(x: Int, y: Int) -> UInt8 { pixels[y * width + x] }
 
-    /// Renders a grey CIImage (value in red; Core Image's y-up, extent at the origin) of `width`×`height`.
-    public init(_ grey: CIImage, width: Int, height: Int) {
+    /// Renders a grey CIImage (value in red; Core Image's y-up, extent at the origin) of `width`×`height`,
+    /// with 16-bit values when `deep`.
+    public init(_ grey: CIImage, width: Int, height: Int, deep: Bool = false) {
         let w = max(1, width), h = max(1, height)
+        if deep {
+            var f = [Float](repeating: 0, count: w * h)
+            MaskRaster.deepContext.render(grey, toBitmap: &f, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .Rf, colorSpace: nil)
+            self.init(width: w, height: h, floats: f)
+            return
+        }
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
         MaskRaster.ctx.render(grey, toBitmap: &rgba, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h),
                               format: .RGBA8, colorSpace: nil)
@@ -54,17 +70,65 @@ public struct SelectionBitmap: Equatable, Sendable {
         self.init(width: w, height: h, pixels: g)
     }
 
+    /// Values 0…1 with 16 bits.
+    init(width: Int, height: Int, floats: [Float]) {
+        self.init(width: width, height: height, deep: floats.map { UInt16((min(max($0, 0), 1) * 65535).rounded()) })
+    }
+
     /// The part in `r` (whole px, from the top left, inside the bitmap).
     public func cropped(_ r: CGRect) -> SelectionBitmap {
         let x = Int(r.minX), w = Int(r.width)
-        var out: [UInt8] = []
-        out.reserveCapacity(w * Int(r.height))
-        for y in Int(r.minY)..<Int(r.maxY) { out += pixels[(y * width + x)..<(y * width + x + w)] }
-        return SelectionBitmap(width: w, height: Int(r.height), pixels: out)
+        func part<T>(_ v: [T]) -> [T] {
+            var out: [T] = []
+            out.reserveCapacity(w * Int(r.height))
+            for y in Int(r.minY)..<Int(r.maxY) { out += v[(y * width + x)..<(y * width + x + w)] }
+            return out
+        }
+        if let deep { return SelectionBitmap(width: w, height: Int(r.height), deep: part(deep)) }
+        return SelectionBitmap(width: w, height: Int(r.height), pixels: part(pixels))
     }
 
-    /// As an 8-bit grey CGImage (for `DocumentPackage.addMask`).
+    /// The 16-bit values: its own, or the 8-bit ones spread out.
+    var wide: [UInt16] { deep ?? pixels.map { UInt16($0) * 257 } }
+
+    /// White for black.
+    public var inverted: SelectionBitmap {
+        if let deep { return SelectionBitmap(width: width, height: height, deep: deep.map { 65535 - $0 }) }
+        return SelectionBitmap(width: width, height: height, pixels: pixels.map { 255 - $0 })
+    }
+
+    /// The one value every pixel has, if they're all alike (0…1).
+    var uniform: Double? {
+        if let deep { return deep.first.flatMap { f in deep.contains { $0 != f } ? nil : Double(f) / 65535 } }
+        return pixels.first.flatMap { f in pixels.contains { $0 != f } ? nil : Double(f) / 255 }
+    }
+
+    /// `self` over `under` as much as `cover` has (all the same size), with 16 bits when either has them.
+    func laid(over under: SelectionBitmap, by cover: SelectionBitmap) -> SelectionBitmap {
+        if deep != nil || under.deep != nil {
+            var out = under.wide
+            let a = wide, m = cover.wide
+            for i in out.indices where m[i] > 0 {
+                let k = Int(m[i]), over = Int(a[i]) * k, below = Int(out[i]) * (65535 - k)
+                out[i] = UInt16((over + below + 32767) / 65535)
+            }
+            return SelectionBitmap(width: width, height: height, deep: out)
+        }
+        var out = under
+        for i in out.pixels.indices where cover.pixels[i] > 0 {
+            let a = Int(cover.pixels[i])
+            out.pixels[i] = UInt8((Int(pixels[i]) * a + Int(out.pixels[i]) * (255 - a) + 127) / 255)
+        }
+        return out
+    }
+
+    /// As a grey CGImage (for `DocumentPackage.addMask`): 16 bits when it has them, else 8.
     public var cgImage: CGImage? {
+        if let deep, width > 0, height > 0, let provider = CGDataProvider(data: deep.withUnsafeBytes { Data($0) } as CFData) {
+            return CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 16, bytesPerRow: width * 2,
+                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
         guard width > 0, height > 0, let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
@@ -73,6 +137,9 @@ public struct SelectionBitmap: Equatable, Sendable {
 
     /// As a grey CIImage (value in r, g, b; y-up; extent at the origin).
     public var ciImage: CIImage {
+        if let deep {
+            return CIImage(bitmapData: deep.withUnsafeBytes { Data($0) }, bytesPerRow: width * 2, size: CGSize(width: width, height: height), format: .L16, colorSpace: nil)
+        }
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
         for i in 0..<(width * height) { let v = pixels[i]; rgba[i * 4] = v; rgba[i * 4 + 1] = v; rgba[i * 4 + 2] = v }
         return CIImage(bitmapData: Data(rgba), bytesPerRow: width * 4, size: CGSize(width: width, height: height),
@@ -280,8 +347,8 @@ public enum DocumentSelection {
         return MaskRenderer.render(m, base: base, subject: nil, rasters: rasters).cropped(to: ext)
     }
 
-    public static func bitmap(_ m: Mask?, width: Int, height: Int, rasters: ((String) -> CIImage?)?) -> SelectionBitmap {
-        SelectionBitmap(image(m, width: width, height: height, rasters: rasters), width: width, height: height)
+    public static func bitmap(_ m: Mask?, width: Int, height: Int, rasters: ((String) -> CIImage?)?, deep: Bool = false) -> SelectionBitmap {
+        SelectionBitmap(image(m, width: width, height: height, rasters: rasters), width: width, height: height, deep: deep)
     }
 
     /// The selection rendered in another space (a layer's content), at about `maxEdge` px.
@@ -370,7 +437,7 @@ public enum DocumentSelection {
     public static func freeze(_ grey: CIImage, into package: DocumentPackage) throws -> String {
         let ext = grey.extent.integral
         let bmp = SelectionBitmap(grey.transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY)),
-                                  width: Int(ext.width), height: Int(ext.height))
+                                  width: Int(ext.width), height: Int(ext.height), deep: package.deepMasks)
         return try freeze(bmp, into: package)
     }
 

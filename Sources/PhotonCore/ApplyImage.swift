@@ -282,10 +282,11 @@ public struct ApplyImage: Equatable, Sendable {
     }
 
     /// Grey numbers as a mask's 8-bit values, rounded.
-    static func bits(_ g: CIImage) -> SelectionBitmap {
+    static func bits(_ g: CIImage, deep: Bool = false) -> SelectionBitmap {
         let w = Int(g.extent.width), h = Int(g.extent.height)
         var v = [Float](repeating: 0, count: w * h)
-        DocumentRenderer.context.render(g, toBitmap: &v, rowBytes: w * 4, bounds: g.extent, format: .Rf, colorSpace: nil)
+        (deep ? MaskRaster.deepContext : DocumentRenderer.context).render(g, toBitmap: &v, rowBytes: w * 4, bounds: g.extent, format: .Rf, colorSpace: nil)
+        if deep { return SelectionBitmap(width: w, height: h, floats: v) }
         return SelectionBitmap(width: w, height: h, pixels: v.map { UInt8(min(max($0, 0), 1) * 255 + 0.5) })
     }
 
@@ -324,7 +325,7 @@ public struct ApplyImage: Equatable, Sendable {
         let package = renderer.package
         if i.target == .mask {
             var d = doc
-            let raster = try DocumentSelection.freeze(Self.bits(blend(i, preserve: false)), into: package)
+            let raster = try DocumentSelection.freeze(Self.bits(blend(i, preserve: false), deep: doc.canvas.deepMasks), into: package)
             let new = try DocumentMasks.replacing(l, with: raster, in: doc, package: package)
             d.update(id) { $0.mask = new }
             return d.layer(id) ?? l

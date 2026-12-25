@@ -52,7 +52,8 @@ extension DocumentChannels {
     /// Layer `id`'s mask on the canvas, `width` × `height`, as it was painted (`DocumentMasks.bare`).
     public static func maskPicture(of id: UUID, in doc: PhotonDocument, width: Int, height: Int, renderer: DocumentRenderer) -> SelectionBitmap? {
         guard doc.layer(id)?.mask != nil, let m = renderer.maskImage(id, in: DocumentMasks.bare(id, in: doc), scale: CGFloat(width) / CGFloat(max(doc.canvas.width, 1))) else { return nil }
-        return SelectionBitmap(m.clampedToExtent().cropped(to: CGRect(x: 0, y: 0, width: width, height: height)), width: width, height: height)
+        return SelectionBitmap(m.clampedToExtent().cropped(to: CGRect(x: 0, y: 0, width: width, height: height)), width: width, height: height,
+                               deep: doc.canvas.deepMasks)
     }
 
     /// `base` with an edit that is under way on it, for the canvas.
@@ -68,7 +69,7 @@ extension DocumentChannels {
     private static func withMask(of id: UUID, in doc: PhotonDocument, renderer: DocumentRenderer, store: (SelectionBitmap) throws -> String) throws -> PhotonDocument {
         guard let l = doc.layer(id) else { throw ChannelError.missing }
         guard l.mask != nil, let m = renderer.maskImage(id, in: DocumentMasks.bare(id, in: doc), scale: 1) else { throw ApplyImage.Failure.noMask(l.name) }
-        let grey = SelectionBitmap(m, width: doc.canvas.width, height: doc.canvas.height)
+        let grey = SelectionBitmap(m, width: doc.canvas.width, height: doc.canvas.height, deep: doc.canvas.deepMasks)
         var s = NamedSelection(name: "\(l.name) Mask", mask: Mask(base: 0, items: [MaskItem(.add, .raster(id: try store(grey)))]))
         s.id = id
         var d = doc

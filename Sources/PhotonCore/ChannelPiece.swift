@@ -22,11 +22,8 @@ public struct ChannelPiece: Sendable {
     public init(_ v: SelectionBitmap, cover: SelectionBitmap?, fill: UInt8, keep: Bool = false) {
         piece = v; self.cover = cover; rest = v
         guard !keep else { return }
-        guard let cover else { rest = SelectionBitmap(width: v.width, height: v.height, value: fill); return }
-        for i in rest.pixels.indices where cover.pixels[i] > 0 {
-            let a = Int(cover.pixels[i])
-            rest.pixels[i] = UInt8((Int(fill) * a + Int(v.pixels[i]) * (255 - a) + 127) / 255)
-        }
+        guard let cover else { rest = SelectionBitmap(width: v.width, height: v.height, value: fill); return }          // (black, white or a grey of the colours' own 8 bits)
+        rest = SelectionBitmap(width: v.width, height: v.height, value: fill).laid(over: v, by: cover)
     }
 
     /// The canvas map `H` (canvas px, y down) in the unit canvas.
@@ -42,7 +39,7 @@ public struct ChannelPiece: Sendable {
         let w = max(1, Int((Double(piece.width) * k).rounded())), h = max(1, Int((Double(piece.height) * k).rounded()))
         func small(_ b: SelectionBitmap) -> SelectionBitmap {
             let m = CGAffineTransform(scaleX: CGFloat(w) / CGFloat(b.width), y: CGFloat(h) / CGFloat(b.height))
-            return SelectionBitmap(b.ciImage.clampedToExtent().transformed(by: m, highQualityDownsample: true), width: w, height: h)
+            return SelectionBitmap(b.ciImage.clampedToExtent().transformed(by: m, highQualityDownsample: true), width: w, height: h, deep: b.deep != nil)
         }
         var o = self
         o.rest = small(rest); o.piece = small(piece); o.cover = cover.map(small)
@@ -56,7 +53,7 @@ public struct ChannelPiece: Sendable {
         let dx = H.m[2].rounded(), dy = H.m[5].rounded()
         if (H * Matrix3.translate(-dx, -dy)).isApproximatelyIdentity(1e-7), abs(H.m[2] - dx) < 1e-6, abs(H.m[5] - dy) < 1e-6,
            abs(dx) < 1e6, abs(dy) < 1e6 { return shifted(Int(dx), Int(dy)) }
-        return SelectionBitmap(image(map), width: w, height: h)
+        return SelectionBitmap(image(map), width: w, height: h, deep: piece.deep != nil)
     }
 
     /// The piece put down through `map` and left there: a copy of it is what moves on (⌥).
@@ -72,6 +69,20 @@ public struct ChannelPiece: Sendable {
         let w = piece.width, h = piece.height
         let xs = max(0, dx)..<max(max(0, dx), min(w, w + dx)), ys = max(0, dy)..<max(max(0, dy), min(h, h + dy))
         guard !xs.isEmpty else { return out }
+        if let from16 = piece.deep {
+            var to16 = rest.wide
+            let m = cover?.wide
+            for y in ys {
+                let to = y * w, from = (y - dy) * w - dx
+                for x in xs {
+                    let a = m.map { Int($0[from + x]) } ?? 65535
+                    guard a > 0 else { continue }
+                    let over = Int(from16[from + x]) * a, below = Int(to16[to + x]) * (65535 - a)
+                    to16[to + x] = UInt16((over + below + 32767) / 65535)
+                }
+            }
+            return SelectionBitmap(width: w, height: h, deep: to16)
+        }
         for y in ys {
             let to = y * w, from = (y - dy) * w - dx
             guard let cover else {
@@ -118,7 +129,7 @@ extension DocumentChannels {
     public static func lift(_ id: UUID, selection: Mask?, background: RGB, keep: Bool = false, in doc: PhotonDocument, package: DocumentPackage) throws -> ChannelPiece {
         guard let s = doc.alpha(id) else { throw ChannelError.missing }
         let v = values(s, in: doc, package: package)
-        let cover = selection.map { DocumentSelection.bitmap($0, width: v.width, height: v.height, rasters: DocumentSelection.rasters(package)) }
+        let cover = selection.map { DocumentSelection.bitmap($0, width: v.width, height: v.height, rasters: DocumentSelection.rasters(package), deep: doc.canvas.deepMasks) }
         if let cover, cover.isEmpty(threshold: 1) { throw ChannelError.failed("Could not complete your request because the selected area is empty.") }
         return ChannelPiece(v, cover: cover, fill: UInt8((min(max(DocumentMasks.grey(background), 0), 1) * 255).rounded()), keep: keep)
     }

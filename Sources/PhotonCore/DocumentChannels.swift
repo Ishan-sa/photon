@@ -129,7 +129,8 @@ public enum DocumentChannels {
 
     /// The same at the canvas's size, as values.
     public static func values(_ s: NamedSelection, in doc: PhotonDocument, package: DocumentPackage) -> SelectionBitmap {
-        SelectionBitmap(picture(s, width: doc.canvas.width, height: doc.canvas.height, package: package), width: doc.canvas.width, height: doc.canvas.height)
+        SelectionBitmap(picture(s, width: doc.canvas.width, height: doc.canvas.height, package: package), width: doc.canvas.width, height: doc.canvas.height,
+                        deep: doc.canvas.deepMasks)
     }
 
     /// The coloured overlay an alpha channel is over the picture: its colour where it's black.
@@ -184,7 +185,7 @@ public enum DocumentChannels {
         k.source1 = ApplyImage.Picture(channel: c); k.source2 = k.source1
         k.blending = .mode(.normal)
         let o = ApplyImage.Origin(doc, renderer)
-        return k.values(try k.inputs(o, o))
+        return k.values(try k.inputs(o, o), deep: doc.canvas.deepMasks)
     }
 
     /// Load channel as selection, for any channel: its white is selected.
@@ -198,7 +199,7 @@ public enum DocumentChannels {
 
     /// Values as a stored mask: plain black and white need no picture.
     public static func mask(_ v: SelectionBitmap, into package: DocumentPackage) throws -> Mask {
-        if let f = v.pixels.first, f == 0 || f == 255, !v.pixels.contains(where: { $0 != f }) { return Mask(base: f == 0 ? 0 : 1) }
+        if let f = v.uniform, f == 0 || f == 1 { return Mask(base: f) }
         return Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(v, into: package)))])
     }
 
@@ -212,14 +213,11 @@ public enum DocumentChannels {
         if let selection {
             let w = doc.canvas.width, h = doc.canvas.height
             let old = values(doc.savedSelections[i], in: doc, package: package)
-            let m = DocumentSelection.bitmap(selection, width: w, height: h, rasters: DocumentSelection.rasters(package))
+            let m = DocumentSelection.bitmap(selection, width: w, height: h, rasters: DocumentSelection.rasters(package), deep: doc.canvas.deepMasks)
             guard old.pixels.count == v.pixels.count, m.pixels.count == v.pixels.count else { throw ChannelError.failed("The channel and the canvas aren't the same size.") }
-            for k in out.pixels.indices {
-                let a = Int(m.pixels[k])
-                out.pixels[k] = UInt8((Int(v.pixels[k]) * a + Int(old.pixels[k]) * (255 - a) + 127) / 255)
-            }
+            out = v.laid(over: old, by: m)
         }
-        if doc.savedSelections[i].shown.showsHeldBlack { for k in out.pixels.indices { out.pixels[k] = 255 - out.pixels[k] } }
+        if doc.savedSelections[i].shown.showsHeldBlack { out = out.inverted }
         doc.savedSelections[i].mask = try mask(out, into: package)
     }
 
@@ -234,6 +232,7 @@ public enum DocumentChannels {
     public static func painted(_ items: [PaintItem], on v: SelectionBitmap, package: DocumentPackage, source: ((String) -> CGImage?)? = nil) throws -> SelectionBitmap {
         let w = v.width, h = v.height, rows = touchedRows(items, w: w, h: h)
         guard !rows.isEmpty else { return v }
+        if let deep = v.deep { return try painted(items, onDeep: deep, w: w, h: h, rows: rows, package: package, source: source) }
         guard let ctx = LayerRaster.rgbaContext(w, h), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { throw ChannelError.failed("Couldn't paint the channel.") }
         nonisolated(unsafe) let base = data
         let row = ctx.bytesPerRow
@@ -263,6 +262,47 @@ public enum DocumentChannels {
         return out
     }
 
+    /// The same with 16-bit values, in half floats. What nothing was painted on stays exactly as it is.
+    private static func painted(_ items: [PaintItem], onDeep v: [UInt16], w: Int, h: Int, rows: Range<Int>, package: DocumentPackage, source: ((String) -> CGImage?)?) throws -> SelectionBitmap {
+        guard let ctx = LayerRaster.rgbaContext(w, h, wide: true), let data = ctx.data else { throw ChannelError.failed("Couldn't paint the channel.") }
+        nonisolated(unsafe) let base = data
+        let row = ctx.bytesPerRow
+        fillDeep(v, w: w, rows: rows, into: base, row: row)
+        let rasters = DocumentSelection.rasters(package)
+        PaintRaster.draw(items.map(greyed), in: ctx, w: w, h: h, pattern: { PatternTiles.tile($0, assets: package.assetsDirectory) },
+                         source: source ?? { DocumentPixels.read(package.assetURL($0)) }) { m in
+            DocumentSelection.bitmap(m, width: w, height: h, rasters: rasters, deep: true).cgImage
+        }
+        var out = v
+        out.withUnsafeMutableBufferPointer { b in
+            nonisolated(unsafe) let to = b
+            eachRow(rows) { y in
+                let p = (base + y * row).assumingMemoryBound(to: Float16.self)
+                for x in 0..<w {
+                    let r = p[x * 4], g = p[x * 4 + 1], c = p[x * 4 + 2]
+                    if r == g, g == c {
+                        if r == Float16(Float(to[y * w + x]) / 65535) { continue }
+                        to[y * w + x] = UInt16((min(max(Float(r), 0), 1) * 65535).rounded())
+                    } else {
+                        to[y * w + x] = UInt16((min(max(DocumentMasks.grey(RGB(Double(r), Double(g), Double(c))), 0), 1) * 65535).rounded())
+                    }
+                }
+            }
+        }
+        return SelectionBitmap(width: w, height: h, deep: out)
+    }
+
+    private static func fillDeep(_ v: [UInt16], w: Int, rows: Range<Int>, into base: UnsafeMutableRawPointer, row: Int) {
+        nonisolated(unsafe) let base = base
+        v.withUnsafeBufferPointer { b in
+            nonisolated(unsafe) let from = b
+            eachRow(rows) { y in
+                let p = (base + y * row).assumingMemoryBound(to: Float16.self)
+                for x in 0..<w { let g = Float16(Float(from[y * w + x]) / 65535); p[x * 4] = g; p[x * 4 + 1] = g; p[x * 4 + 2] = g; p[x * 4 + 3] = 1 }
+            }
+        }
+    }
+
     /// The rows (from the top) items can change: strokes stay in their box, anything else may reach
     /// the whole channel.
     static func touchedRows(_ items: [PaintItem], w: Int, h: Int) -> Range<Int> {
@@ -290,6 +330,11 @@ public enum DocumentChannels {
 
     /// A channel as the picture Blur, Sharpen and Smudge work on.
     public static func brushSource(_ v: SelectionBitmap) -> CGImage? {
+        if let deep = v.deep {
+            guard let ctx = LayerRaster.rgbaContext(v.width, v.height, wide: true), let data = ctx.data else { return nil }
+            fillDeep(deep, w: v.width, rows: 0..<v.height, into: data, row: ctx.bytesPerRow)
+            return ctx.makeImage()
+        }
         guard let ctx = LayerRaster.rgbaContext(v.width, v.height), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         nonisolated(unsafe) let base = data
         let row = ctx.bytesPerRow, w = v.width
@@ -377,9 +422,7 @@ public enum DocumentChannels {
     /// Image ▸ Adjustments ▸ Invert.
     public static func invert(_ id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, package: DocumentPackage) throws {
         guard let s = doc.alpha(id) else { throw ChannelError.missing }
-        var v = values(s, in: doc, package: package)
-        for k in v.pixels.indices { v.pixels[k] = 255 - v.pixels[k] }
-        try set(id, to: v, selection: selection, in: &doc, package: package)
+        try set(id, to: values(s, in: doc, package: package).inverted, selection: selection, in: &doc, package: package)
     }
 
     /// Image ▸ Auto Tone for an alpha channel: Levels that stretch its greys to black and white.
@@ -399,7 +442,22 @@ public enum DocumentChannels {
         guard let s = doc.alpha(id) else { throw ChannelError.missing }
         var like = doc
         like.canvas.colorSpace = .sRGB
-        like.canvas.bitDepth = 8
+        if like.canvas.deepMasks {
+            // written from the values: through the compositor's half floats they'd keep 11 bits
+            let v = values(s, in: doc, package: package).wide, w = doc.canvas.width, h = doc.canvas.height, f = like.canvas.pixelFormat
+            let rgbx = [UInt16](unsafeUninitializedCapacity: v.count * 4) { p, n in
+                for i in v.indices { p[i * 4] = v[i]; p[i * 4 + 1] = v[i]; p[i * 4 + 2] = v[i]; p[i * 4 + 3] = 65535 }
+                n = v.count * 4
+            }
+            guard let provider = CGDataProvider(data: rgbx.withUnsafeBytes { Data($0) } as CFData),
+                  let cg = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: w * 8, space: f.space.cgSpace,
+                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw ChannelError.failed("Couldn't read the channel.") }
+            try package.ensureFolders()
+            var l = DocLayer(.paint(PaintContent(width: w, height: h, transform: .centred(in: like.canvas), bitmapAssetID: try package.addAsset(image: cg, format: f))), name: "Background")
+            l.isBackground = true
+            return PhotonDocument(canvas: like.canvas, layers: [l])
+        }
         let picture = picture(s, width: doc.canvas.width, height: doc.canvas.height, package: package)
         let i = ApplyImage.Inputs(base: picture, source: picture, limit: nil, scale: 1, frame: doc.canvasRect, target: .mask)
         var k = Calculations()
@@ -409,7 +467,13 @@ public enum DocumentChannels {
 
     /// Reads a channel's document back into it, through `selection`.
     public static func take(_ edited: PhotonDocument, into id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, renderer: DocumentRenderer) throws {
-        try set(id, to: values(.red, in: edited, renderer: renderer), selection: selection, in: &doc, package: renderer.package)
+        var v = try values(.red, in: edited, renderer: renderer)
+        if let new = v.deep, let s = doc.alpha(id) {
+            // the picture goes through light and back, up to 80 off (a third of an 8-bit step): what only that rounded is as it was
+            let old = values(s, in: doc, package: renderer.package).wide
+            if old.count == new.count { v = SelectionBitmap(width: v.width, height: v.height, deep: zip(new, old).map { abs(Int($0) - Int($1)) <= 96 ? $1 : $0 }) }
+        }
+        try set(id, to: v, selection: selection, in: &doc, package: renderer.package)
     }
 
     /// A channel's document with Clone Stamp and Healing Brush strokes on it.

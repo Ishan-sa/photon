@@ -125,8 +125,26 @@ extension DocumentChannels {
     public static func paste(_ cg: CGImage, at p: CGPoint, into id: UUID, selection: Mask? = nil, in doc: inout PhotonDocument, package: DocumentPackage) throws {
         guard let s = doc.alpha(id) else { throw ChannelError.missing }
         var v = values(s, in: doc, package: package)
+        let r = CGRect(x: p.x.rounded(), y: CGFloat(v.height) - p.y.rounded() - CGFloat(cg.height), width: CGFloat(cg.width), height: CGFloat(cg.height))
+        if let deep = v.deep {
+            guard let ctx = LayerRaster.rgbaContext(v.width, v.height, wide: true), let data = ctx.data else { throw ChannelError.failed("Couldn't paste into the channel.") }
+            ctx.draw(cg, in: r)
+            var out = deep
+            for y in 0..<v.height {
+                let q = (data + y * ctx.bytesPerRow).assumingMemoryBound(to: Float16.self)
+                for x in 0..<v.width {
+                    let a = Double(q[x * 4 + 3])
+                    guard a > 0 else { continue }
+                    let c = RGB(Double(q[x * 4]), Double(q[x * 4 + 1]), Double(q[x * 4 + 2])), i = y * v.width + x      // premultiplied
+                    let g = c.r == c.g && c.g == c.b ? c.r : DocumentMasks.grey(c), under = Double(deep[i]) / 65535 * (1 - a)
+                    out[i] = UInt16((min(max(g + under, 0), 1) * 65535).rounded())
+                }
+            }
+            try set(id, to: SelectionBitmap(width: v.width, height: v.height, deep: out), selection: selection, in: &doc, package: package)
+            return
+        }
         guard let ctx = LayerRaster.rgbaContext(v.width, v.height), let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { throw ChannelError.failed("Couldn't paste into the channel.") }
-        ctx.draw(cg, in: CGRect(x: p.x.rounded(), y: CGFloat(v.height) - p.y.rounded() - CGFloat(cg.height), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        ctx.draw(cg, in: r)
         let row = ctx.bytesPerRow
         for y in 0..<v.height {
             for x in 0..<v.width {

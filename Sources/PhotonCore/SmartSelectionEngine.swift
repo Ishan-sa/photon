@@ -70,13 +70,13 @@ public enum SmartSelectionEngine {
 
     /// The selection `sel` (canvas-normalised) as a `w × h` matte (via `DocumentSelection`).
     public static func bitmap(_ sel: Mask, doc: PhotonDocument, renderer: DocumentRenderer, width w: Int, height h: Int) -> SelectionMatte {
-        SelectionMatte(DocumentSelection.bitmap(sel, width: w, height: h, rasters: DocumentSelection.rasters(renderer.package)))
+        SelectionMatte(DocumentSelection.bitmap(sel, width: w, height: h, rasters: DocumentSelection.rasters(renderer.package), deep: doc.canvas.deepMasks))
     }
 
     /// Freezes the matte as a selection raster (in the package's masks/ and in memory, so the live
     /// selection survives garbage collection) and returns its id.
     public static func freeze(_ s: SelectionMatte, into package: DocumentPackage) throws -> String {
-        try DocumentSelection.freeze(s.bitmap, into: package)
+        try DocumentSelection.freeze(s.bitmap(deep: package.deepMasks), into: package)
     }
 
     /// A selection made of one frozen raster.

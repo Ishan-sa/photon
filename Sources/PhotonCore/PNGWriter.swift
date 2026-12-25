@@ -13,7 +13,7 @@ import zlib
 /// each band ends on a byte boundary, so the pieces join into one zlib stream). 6–15× faster,
 /// files about the same size.
 ///
-/// 8- and 16-bit RGBA/RGBX integer images and 8-bit grey ones (masks, channels, selections) are
+/// 8- and 16-bit RGBA/RGBX integer images and 8- and 16-bit grey ones (masks, channels, selections) are
 /// handled; anything else returns nil and goes to ImageIO as before.
 public enum PNGWriter {
     /// zlib level 2: close to ImageIO's sizes on photos, a quarter of level 6's time.
@@ -119,7 +119,7 @@ public enum PNGWriter {
     /// The source pixel layout and how to turn a row into PNG's (big-endian, straight alpha).
     struct Layout {
         let bits: Int            // 8 or 16
-        let grey: Bool           // one 8-bit sample a pixel, no alpha
+        let grey: Bool           // one sample a pixel, no alpha
         let premultiplied: Bool
         let opaque: Bool         // RGBX: written as RGB
         let littleEndian: Bool   // 16-bit source byte order
@@ -128,6 +128,11 @@ public enum PNGWriter {
             let bpc = image.bitsPerComponent
             if bpc == 8, image.bitsPerPixel == 8, image.alphaInfo == .none, image.colorSpace?.model == .monochrome, image.decode == nil {
                 bits = 8; grey = true; premultiplied = false; opaque = true; littleEndian = false
+                return
+            }
+            if bpc == 16, image.bitsPerPixel == 16, image.alphaInfo == .none, image.colorSpace?.model == .monochrome, image.decode == nil,
+               !image.bitmapInfo.contains(.floatComponents), image.bitmapInfo.intersection(.byteOrderMask) == .byteOrder16Little {
+                bits = 16; grey = true; premultiplied = false; opaque = true; littleEndian = true
                 return
             }
             grey = false
@@ -153,12 +158,16 @@ public enum PNGWriter {
             bits = bpc
         }
 
-        var bytesPerSourcePixel: Int { grey ? 1 : 4 * bits / 8 }
-        var bytesPerPixel: Int { grey ? 1 : (opaque ? 3 : 4) * bits / 8 }
+        var bytesPerSourcePixel: Int { (grey ? 1 : 4) * bits / 8 }
+        var bytesPerPixel: Int { (grey ? 1 : opaque ? 3 : 4) * bits / 8 }
 
         /// One row of `width` source pixels as PNG bytes. `work` holds a source row.
         func pngRow(_ src: UnsafePointer<UInt8>, width w: Int, work: UnsafeMutableRawPointer, into out: UnsafeMutablePointer<UInt8>) {
-            if grey { out.update(from: src, count: w); return }
+            if grey, bits == 8 { out.update(from: src, count: w); return }
+            if grey {                                                                                          // to big-endian
+                for x in 0..<w { out[x * 2] = src[x * 2 + 1]; out[x * 2 + 1] = src[x * 2] }
+                return
+            }
             work.copyMemory(from: src, byteCount: w * bytesPerSourcePixel)
             var row = vImage_Buffer(data: work, height: 1, width: vImagePixelCount(w), rowBytes: w * bytesPerSourcePixel)
             var dst = vImage_Buffer(data: out, height: 1, width: vImagePixelCount(w), rowBytes: w * bytesPerPixel)

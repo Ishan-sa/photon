@@ -787,9 +787,21 @@ public enum PSDExport {
         func maskChannel(_ l: DocLayer, frame: CGRect) -> (PSDFile.MaskData, PSDFile.Channel)? {
             guard let lm = l.mask, let img = renderer.maskImage(l.id, in: doc.canvas(on: frame), scale: 1) else { return nil }
             let W = Int(frame.width), H = Int(frame.height), left = Int(frame.minX), top = Int(frame.minY)
-            var grey = [UInt8](repeating: 0, count: W * H)
+            // a 16-bit file's masks have 16 bits
+            let deep = bits == 16 ? [UInt16](unsafeUninitializedCapacity: W * H) { out, n in
+                var y = 0
+                while y < H {
+                    let rows = min(Self.bandRows, H - y)
+                    var buf = [Float](repeating: 0, count: W * rows)
+                    MaskRaster.deepContext.render(img, toBitmap: &buf, rowBytes: W * 4, bounds: CGRect(x: 0, y: H - y - rows, width: W, height: rows), format: .Rf, colorSpace: nil)
+                    for i in buf.indices { out[y * W + i] = UInt16((min(max(buf[i], 0), 1) * 65535).rounded()) }
+                    y += rows
+                }
+                n = W * H
+            } : []
+            var grey = [UInt8](repeating: 0, count: bits == 16 ? 0 : W * H)
             var y = 0
-            while y < H {
+            while y < H, bits != 16 {
                 let n = min(Self.bandRows, H - y)
                 var buf = [UInt8](repeating: 0, count: W * n * 4)
                 DocumentRenderer.context.render(img, toBitmap: &buf, rowBytes: W * 4, bounds: CGRect(x: 0, y: H - y - n, width: W, height: n),
@@ -803,7 +815,7 @@ public enum PSDExport {
                 }
                 y += n
             }
-            func bbox(_ def: UInt8) -> PSDFile.Rect? {
+            func bbox<T: Equatable>(_ grey: [T], _ def: T) -> PSDFile.Rect? {
                 grey.withUnsafeBufferPointer { gp in
                     let g = gp.baseAddress!
                     var minX = W, maxX = -1, minY = H, maxY = -1
@@ -821,7 +833,7 @@ public enum PSDExport {
                     return maxX < 0 ? nil : PSDFile.Rect(top: minY, left: minX, bottom: maxY + 1, right: maxX + 1)
                 }
             }
-            let white = bbox(255), black = bbox(0)
+            let white = bits == 16 ? bbox(deep, 65535) : bbox(grey, 255), black = bits == 16 ? bbox(deep, 0) : bbox(grey, 0)
             let def: UInt8
             let rect: PSDFile.Rect
             switch (white, black) {
@@ -838,8 +850,7 @@ public enum PSDExport {
             for yy in rect.top..<max(rect.top, rect.bottom) {
                 let o = yy * W
                 if bits == 16 {
-                    // a 16-bit file's mask is 16-bit too: v × 257 is the byte twice
-                    bld.append(grey[(o + rect.left)..<(o + rect.right)].flatMap { [$0, $0] })
+                    bld.append(deep[(o + rect.left)..<(o + rect.right)].flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] })
                 } else {
                     grey.withUnsafeBufferPointer { p in bld.append(UnsafeBufferPointer(rebasing: p[(o + rect.left)..<(o + rect.right)])) }
                 }

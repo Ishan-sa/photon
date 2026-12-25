@@ -45,10 +45,10 @@ public enum PaintBucket {
         guard x >= 0, y >= 0, x < w, y < h else { return nil }
         let img = (o.sampleAll || layer == nil) ? renderer.render(doc, scale: k) : renderer.render(doc, layers: [layer!], scale: k)
         let src = RGBABitmap(ciImage: img.cropped(to: CGRect(x: 0, y: 0, width: w, height: h)), colorSpace: c.colorSpace.cgSpace)
-        let sel = selection.map { SelectionMatte(DocumentSelection.bitmap($0, width: w, height: h, rasters: DocumentSelection.rasters(package))) }
+        let sel = selection.map { SelectionMatte(DocumentSelection.bitmap($0, width: w, height: h, rasters: DocumentSelection.rasters(package), deep: c.deepMasks)) }
         let m = area(src, x: x, y: y, options: o, selection: sel)
         guard !m.isEmpty else { return nil }
-        return Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(m.bitmap, into: package)))])
+        return Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(m.bitmap(deep: package.deepMasks), into: package)))])
     }
 
     /// Clicks the bucket on a document: fills `color` at `opacity` into the area on paint layer

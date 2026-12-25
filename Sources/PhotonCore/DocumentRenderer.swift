@@ -493,7 +493,9 @@ extension DocumentRenderer {
         let cg = LayerRaster.paint(part, w: w, h: h, wide: format.wide, bitmap: before ?? bitmap(p.bitmapAssetID), assets: package.assetsDirectory,
                                    source: { self.bitmap($0) }, tile: tile, space: format.space) { m in
             let base = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
-            return LayerRaster.grayCG(MaskRenderer.render(m, base: base, subject: nil, rasters: self.maskLoader), context: Self.context)
+            let grey = MaskRenderer.render(m, base: base, subject: nil, rasters: self.maskLoader)
+            if format.wide { return SelectionBitmap(grey, width: w, height: h, deep: true).cgImage }        // a soft edge has more than 256 steps
+            return LayerRaster.grayCG(grey, context: Self.context)
         }
         cache.countDraw()
         guard let cg else { return nil }

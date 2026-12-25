@@ -49,6 +49,8 @@ public final class DocumentPackage: @unchecked Sendable {
     private var partlyRead = false
     /// The CMYK profile of the document last read or written here, for bitmaps read on their own.
     var inkProfile: InkProfile?
+    /// Its document has 16 bits/channel, so masks and channels made for it are kept with 16 bits too.
+    public var deepMasks = false
 
     public var documentURL: URL { directory.appendingPathComponent("document.json") }
     public var previewURL: URL { directory.appendingPathComponent("preview.jpg") }
@@ -111,6 +113,7 @@ public final class DocumentPackage: @unchecked Sendable {
             partlyRead = !whole || doc.version > PhotonDocument.currentVersion
             if doc.canvas.isCMYK { loadProfiles() }
             inkProfile = doc.canvas.colorSpace.ink
+            deepMasks = doc.canvas.deepMasks
             return doc
         } catch {
             throw DocumentError.unreadable(directory, error.localizedDescription)
@@ -135,6 +138,7 @@ public final class DocumentPackage: @unchecked Sendable {
         try ensureFolders()
         try keepProfile(doc.canvas.colorSpace)
         inkProfile = doc.canvas.colorSpace.ink
+        deepMasks = doc.canvas.deepMasks
         if partlyRead {
             try LibraryFile.keep(documentURL, unless: { _ in false })
             partlyRead = false

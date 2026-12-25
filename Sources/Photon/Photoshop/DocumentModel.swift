@@ -32,6 +32,7 @@ final class DocumentModel: Identifiable {
                 withMutation(keyPath: \.document) { storedDocument = newValue }
             }
             guard changed else { return }
+            package.deepMasks = newValue.canvas.deepMasks
             if !channels.fits(newValue) { var c = channels; c.follow(newValue); if c != channels { channels = c } }
             if !isDirty { isDirty = true }
             withMutation(keyPath: \.revision) { storedRevision &+= 1 }

@@ -57,6 +57,26 @@ import Testing
         #expect(await message("photon_doc_channels", ["doc": d, "action": "move", "channel": "Sky", "to": 9]).contains("1…3"))
     }
 
+    /// A 16-bit document's channels have 16 bits, through every command and a PSD.
+    @Test func sixteenBits() async throws {
+        for bits in [8, 16] {
+            let u = Sandbox.dir().appendingPathComponent("deep.photon"), d = JSON.string(u.path)
+            _ = try await call("photon_doc_new", ["doc": d, "width": 1200, "height": 40, "bits": .number(Double(bits))])
+            _ = try await call("photon_doc_selection", ["doc": d, "action": "save", "name": "Soft", "selection": ["rect:0,0,600,40"], "modify": ["feather=100"]])
+            _ = try await call("photon_doc_channels", ["doc": d, "action": "invert", "channel": "Soft"])
+            _ = try await call("photon_doc_channels", ["doc": d, "action": "transform", "channel": "Soft", "by": [10, 0]])
+            func greys(_ u: URL) throws -> Int {
+                let doc = try read(u), s = try #require(doc.savedSelections.first)
+                return Set(DocumentChannels.values(s, in: doc, package: DocumentPackage(directory: u)).deep ?? []).count
+            }
+            let psd = u.deletingPathExtension().appendingPathExtension("psd")
+            _ = try await call("photon_doc_export_psd", ["doc": d, "out": .string(psd.path)])
+            let f = try PSDFile.parse(Data(contentsOf: psd)), plane = try #require(try f.decodeComposite16()?.last)
+            #expect(f.depth == bits)
+            if bits == 16 { #expect(try greys(u) > 400 && Set(plane).count > 400) } else { #expect(try greys(u) == 0 && Set(plane).count <= 256) }
+        }
+    }
+
     @Test func dodgeAndBurn() async throws {
         let (u, d) = try await document()
         _ = try await call("photon_doc_channels", ["doc": d, "action": "duplicate", "channel": "Red", "name": "R"])      // 200, 40

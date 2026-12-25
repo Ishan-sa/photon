@@ -14,7 +14,7 @@ extension DocumentChannels {
             return m
         }
         guard let s = source.alpha(id) else { throw DocHistoryBrush.Refusal.noCorrespondingChannel }
-        return SelectionBitmap(picture(s, width: width, height: height, package: renderer.package), width: width, height: height)
+        return SelectionBitmap(picture(s, width: width, height: height, package: renderer.package), width: width, height: height, deep: canvas.deepMasks)
     }
 
     /// `v` with a History Brush stroke that paints `from` on it (the same size).

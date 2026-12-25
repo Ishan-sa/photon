@@ -247,6 +247,7 @@ import SwiftUI
         await maskTools(d)
         await splitAndMerge(d)
         await grey(d)
+        await sixteenBits(d)
     }
 
     /// A new document's Background, a plain colour until something paints it: what fills and paints it goes
@@ -1225,6 +1226,38 @@ import SwiftUI
             let b = DocumentChannels.values(d.document.savedSelections[0], in: d.document, package: d.package)
             check("value for value", a.pixels == b.pixels)
         } catch { check("a PSD keeps the alpha channels", false, "\(error)") }
+    }
+
+    /// 16 Bits/Channel: a wide feather saved as a channel, and one filled through it, have more than 256 greys.
+    private func sixteenBits(_ d: DocumentModel) async {
+        func greys(_ id: UUID?) -> Int {
+            guard let s = id.flatMap(d.document.alpha) else { return 0 }
+            return Set(DocumentChannels.values(s, in: d.document, package: d.package).deep ?? []).count
+        }
+        d.setBitDepth(16); await settle(d)
+        check("16 Bits/Channel", d.document.canvas.bitDepth == 16 && d.package.deepMasks)
+        d.setSelection(box(0, 0, 450, 600), op: .replace, label: "Select")
+        await d.modifySelectionNow(.feather(100))
+        let soft = d.saveSelectionAsChannel(name: "Soft")
+        check("a feathered selection keeps its steps in a channel", greys(soft) > 400, "\(greys(soft))")
+        let fresh = d.newChannel(name: "Filled")
+        await settle(d)
+        session.foreground = .white
+        await PSHarness.press("alt+delete"); await settle(d)
+        check("and so does a fill through it", greys(fresh) > 400, "\(greys(fresh))")
+        d.setSelection(nil, op: .replace, label: "Deselect")
+        session.tool = .brush
+        await stroke(d, [CGPoint(x: 700, y: 300), CGPoint(x: 800, y: 300)])
+        let v = fresh.flatMap(d.document.alpha).map { DocumentChannels.values($0, in: d.document, package: d.package) }
+        check("the brush paints on it", v.map { $0.pixels[300 * $0.width + 750] == 255 && $0.pixels[590 * $0.width + 890] == 0 } == true)
+        check("the rest keeps its steps", greys(fresh) > 400, "\(greys(fresh))")
+        await PSHarness.press("cmd+z"); await settle(d)
+        await PSHarness.press("cmd+2")
+        d.setBitDepth(8); await settle(d)
+        check("back to 8 Bits/Channel, the channels have 8", !d.package.deepMasks && greys(soft) == 0)
+        await PSHarness.press("cmd+z"); await settle(d)
+        check("undo brings the 16 bits back", d.package.deepMasks && greys(soft) > 400, "\(greys(soft))")
+        session.foreground = .black
     }
 
     private func grey(_ d: DocumentModel) async {

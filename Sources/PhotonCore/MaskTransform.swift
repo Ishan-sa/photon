@@ -25,9 +25,7 @@ extension DocumentMasks {
     static func mask(_ v: SelectionBitmap, outside: Bool, package: DocumentPackage) throws -> Mask {
         guard outside else { return Mask(base: 0, items: [MaskItem(.add, .raster(id: try DocumentSelection.freeze(v, into: package)))]) }
         // taken off white, so its edge has no seam wherever it lands
-        var n = v
-        for k in n.pixels.indices { n.pixels[k] = 255 - n.pixels[k] }
-        return Mask(base: 1, items: [MaskItem(.subtract, .raster(id: try DocumentSelection.freeze(n, into: package)))])
+        return Mask(base: 1, items: [MaskItem(.subtract, .raster(id: try DocumentSelection.freeze(v.inverted, into: package)))])
     }
 
     /// Whether `m` can be mapped as it is, without drawing it.
@@ -78,7 +76,7 @@ extension DocumentChannels {
                                 width: Int, height: Int, renderer: DocumentRenderer) throws -> ChannelPiece {
         guard let m = doc.layer(id)?.mask?.mask, let v = maskPicture(of: id, in: doc, width: width, height: height, renderer: renderer) else { throw ChannelError.missing }
         guard let selection else { return ChannelPiece(v, cover: nil, fill: DocumentMasks.outside(m) ? 255 : 0) }
-        let cover = DocumentSelection.bitmap(selection, width: width, height: height, rasters: DocumentSelection.rasters(renderer.package))
+        let cover = DocumentSelection.bitmap(selection, width: width, height: height, rasters: DocumentSelection.rasters(renderer.package), deep: doc.canvas.deepMasks)
         if cover.isEmpty(threshold: 1) { throw ChannelError.failed("Could not complete your request because the selected area is empty.") }
         return ChannelPiece(v, cover: cover, fill: UInt8((min(max(DocumentMasks.grey(background), 0), 1) * 255).rounded()), keep: keep)
     }
