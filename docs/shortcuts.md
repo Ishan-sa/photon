@@ -458,7 +458,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | Keys | Action |
 |---|---|
 | Return / Enter | Commit (Free Transform, Puppet Warp) |
-| Esc | Cancel (Free Transform, Puppet Warp) |
+| Esc | Cancel (Free Transform, Puppet Warp, Perspective Warp) |
 | ⇧-drag handle | Free (non-proportional) scale |
 | ⌥-drag | From the centre |
 | ⌘-drag corner | Distort |
@@ -471,6 +471,14 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧-click pin | Puppet Warp: select several pins |
 | Delete (Puppet Warp) | Puppet Warp: delete the selected pins |
 | H (Puppet Warp) | Puppet Warp: hide / show the mesh |
+| Return / Enter (Perspective Warp) | Perspective Warp: from Layout to Warp, then commit |
+| L (Perspective Warp) | Perspective Warp: Layout |
+| W (Perspective Warp) | Perspective Warp: Warp |
+| H (Perspective Warp) | Perspective Warp: hide / show the grid |
+| Delete (Perspective Warp) | Perspective Warp: delete the plane last clicked (Layout) |
+| Arrows / ⇧arrows (Perspective Warp) | Perspective Warp: nudge the pin 1 / 10 px |
+| ⇧-click side (Warp) | Perspective Warp: straighten a side and keep it so, or free it |
+| ⇧-drag side (Layout) | Perspective Warp: make a plane longer or shorter |
 
 ### Move tool
 | Keys | Action |

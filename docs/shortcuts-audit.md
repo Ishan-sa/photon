@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
+Rows: 220 — works 100, fixed 13, new feature 107, not applicable 0
 
 ## Tools
 
@@ -256,7 +256,7 @@ Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
 | Keys | Action | Status | Notes |
 |---|---|---|---|
 | Return / Enter | Commit / Commit Puppet Warp | new feature |  |
-| Esc | Cancel / Cancel Puppet Warp | new feature |  |
+| Esc | Cancel / Cancel Puppet Warp / Cancel Perspective Warp | new feature |  |
 | ⇧-drag handle | Free (Non-Proportional) Scale | works |  |
 | ⌥-drag | From the Centre | works |  |
 | ⌘-drag corner | Distort | works |  |
@@ -269,6 +269,14 @@ Rows: 212 — works 100, fixed 13, new feature 99, not applicable 0
 | ⇧-click pin | Puppet Warp: Select Several Pins | new feature |  |
 | Delete (Puppet Warp) | Puppet Warp: Delete Selected Pins | new feature |  |
 | H (Puppet Warp) | Puppet Warp: Hide / Show Mesh | new feature |  |
+| Return / Enter (Perspective Warp) | Perspective Warp: from Layout to Warp, then Commit | new feature |  |
+| L (Perspective Warp) | Perspective Warp: Layout | new feature |  |
+| W (Perspective Warp) | Perspective Warp: Warp | new feature |  |
+| H (Perspective Warp) | Perspective Warp: Hide / Show Grid | new feature |  |
+| Delete (Perspective Warp) | Perspective Warp: Delete Plane | new feature |  |
+| Arrows / ⇧arrows (Perspective Warp) | Perspective Warp: Nudge the Pin 1 / 10 px | new feature |  |
+| ⇧-click side (Warp) | Perspective Warp: Straighten a Side, or Free It | new feature | The side turns upright or level, whichever is nearer, and stays so (yellow) while pins are dragged. |
+| ⇧-drag side (Layout) | Perspective Warp: Make a Plane Longer or Shorter | new feature |  |
 
 ## Move tool
 
