@@ -24,7 +24,7 @@ import SwiftUI
 
     init(_ model: LibraryModel) {
         items = model.items
-        stacks = Dictionary(model.items.compactMap { i in model.metadata(i.id).stack.map { (i.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        stacks = Dictionary(model.items.compactMap { i in model.stack(i.id).map { (i.id, $0) } }, uniquingKeysWith: { a, _ in a })
         let m = LRSystem.harness ? Memory() : UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
         method = m.method; seconds = m.seconds; keepStacks = m.keepStacks
         load()
@@ -67,13 +67,9 @@ import SwiftUI
         guard let plan else { return }
         if !LRSystem.harness, let d = try? JSONEncoder().encode(Memory(method: method, seconds: seconds, keepStacks: keepStacks)) { UserDefaults.standard.set(d, forKey: Self.key) }
         let open = Set(model.items.map(\.id))
-        let list = AutoStack.changes(plan, photos: items, stacks: stacks).filter { open.contains($0.0.id) }.map { item, s -> (PhotoItem, LibraryMetadata) in
-            var m = model.metadata(item.id)
-            m.stack = s
-            return (item, m)
-        }
+        let list = AutoStack.changes(plan, photos: items, stacks: stacks).filter { open.contains($0.0.id) }.map { (id: $0.0.id, stack: $0.1) }
         let order = model.visibleItems.map(\.id)
-        if let f = model.changeMarks(list, name: "Auto-Stack") { model.alert = f }
+        model.setStacks(list, name: "Auto-Stack")
         model.keepCurrentVisible(order: order)
         model.catalog.showToast(plan.summary, seconds: 2.5)
         if LRSystem.harness { print("auto-stack:", plan.summary) }
@@ -148,20 +144,7 @@ struct AutoStackSheet: View {
 
 extension LibraryModel {
     func openAutoStack() {
-        guard isolatedPhoto == nil, items.count > 1 else { NSSound.beep(); return }
+        guard canStack, items.count > 1 else { NSSound.beep(); return }
         autoStack = AutoStackSession(self)
-    }
-
-    /// Photo ▸ Stacking ▸ Collapse All Stacks / Expand All Stacks.
-    func foldAllStacks(_ fold: Bool) {
-        let list = items.compactMap { i -> (PhotoItem, LibraryMetadata)? in
-            var m = metadata(i.id)
-            guard let s = m.stack, s.collapsed != fold else { return nil }
-            m.stack?.collapsed = fold
-            return (i, m)
-        }
-        let order = visibleItems.map(\.id)
-        if let f = catalog.set(list) { alert = f }
-        keepCurrentVisible(order: order)
     }
 }

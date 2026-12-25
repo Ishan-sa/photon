@@ -44,7 +44,7 @@ import SwiftUI
     static func selectedPhotos(_ model: LibraryModel, _ kind: PhotoMergeKind) -> [URL] {
         var seen = Set<URL>()
         if kind != .pano {
-            let folded = model.items.filter { model.selection.contains($0.id) && model.metadata($0.id).stack?.collapsed == true }
+            let folded = model.items.filter { model.selection.contains($0.id) && model.stack($0.id)?.collapsed == true }
             let jobs = StackMerge.jobs(selected: Set(folded.map(\.id)), photos: StackMergeBatch.photos(model))
             if !jobs.isEmpty {
                 let of = Dictionary(jobs.flatMap { j in j.members.map { ($0, j) } }, uniquingKeysWith: { a, _ in a })
@@ -129,7 +129,7 @@ import SwiftUI
             }
             guard let model else { return }
             // the photos it was made from may not be open any more: then it's in their folder
-            let shown = model.join([(PhotoItem(master: out.url), urls[0])])
+            let shown = model.join([(PhotoItem(master: out.url), urls[0])], under: Sidecar.metadata(for: out.url)?.stack == nil ? nil : urls)
             model.reloadLibraryMetadata()
             model.catalog.showToast("\(kind.title) merge done: \(out.url.lastPathComponent)"
                                     + (shown ? "" : " in “\(out.url.deletingLastPathComponent().lastPathComponent)”"), seconds: shown ? 1.3 : 4)
@@ -284,7 +284,7 @@ struct PhotoMergeSheet: View {
 struct PhotoMergeMenu: View {
     let model: LibraryModel
     var body: some View {
-        let enough = model.selection.count >= 2 || model.selection.first.flatMap { model.metadata($0).stack?.collapsed } == true
+        let enough = model.selection.count >= 2 || model.selection.first.flatMap { model.stack($0)?.collapsed } == true
         Button("HDR…") { PhotoMergeController.shared.open(.hdr, model: model) }
             .keyboardShortcut("h", modifiers: .control).disabled(!enough)
         Button("Panorama…") { PhotoMergeController.shared.open(.pano, model: model) }

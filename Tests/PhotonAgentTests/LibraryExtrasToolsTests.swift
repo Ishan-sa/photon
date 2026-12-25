@@ -46,6 +46,38 @@ import Testing
         #expect(await cli(["stack", a.path], box) != 0)          // one photo isn't a stack
     }
 
+    /// The rest of Photo ▸ Stacking, and a collection's own stacks.
+    @Test func stacking() async throws {
+        let d = Sandbox.dir(), box = Box()
+        let p = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map { Sandbox.photo(d, $0).path }
+        func piles() -> [String] {
+            StackLayout.members(p.map { ($0, Sidecar.metadata(for: URL(fileURLWithPath: $0))?.stack) }).map { $0.ids.map { ($0 as NSString).lastPathComponent.prefix(1) }.joined() }
+        }
+        #expect(await cli(["stack"] + p + ["--top", p[2]], box) == 0, "\(box.err)")
+        #expect(piles() == ["cabd"])
+        for (mode, photo, want) in [("up", 3, ["cadb"]), ("down", 2, ["acdb"]), ("top", 1, ["bacd"]), ("remove", 0, ["bcd"]), ("split", 2, ["cd"])] {
+            #expect(await cli(["stack", p[photo], "--mode", mode], box) == 0, "\(mode) \(box.err)")
+            #expect(piles() == want, "\(mode)")
+        }
+        #expect(await cli(["stack", p[2], "--mode", "up"], box) != 0)               // it's the top one
+        #expect(await cli(["stack", p[0], "--mode", "collapse"], box) != 0)         // in no stack
+        #expect(await cli(["stack", p[2], p[3], "--mode", "down"], box) != 0)
+        #expect(await cli(["stack", p[2], "--mode", "sideways"], box) != 0)
+
+        let name = "Stacks \(UUID().uuidString.prefix(6))"
+        #expect(await cli(["collection", "create", name, p[0], p[1], p[2]], box) == 0, "\(box.err)")
+        #expect(await cli(["stack", p[1], p[0], "--collection", name], box) == 0, "\(box.err)")
+        #expect(await cli(["stack", p[0], "--mode", "expand", "--collection", name], box) == 0, "\(box.err)")
+        #expect(piles() == ["cd"])                                                 // the folder's stay as they were
+        #expect(await cli(["collection", "show", name], box) == 0)
+        let shown = try JSON.parse(box.out.last!)["stacks"]?.array
+        #expect(shown?.count == 1 && shown?[0]["collapsed"] == false && shown?[0]["photos"]?.array?.compactMap { $0.string.map { ($0 as NSString).lastPathComponent } } == ["b.jpg", "a.jpg"])
+        #expect(await cli(["stack", p[0], p[3], "--collection", name], box) != 0)   // d isn't in it
+        #expect(await cli(["smart-collection", "create", name + " s", "--rules", "rating >= 4"], box) == 0, "\(box.err)")
+        #expect(await cli(["stack", p[0], p[1], "--collection", name + " s"], box) != 0)
+        for n in [name, name + " s"] { #expect(await cli(["collection", "delete", n], box) == 0) }
+    }
+
     /// The app's ⌥1 to ⌥9, ⌥0 and ⇧K. (The only test of the set in use, the recent ones and the
     /// shortcut: the suite shares one library folder.)
     @Test func keywordSetsAndTheShortcutFromTheCommandLine() async throws {

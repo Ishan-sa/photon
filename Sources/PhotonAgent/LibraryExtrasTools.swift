@@ -9,6 +9,7 @@ import PhotonCore
 ///     photon-cli quick-collection a.jpg b.jpg add
 ///     photon-cli stack a.jpg b.jpg c.jpg --top b.jpg            (group, collapsed)
 ///     photon-cli stack a.jpg --mode unstack
+///     photon-cli stack a.jpg c.jpg --collection Best            (only that collection shows it)
 ///     photon-cli texts a.jpg --title "Harbour" --caption "Boats at dusk"
 enum LibraryExtrasTools {
     private static func prop(_ type: JSON, _ description: String, _ extra: [String: JSON] = [:]) -> JSON {
@@ -31,9 +32,10 @@ enum LibraryExtrasTools {
              properties: ["photos": photos, "action": prop("string", "add, remove or toggle.", ["enum": ["add", "remove", "toggle"]])],
              required: ["photos"], positionals: ["photos"], aliases: [:], run: quick),
         Tool(name: "photon_stack", command: "stack",
-             summary: "Groups photos into a stack (Lightroom's ⌘G; collapsed, the top photo standing for it), unstacks them (⇧⌘G) or collapses/expands their stack (S).",
-             properties: ["photos": photos, "mode": prop("string", "group (default), unstack, collapse or expand.", ["enum": ["group", "unstack", "collapse", "expand"]]),
-                          "top": prop("string", "group: the photo on top (default: the first).")],
+             summary: "Lightroom's Photo ▸ Stacking: groups photos into a stack (⌘G; collapsed, the top photo standing for it), unstacks them (⇧⌘G), removes photos from their stack, splits it (the photos named become one of their own; one photo takes those below it along), moves a photo to the top (⇧S), up (⇧[) or down (⇧]) in its stack, or collapses/expands it (S). A collection has stacks of its own, which only it shows: name it with `collection`.",
+             properties: ["photos": photos, "mode": prop("string", "group (default), unstack, remove, split, top, up, down, collapse or expand.", ["enum": .array(stackModes.map { .string($0.name) })]),
+                          "top": prop("string", "group: the photo on top (default: the first)."),
+                          "collection": prop("string", "Stack in this collection (its name, Set/Name path, or id) instead of the photos' folder.")],
              required: ["photos"], positionals: ["photos"], aliases: [:], run: stack),
         Tool(name: "photon_texts", command: "texts",
              summary: "Title, caption, copyright and creator of photos, as in Lightroom's Metadata panel. With none given, says what each photo has (Photon's own, else its file's). An empty text takes it away; reset goes back to what the photo's file says. Saved in the photo's sidecar and written into its exports (IPTC and XMP).",
@@ -94,35 +96,64 @@ enum LibraryExtrasTools {
         }
     }
 
+    private static let stackModes: [(name: String, edit: StackEdit)] = [
+        ("group", .group), ("unstack", .unstack), ("remove", .remove), ("split", .split), ("top", .moveToTop), ("up", .moveUp), ("down", .moveDown),
+        ("collapse", .collapse), ("expand", .expand)]
+
+    /// Photo ▸ Stacking, on the photos of a folder (kept with each) or of a collection (kept with it).
     static func stack(_ a: Arguments) throws -> ToolOutput {
         let refs = try a.strings("photos").map(PhotoRef.resolve)
         guard !refs.isEmpty else { throw AgentError.badArgument("Name at least one photo.") }
         let mode = try a.optString("mode")?.lowercased() ?? "group"
-        switch mode {
-        case "group":
-            guard refs.count > 1 else { throw AgentError.badArgument("A stack needs two or more photos.") }
-            let id = UUID().uuidString
-            let topRef = try a.optString("top").map(PhotoRef.resolve)
-            let top = topRef?.id ?? refs[0].id
-            guard refs.contains(where: { $0.id == top }) else { throw AgentError.badArgument("The top photo must be one of the photos.") }
-            return try save(refs) { m, ref in m.stack = PhotoStack(id: id, top: ref.id == top, collapsed: true) }
-        case "unstack", "collapse", "expand":
-            // every member of the named photos' stacks, in their folders
-            let ids = Set(refs.compactMap { RatingTools.current($0).0.stack?.id })
-            guard !ids.isEmpty else { throw AgentError.badArgument("Those photos aren't in a stack.") }
-            var members: [PhotoRef] = []
-            let folders = Set(refs.map { $0.master.deletingLastPathComponent() })
-            for f in folders {
-                for item in (try? PhotoScanner.scan(f, virtualCopies: true)) ?? [] {
-                    guard let r = try? PhotoRef.resolve(item.id.path), let s = RatingTools.current(r).0.stack, ids.contains(s.id) else { continue }
-                    members.append(r)
-                }
-            }
-            return try save(members) { m, _ in
-                if mode == "unstack" { m.stack = nil } else { m.stack?.collapsed = mode == "collapse" }
-            }
-        default: throw AgentError.badArgument("The mode is group, unstack, collapse or expand, not “\(mode)”.")
+        guard let edit = stackModes.first(where: { $0.name == mode })?.edit else {
+            throw AgentError.badArgument("The mode is \(stackModes.dropLast().map(\.name).joined(separator: ", ")) or expand, not “\(mode)”.")
         }
+        if edit == .group, Set(refs.map(\.id)).count < 2 { throw AgentError.badArgument("A stack needs two or more photos.") }
+        if [.moveToTop, .moveUp, .moveDown].contains(edit), refs.count > 1 { throw AgentError.badArgument("Move one photo at a time in its stack.") }
+        let top = try a.optString("top").map(PhotoRef.resolve)?.id ?? refs[0].id
+        guard refs.contains(where: { $0.id == top }) else { throw AgentError.badArgument("The top photo must be one of the photos.") }
+        /// What to change, or why there's nothing.
+        func changes<ID: Hashable>(_ chosen: [ID], _ top: ID, _ items: [(id: ID, stack: PhotoStack?)]) throws -> [(id: ID, stack: PhotoStack?)] {
+            let out = StackLayout.changes(edit, selected: Set(chosen), active: top, in: items)
+            guard out.isEmpty else { return out }
+            let at = StackLayout.positions(items)
+            guard chosen.contains(where: { at[$0] != nil }) else { throw AgentError.badArgument("Those photos aren't in a stack.") }
+            if edit.folds { return [] }
+            throw AgentError.badArgument(edit == .split ? "A stack splits at the photos below its top one: name one or more of those, not all of it."
+                                         : "The photo is already at the \(edit == .moveDown ? "bottom" : "top") of its stack.")
+        }
+        if let name = try a.optString("collection"), !name.isEmpty {
+            let list = try CollectionTools.store.update { lib -> [(id: String, stack: PhotoStack?)] in
+                guard let c = lib.find(name) else { throw AgentError.notFound("No collection “\(name)”.") }
+                let keys = refs.map { CollectionLibrary.key($0.id) }
+                if c.kind == .collection, let i = keys.firstIndex(where: { !c.photos.contains($0) }) {
+                    throw AgentError.badArgument("\(refs[i].id.lastPathComponent) isn't in “\(c.name)”.")
+                }
+                let list = try changes(keys, CollectionLibrary.key(top), c.photos.map { ($0, c.stacks[$0]) })
+                try lib.setStacks(list.map { (URL(fileURLWithPath: $0.id), $0.stack) }, in: c.id)          // (says so when it can't have any)
+                return list
+            }
+            return ToolOutput(["count": .number(Double(list.count)), "collection": .string(name), "photos": .array(list.map { p in
+                var o: [String: JSON] = ["photo": .string(p.id)]
+                if let s = p.stack { o["stack"] = json(s) }
+                return .object(o)
+            })])
+        }
+        // the photos of their folders, whose stacks they may be in
+        var items: [PhotoRef] = refs, have = Set(refs.map(\.id))
+        for f in Set(refs.map { $0.master.deletingLastPathComponent() }).sorted(by: { $0.path < $1.path }) {
+            for item in (try? PhotoScanner.scan(f, virtualCopies: true)) ?? [] where have.insert(item.id).inserted { items.append(PhotoRef(item: item, requested: item.id)) }
+        }
+        let order = PhotoScanner.inOrder(items.map(\.item)).map(\.id), by = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let list = try changes(refs.map(\.id), top, order.map { ($0, LibraryMetadataXMP.shown(for: $0).stack) })
+        let new = Dictionary(list.map { ($0.id, $0.stack) }, uniquingKeysWith: { a, _ in a })
+        return try save(list.compactMap { by[$0.id] }) { m, ref in m.stack = new[ref.id] ?? nil }
+    }
+
+    static func json(_ s: PhotoStack) -> JSON {
+        var o: [String: JSON] = ["id": .string(s.id), "top": .bool(s.top), "collapsed": .bool(s.collapsed)]
+        if let p = s.place { o["position"] = .number(Double(p + 1)) }
+        return .object(o)
     }
 
     /// A library change on all the photos at once (toggles look at all of them, as in the app).
@@ -138,7 +169,7 @@ enum LibraryExtrasTools {
         o["keywords"] = .array(m.keywords.map { .string($0) })
         o["quickCollection"] = .bool(m.quick)
         for f in PhotoTexts.fields { if let t = m.texts[keyPath: f.path] { o[f.name.lowercased()] = .string(t) } }
-        if let s = m.stack { o["stack"] = .object(["id": .string(s.id), "top": .bool(s.top), "collapsed": .bool(s.collapsed)]) }
+        if let s = m.stack { o["stack"] = json(s) }
         return o
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The library's own things taken apart the way a photo's are: `col/<id>/kind` (that it's there), `/name`,
-/// `/parent`, `/rules`, `/in/<photo>`, and `kw/<name>` for each keyword in the list. A photo in a
+/// `/parent`, `/rules`, `/in/<photo>` (its place, and its stack there), and `kw/<name>` for each keyword in the list. A photo in a
 /// collection is its content's id (and `~<copy>` for a virtual copy), never a path.
 enum SyncLibrary {
     static func key(_ id: String, _ part: String) -> String { "col/" + id + "/" + part }
@@ -42,7 +42,12 @@ enum SyncLibrary {
             out[key(id, "name")] = .string(c.name)
             if let p = c.parent.flatMap({ s.ids[$0.uuidString] }) { out[key(id, "parent")] = .string(p) }
             if c.kind == .smart, let r = c.rules { out[key(id, "rules")] = try SyncValue(encoding: r) }
-            for (i, p) in c.photos.enumerated() { if let m = s.members[p] { out[key(id, "in/" + m)] = .object(["o": .int(Int64(i))]) } }
+            for (i, p) in c.photos.enumerated() {
+                guard let m = s.members[p] else { continue }
+                var v: [String: SyncValue] = ["o": .int(Int64(i))]
+                if let k = c.stacks[p] { v["s"] = try SyncValue(encoding: k) }
+                out[key(id, "in/" + m)] = .object(v)
+            }
         }
         return out
     }
@@ -61,13 +66,13 @@ enum SyncLibrary {
         let ids = alive(r), here = Set(ids)
         func shown(_ id: String, _ part: String) -> SyncValue? { r.values[key(id, part)]?.latest(keep: true)?.value }
         var local = Dictionary(s.ids.map { ($1, $0) }, uniquingKeysWith: { min($0, $1) })
-        var inside: [String: [(m: String, on: Bool, o: Double)]] = [:]
+        var inside: [String: [(m: String, on: Bool, o: Double, s: PhotoStack?)]] = [:]
         for (k, reg) in r.values where k.hasPrefix("col/") {
             guard let at = k.range(of: "/in/") else { continue }
             let id = String(k[k.index(k.startIndex, offsetBy: 4)..<at.lowerBound])
             guard here.contains(id) else { continue }
             let v = reg.latest(keep: true)?.value
-            inside[id, default: []].append((String(k[at.upperBound...]), v != nil, v?["o"]?.number ?? 0))
+            inside[id, default: []].append((String(k[at.upperBound...]), v != nil, v?["o"]?.number ?? 0, v?["s"].flatMap { try? $0.decode(PhotoStack.self).value }))
         }
 
         // parents: only sets that are there, and never in a circle
@@ -122,8 +127,11 @@ enum SyncLibrary {
                         if let p = path(x.m) { more.append((x.o, x.m, p)) } else { out.waiting += 1 }
                     }
                 }
-                c.photos.removeAll { p in s.members[p].map(off.contains) ?? false }
+                c.take(out: Set(c.photos.filter { p in s.members[p].map(off.contains) ?? false }))
                 for (_, m, p) in more.sorted(by: { ($0.0, $0.1) < ($1.0, $1.1) }) where !c.photos.contains(p) { c.photos.append(p); s.members[p] = m }
+                // its stacks
+                let stacks = Dictionary((inside[id] ?? []).filter(\.on).map { ($0.m, $0.s) }, uniquingKeysWith: { a, _ in a })
+                for p in c.photos { if let m = s.members[p], let k = stacks[m] { c.stacks[p] = k } }
             }
             made[id] = c
             s.ids[l.uuidString] = id

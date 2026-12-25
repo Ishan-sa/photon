@@ -81,6 +81,7 @@ extension CollectionLibrary {
         for i in collections.indices where collections[i].kind == .collection {
             var seen = Set<String>()
             collections[i].photos = collections[i].photos.map { moved[$0] ?? $0 }.filter { seen.insert($0).inserted }
+            for (k, s) in collections[i].stacks { if let n = moved[k] { collections[i].stacks[k] = nil; collections[i].stacks[n] = s } }
         }
         noteFolders(Set(found.values.map { ($0 as NSString).deletingLastPathComponent }).sorted().map { URL(fileURLWithPath: $0, isDirectory: true) })
         return moved
@@ -91,7 +92,7 @@ extension CollectionLibrary {
     public mutating func removeMissing(from id: UUID) -> Int {
         guard let i = collections.firstIndex(where: { $0.id == id }) else { return 0 }
         let n = collections[i].photos.count
-        collections[i].photos.removeAll(where: Self.isMissing)
+        collections[i].take(out: Set(collections[i].photos.filter(Self.isMissing)))
         return n - collections[i].photos.count
     }
 }

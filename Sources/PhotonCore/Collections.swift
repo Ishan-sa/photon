@@ -26,15 +26,18 @@ public struct PhotoCollection: Codable, Equatable, Identifiable, Sendable {
     public var parent: UUID?
     /// A collection's photos (their keys, `CollectionLibrary.key`), in the order they were added.
     public var photos: [String]
+    /// A collection's own stacks, by photo: only it shows them, as in Lightroom.
+    public var stacks: [String: PhotoStack] = [:]
     /// A smart collection's rules.
     public var rules: SmartRuleGroup?
 
-    public init(id: UUID = UUID(), name: String, kind: CollectionKind, parent: UUID? = nil, photos: [String] = [], rules: SmartRuleGroup? = nil) {
-        self.id = id; self.name = name; self.kind = kind; self.parent = parent; self.photos = photos
+    public init(id: UUID = UUID(), name: String, kind: CollectionKind, parent: UUID? = nil, photos: [String] = [], stacks: [String: PhotoStack] = [:],
+                rules: SmartRuleGroup? = nil) {
+        self.id = id; self.name = name; self.kind = kind; self.parent = parent; self.photos = photos; self.stacks = stacks
         self.rules = kind == .smart ? (rules ?? SmartRuleGroup()) : nil
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, kind, parent, photos, rules }
+    private enum CodingKeys: String, CodingKey { case id, name, kind, parent, photos, stacks, rules }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +46,7 @@ public struct PhotoCollection: Codable, Equatable, Identifiable, Sendable {
         kind = (try? c.decode(CollectionKind.self, forKey: .kind)) ?? .collection
         parent = try? c.decodeIfPresent(UUID.self, forKey: .parent)
         photos = (try? c.decodeIfPresent([String].self, forKey: .photos)) ?? []
+        stacks = (try? c.decodeIfPresent([String: PhotoStack].self, forKey: .stacks)) ?? [:]
         rules = try? c.decodeIfPresent(SmartRuleGroup.self, forKey: .rules)
         if kind == .smart, rules == nil { rules = SmartRuleGroup() }
     }
@@ -53,9 +57,23 @@ public struct PhotoCollection: Codable, Equatable, Identifiable, Sendable {
         try c.encode(name, forKey: .name)
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(parent, forKey: .parent)
-        if kind == .collection { try c.encode(photos, forKey: .photos) }
+        if kind == .collection {
+            try c.encode(photos, forKey: .photos)
+            if !stacks.isEmpty { try c.encode(stacks, forKey: .stacks) }
+        }
         if kind == .smart { try c.encodeIfPresent(rules, forKey: .rules) }
     }
+}
+
+extension PhotoCollection {
+    /// Photos leave the collection, and its stacks.
+    mutating func take(out gone: Set<String>) {
+        photos.removeAll { gone.contains($0) }
+        if !stacks.isEmpty { stacks = stacks.filter { !gone.contains($0.key) } }
+    }
+
+    /// Why photos can't be stacked there (Lightroom: only in a folder or a collection).
+    static func noStacks(_ k: CollectionKind) -> String { "Photos can be stacked in a folder or a collection, not in a \(k.label.lowercased())." }
 }
 
 public enum CollectionError: Error, LocalizedError, Equatable {
@@ -341,14 +359,22 @@ public struct CollectionLibrary: Codable, Equatable, Sendable {
         guard collections[i].kind == .collection else { throw CollectionError.wrongKind("Only a collection's photos can be removed from it.") }
         let gone = Set(photos.map(Self.key))
         let before = collections[i].photos.count
-        collections[i].photos.removeAll { gone.contains($0) }
+        collections[i].take(out: gone)
         return before - collections[i].photos.count
     }
 
     /// Takes photos out of every collection (they went to the Trash).
     public mutating func removeEverywhere(_ photos: [URL]) {
         let gone = Set(photos.map(Self.key))
-        for i in collections.indices where collections[i].kind == .collection { collections[i].photos.removeAll { gone.contains($0) } }
+        for i in collections.indices where collections[i].kind == .collection { collections[i].take(out: gone) }
+    }
+
+    /// Changes a collection's own stacks (nil: the photo is in none of them any more). Photos that aren't in it are left out.
+    public mutating func setStacks(_ changes: [(id: URL, stack: PhotoStack?)], in id: UUID) throws {
+        guard let i = collections.firstIndex(where: { $0.id == id }) else { throw CollectionError.notFound(id.uuidString) }
+        guard collections[i].kind == .collection else { throw CollectionError.wrongKind(PhotoCollection.noStacks(collections[i].kind)) }
+        let here = Set(collections[i].photos)
+        for c in changes { let k = Self.key(c.id); if here.contains(k) { collections[i].stacks[k] = c.stack } }
     }
 
     /// Set as Target Collection (nil: the Quick Collection again).

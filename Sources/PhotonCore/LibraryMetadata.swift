@@ -135,18 +135,21 @@ public struct PhotoStack: Codable, Equatable, Hashable, Sendable {
     /// The photo shown when the stack is collapsed.
     public var top: Bool
     public var collapsed: Bool
+    /// Its place in the stack, 0 at the top (nil: below those that have one, in the order shown).
+    public var place: Int?
 
-    public init(id: String = UUID().uuidString, top: Bool = false, collapsed: Bool = true) {
-        self.id = id; self.top = top; self.collapsed = collapsed
+    public init(id: String = UUID().uuidString, top: Bool = false, collapsed: Bool = true, place: Int? = nil) {
+        self.id = id; self.top = top; self.collapsed = collapsed; self.place = place
     }
 
-    private enum CodingKeys: String, CodingKey { case id, top, collapsed }
+    private enum CodingKeys: String, CodingKey { case id, top, collapsed, place }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
         top = (try? c.decodeIfPresent(Bool.self, forKey: .top)) ?? false
         collapsed = (try? c.decodeIfPresent(Bool.self, forKey: .collapsed)) ?? false
+        place = try? c.decodeIfPresent(Int.self, forKey: .place)
     }
 }
 
@@ -155,27 +158,16 @@ public enum StackLayout {
     /// The photos a collapsed stack hides: every member but its top (the first member when none is
     /// marked top). Expanded stacks hide nothing.
     public static func hidden<ID: Hashable>(_ items: [(id: ID, stack: PhotoStack?)]) -> Set<ID> {
-        var byStack: [String: [(ID, PhotoStack)]] = [:]
-        for (id, s) in items { if let s { byStack[s.id, default: []].append((id, s)) } }
         var out = Set<ID>()
-        for (_, members) in byStack where members.count > 1 {
-            guard members.contains(where: { $0.1.collapsed }) else { continue }
-            let top = members.first(where: { $0.1.top })?.0 ?? members[0].0
-            for (id, _) in members where id != top { out.insert(id) }
-        }
+        for s in members(items) where s.collapsed { out.formUnion(s.ids.dropFirst()) }
         return out
     }
 
     /// Each photo's place in its stack: (1-based position with the top first, count). Photos alone
     /// in a "stack" (the others removed) count as unstacked.
     public static func positions<ID: Hashable>(_ items: [(id: ID, stack: PhotoStack?)]) -> [ID: (index: Int, count: Int)] {
-        var byStack: [String: [(ID, PhotoStack)]] = [:]
-        for (id, s) in items { if let s { byStack[s.id, default: []].append((id, s)) } }
         var out: [ID: (Int, Int)] = [:]
-        for (_, members) in byStack where members.count > 1 {
-            let ordered = members.filter { $0.1.top } + members.filter { !$0.1.top }
-            for (i, m) in ordered.enumerated() { out[m.0] = (i + 1, ordered.count) }
-        }
+        for s in members(items) { for (i, id) in s.ids.enumerated() { out[id] = (i + 1, s.ids.count) } }
         return out
     }
 }

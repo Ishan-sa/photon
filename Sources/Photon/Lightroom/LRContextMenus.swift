@@ -108,6 +108,7 @@ enum LRContextMenu {
             .divider,
         ]
         items += ratingFlagLabel(m, prepare: p)
+        let stacked = m.canStack ? m.stackPositions[item.id] : nil
         items += [
             .action("Add Keywords…  (⌘K)") { p(); m.keywordSheet = .add },
             .action("Edit Keywords…  (⇧⌘K)") { p(); m.keywordSheet = .edit },
@@ -121,12 +122,20 @@ enum LRContextMenu {
             CollectionsMenus.goTo(m, item),
             .divider,
             .menu("Stacking", [
-                .action("Group into Stack  (⌘G)", enabled: count > 1) { p(); m.groupIntoStack() },
-                .action("Unstack  (⇧⌘G)", enabled: meta.stack != nil) { p(); m.unstack() },
-                .action("Collapse / Expand Stack  (S)", enabled: meta.stack != nil) { p(); m.toggleStackCollapsed() },
-                .action("Collapse All Stacks") { p(); m.foldAllStacks(true) },
-                .action("Expand All Stacks") { p(); m.foldAllStacks(false) },
-                .action("Auto-Stack by Capture Time…", enabled: m.items.count > 1) { p(); m.openAutoStack() },
+                .action("Group into Stack  (⌘G)", enabled: m.canStack && count > 1) { p(); m.stack(.group) },
+                .action("Unstack  (⇧⌘G)", enabled: stacked != nil) { p(); m.stack(.unstack) },
+                .action("Remove from Stack", enabled: stacked != nil) { p(); m.stack(.remove) },
+                .action("Split Stack", enabled: (stacked?.index ?? 1) > 1 || (count > 1 && m.canStack(.split))) { p(); m.stack(.split) },
+                .divider,
+                .action("Collapse / Expand Stack  (S)", enabled: stacked != nil) { p(); m.stack(.toggle) },
+                .action("Collapse All Stacks", enabled: m.canStack(.collapseAll)) { p(); m.stack(.collapseAll) },
+                .action("Expand All Stacks", enabled: m.canStack(.expandAll)) { p(); m.stack(.expandAll) },
+                .divider,
+                .action("Move to Top of Stack  (⇧S)", enabled: (stacked?.index ?? 1) > 1) { p(); m.stack(.moveToTop) },
+                .action("Move Up in Stack  (⇧[)", enabled: (stacked?.index ?? 1) > 1) { p(); m.stack(.moveUp) },
+                .action("Move Down in Stack  (⇧])", enabled: stacked.map { $0.index < $0.count } ?? false) { p(); m.stack(.moveDown) },
+                .divider,
+                .action("Auto-Stack by Capture Time…", enabled: m.canStack && m.items.count > 1) { p(); m.openAutoStack() },
             ]),
             gps(m, item, prepare: p, count: count),
             .action("Create Virtual Copy  (⌘')") { p(); m.whenSourceReady { m.createVirtualCopy() } },

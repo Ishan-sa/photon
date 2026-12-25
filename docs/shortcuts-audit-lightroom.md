@@ -74,6 +74,8 @@ action has a key.
 | ⌘' | Create virtual copy | wrong (Show Grid; virtual copy was ⌥⌘V) | fixed (Loupe grid moved to ⌥⌘O, Lightroom's) |
 | ⌘G / ⇧⌘G | Group into stack / unstack | missing | **new feature**: stacks in library metadata, the current photo on top, collapsed; "2 of 3" badges in Grid and filmstrip |
 | S | Collapse/expand stack | wrong (Clone Stamp) | **new feature**: a collapsed stack shows only its top photo |
+| ⇧S | Move to top of stack | missing | **new feature** |
+| ⇧[ / ⇧] | Move up / down in stack | wrong (rated and moved on) | **new feature** |
 | ⌘R | Show in Finder | missing | fixed |
 | ⌘S | Save metadata to file | missing | fixed: writes the `.xmp` beside the photo |
 | ⌃⌥I | Enhance… | missing | **new feature**: Photo ▸ Enhance… dialog (Denoise with Amount, Raw Details, Super Resolution, Create Stack, estimated time, 100 % preview loupe); writes `-Enhanced-NR.dng` and friends beside the original, stacked; models installed separately (scripts/enhance-models/install.sh) |

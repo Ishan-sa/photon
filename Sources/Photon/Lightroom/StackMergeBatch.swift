@@ -16,14 +16,14 @@ import SwiftUI
     @ObservationIgnored private var busy: Set<String> = []
 
     static func photos(_ model: LibraryModel) -> [StackMerge.Photo] {
-        model.items.map { StackMerge.Photo(item: $0, stack: model.metadata($0.id).stack) }
+        model.items.map { StackMerge.Photo(item: $0, stack: model.stack($0.id)) }
     }
 
     /// The stacks the selection means: folded ones, and open ones selected whole (some photos of an
     /// open stack are just those photos).
     static func stacks(selectedIn model: LibraryModel) -> [StackMerge.Job] {
         StackMerge.jobs(selected: model.selection, photos: photos(model)).filter { j in
-            j.members.allSatisfy(model.selection.contains) || j.members.contains { model.metadata($0).stack?.collapsed == true }
+            j.members.allSatisfy(model.selection.contains) || j.members.contains { model.stack($0)?.collapsed == true }
         }
     }
 
@@ -68,7 +68,7 @@ import SwiftUI
         guard let out = r.output else { return }
         if model.isChanging { model.afterGesture.append { [weak self, weak model] in if let model { self?.show(r, model: model) } }; return }
         PhotoMergeController.shared.lastOutput = out
-        guard model.join([(PhotoItem(master: out), r.job.sources[0])], select: false) else { return }
+        guard model.join([(PhotoItem(master: out), r.job.sources[0])], select: false, under: r.job.sources) else { return }
         let below = model.items.compactMap { item -> (PhotoItem, LibraryMetadata)? in
             var m = model.metadata(item.id)
             guard item.master != out, m.stack?.id == r.job.id, m.stack?.top == true else { return nil }

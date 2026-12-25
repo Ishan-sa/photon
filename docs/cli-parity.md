@@ -234,7 +234,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Save Metadata to File · Read Metadata from File | `save_xmp` `read_xmp` | |
 | Enable Painting | `photon_keywords` `photon_label` `photon_flag` `photon_rate` `rotate` `photon_quick_collection` | The Painter puts the same marks, preset or turn on each photo it crosses: give the tool those photos. A preset is `apply_preset`, a collection `collections` |
 | Create Keyword Tag… · Create Keyword Tag Inside “%”… · Edit Keyword Tag… · Move to Top of List · Delete… · Show Photos with this Keyword · Purge Unused Keywords · Import Keywords… · Export Keywords… | `photon_keyword_list` | |
-| Group into Stack · Unstack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `collapse` and `expand` take the photos: all of a folder's for the last two |
+| Group into Stack · Unstack · Remove from Stack · Split Stack · Move to Top of Stack · Move Up in Stack · Move Down in Stack · Collapse / Expand Stack · Collapse All Stacks · Expand All Stacks | `photon_stack` | `mode`; `collection` for a collection's own stacks. `collapse` and `expand` take the photos: all of a folder's for the last two |
 | Auto-Stack by Capture Time… · Stack | `photon_auto_stack` | `by`: time or bracket; `dry_run` gives the counts the dialog shows |
 | Add to Quick Collection · Remove from Quick Collection | `photon_quick_collection` | |
 | Save Quick Collection… · Clear Quick Collection · Show Quick Collection | `photon_quick_collection_all` | |

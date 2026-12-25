@@ -10,7 +10,7 @@ extension LibraryModel {
         _ = items.count; _ = librarySort; _ = userOrder.count
         catalog.touchVisibleInputs()
         if let m = visibleMemo, m.model == listRevision, m.catalog == catalog.revision { return m.items }
-        let shown = sorted(catalog.visible(items))
+        let shown = arranged(catalog.visible(items))
         visibleMemo = (listRevision, catalog.revision, shown)
         return shown
     }

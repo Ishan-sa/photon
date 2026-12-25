@@ -171,6 +171,8 @@ enum CollectionTools {
                 var o = json(c, lib).object ?? [:]
                 o["photos"] = .array(items.map { .string($0.id.path) })
                 o["missing"] = .number(Double(c.photos.count - items.count))
+                let stacks = StackLayout.members(c.photos.map { ($0, c.stacks[$0]) })
+                if !stacks.isEmpty { o["stacks"] = .array(stacks.map { .object(["photos": .array($0.ids.map { .string($0) }), "collapsed": .bool($0.collapsed)]) }) }
                 return ToolOutput(.object(o))
             case "locate":
                 guard let to = try a.optString("to") else { throw AgentError.badArgument("Say where the photos are now with --to: a missing photo's file, or a folder to look in.") }

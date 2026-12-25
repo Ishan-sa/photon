@@ -8,9 +8,9 @@ import PhotonCore
 @MainActor @Observable
 final class LibraryCollections {
     /// What the panel shows (read from and saved to the library folder).
-    private(set) var lib: CollectionLibrary
+    private(set) var lib: CollectionLibrary { didSet { tellStacks() } }
     /// The collection (or smart collection) being shown as the source; nil: a folder or photos.
-    private(set) var active: UUID?
+    private(set) var active: UUID? { didSet { tellStacks() } }
     /// Sets folded shut in the panel.
     var collapsedSets: Set<UUID> = []
     /// The panel's filter field.
@@ -47,6 +47,8 @@ final class LibraryCollections {
     var shownPublished: UUID? { active != nil && active == published ? published : nil }
     /// The Keyword List panel's counts are worked out with the smart collections'.
     @ObservationIgnored weak var keywords: LibraryKeywords?
+    /// Whose photos show the active collection's stacks.
+    @ObservationIgnored weak var catalog: LibraryCatalog? { didSet { tellStacks() } }
     @ObservationIgnored private var refreshed = Date.distantPast
     @ObservationIgnored private var marksSeen = -1
 
@@ -70,6 +72,13 @@ final class LibraryCollections {
 
     var activeCollection: PhotoCollection? { active.flatMap { lib[$0] } }
     var target: PhotoCollection? { lib.targetCollection }
+
+    /// Photos can be stacked in a folder and in a collection; a smart collection, a keyword's photos and a published folder have no stacks.
+    var canStack: Bool { active == nil || activeCollection?.kind == .collection }
+
+    private func tellStacks() {
+        catalog?.collectionStacks = active == nil ? nil : activeCollection.flatMap { $0.kind == .collection ? $0.stacks : nil } ?? [:]
+    }
     var sets: [PhotoCollection] { lib.collections.filter { $0.kind == .set }.sorted { lib.path(of: $0.id).localizedStandardCompare(lib.path(of: $1.id)) == .orderedAscending } }
 
     func path(_ id: UUID) -> String { lib.path(of: id) }

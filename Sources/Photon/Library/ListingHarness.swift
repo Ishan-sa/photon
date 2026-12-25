@@ -137,9 +137,9 @@ enum ExportHarness {
         check(m.visibleItems.count == Self.rooms * 3, "one Undo takes all of it back")
         m.redoLast()
         check(m.visibleItems.count == Self.rooms, "and Redo makes it again")
-        m.foldAllStacks(false)
+        m.stack(.expandAll)
         check(m.visibleItems.count == Self.rooms * 3, "Expand All Stacks")
-        m.foldAllStacks(true)
+        m.stack(.collapseAll)
         check(m.visibleItems.count == Self.rooms, "Collapse All Stacks")
         snap("stacked-grid")
     }
@@ -237,7 +237,7 @@ enum ExportHarness {
         for k in 1...Self.rooms {
             let ids = (1...3).compactMap { item("DSC0\(k)-\($0).jpg")?.id }
             m.select(ids[0]); m.selection = Set(ids)
-            m.groupIntoStack()
+            m.stack(.group)
         }
         m.selection = Set(m.visibleItems.prefix(2).map(\.id))
         merge.open(.hdr, model: m)

@@ -126,6 +126,7 @@ final class LibraryModel {
 
     init() {
         keywords.catalog = catalog
+        collections.catalog = catalog
         PhotoDepths.asksInBackground = true
         depthObserver = NotificationCenter.default.addObserver(forName: PhotoDepths.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.depthRevision += 1 }
@@ -504,7 +505,7 @@ final class LibraryModel {
     /// title, sort and User Order), and a collection being shown takes them in, as in Lightroom.
     /// False, and nothing changes, when the photos they were made from aren't open any more.
     @discardableResult
-    func join(_ made: [(photo: PhotoItem, source: URL)], select: Bool = true) -> Bool {
+    func join(_ made: [(photo: PhotoItem, source: URL)], select: Bool = true, under: [URL]? = nil) -> Bool {
         func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
         let open = Set(items.map { key($0.master) })
         guard !made.isEmpty, made.contains(where: { open.contains(key($0.source)) }) else { return false }
@@ -513,6 +514,9 @@ final class LibraryModel {
             else { collections.include(made.map(\.photo), model: self) }
         }
         add(made.map(\.photo), besides: Dictionary(made.map { (key($0.photo.id), key($0.source)) }, uniquingKeysWith: { a, _ in a }), select: select)
+        if collections.activeCollection?.kind == .collection {
+            for m in made where under != nil || Sidecar.metadata(for: m.photo.id)?.stack != nil { stackInCollection(m.photo.id, over: under ?? [m.source]) }
+        }
         return true
     }
 
@@ -1162,7 +1166,7 @@ final class LibraryModel {
     /// Changes that aren't just the current photo's develop settings: ratings, flags, labels,
     /// keywords and stacks, and settings put on several photos at once.
     private struct LibraryStep {
-        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]); case keywords(KeywordStep); indirect case several([Change]) }
+        enum Change { case marks([(item: PhotoItem, before: LibraryMetadata, after: LibraryMetadata)]); case settings([URL]); case keywords(KeywordStep); case stacks(UUID, [(id: URL, before: PhotoStack?, after: PhotoStack?)]); indirect case several([Change]) }
         let stamp: Int, name: String, change: Change
     }
     private var libraryUndo: [LibraryStep] = []
@@ -1251,6 +1255,13 @@ final class LibraryModel {
         libraryUndo.append(LibraryStep(stamp: stepCount, name: step.name, change: .keywords(step)))
     }
 
+    /// A change to a collection's own stacks as one step.
+    func addStackStep(_ name: String, in collection: UUID, _ list: [(id: URL, before: PhotoStack?, after: PhotoStack?)]) {
+        stepCount += 1
+        libraryRedo = []
+        libraryUndo.append(LibraryStep(stamp: stepCount, name: name, change: .stacks(collection, list)))
+    }
+
     /// The settings of the module that's open, when it has some of its own to undo.
     private var moduleSteps: (any ModuleUndoing)? {
         switch module {
@@ -1322,6 +1333,8 @@ final class LibraryModel {
             return !new.isEmpty
         case .several(let list):
             return list.map { take(LibraryStep(stamp: step.stamp, name: step.name, change: $0), back: back) }.contains(true)
+        case .stacks(let c, let list):
+            return takeStacks(list, in: c, back: back)
         case .keywords(let k):
             let order = visibleItems.map(\.id)
             keywords.put(k, back: back, model: self)

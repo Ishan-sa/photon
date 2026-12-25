@@ -352,13 +352,20 @@ struct StudioCommands: Commands {
             Button("Edit Keywords…") { model.keywordSheet = .edit }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(model.current == nil)
             Menu("Keyword List") { KeywordListMenu(model: model) }
             Menu("Stacking") {
-                Button("Group into Stack") { model.groupIntoStack() }.keyboardShortcut("g").disabled(model.selection.count < 2)
-                Button("Unstack") { model.unstack() }.keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Collapse / Expand Stack  (S)") { model.toggleStackCollapsed() }
-                Button("Collapse All Stacks") { model.foldAllStacks(true) }
-                Button("Expand All Stacks") { model.foldAllStacks(false) }
+                Button("Group into Stack") { model.stack(.group) }.keyboardShortcut("g").disabled(!model.canStack(.group))
+                Button("Unstack") { model.stack(.unstack) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(!model.canStack(.unstack))
+                Button("Remove from Stack") { model.stack(.remove) }.disabled(!model.canStack(.remove))
+                Button("Split Stack") { model.stack(.split) }.disabled(!model.canStack(.split))
                 Divider()
-                Button("Auto-Stack by Capture Time…") { model.openAutoStack() }.disabled(model.items.count < 2)
+                Button("Collapse / Expand Stack  (S)") { model.stack(.toggle) }.disabled(!model.canStack(.toggle))
+                Button("Collapse All Stacks") { model.stack(.collapseAll) }.disabled(!model.canStack(.collapseAll))
+                Button("Expand All Stacks") { model.stack(.expandAll) }.disabled(!model.canStack(.expandAll))
+                Divider()
+                Button("Move to Top of Stack  (⇧S)") { model.stack(.moveToTop) }.disabled(!model.canStack(.moveToTop))
+                Button("Move Up in Stack  (⇧[)") { model.stack(.moveUp) }.disabled(!model.canStack(.moveUp))
+                Button("Move Down in Stack  (⇧])") { model.stack(.moveDown) }.disabled(!model.canStack(.moveDown))
+                Divider()
+                Button("Auto-Stack by Capture Time…") { model.openAutoStack() }.disabled(!model.canStack || model.items.count < 2)
             }
             Button("Remove Photo…  (Delete)") { model.confirmRemovePhotos() }.disabled(model.current == nil)
             Divider()
@@ -662,6 +669,7 @@ enum Debug {
             await KeywordsHarness.run(a, model: model)          // --lr-kw-* (Library/KeywordsHarness.swift)
             await CollectionsHarness.run(a, model: model)       // --lr-col-* (Library/CollectionsHarness.swift)
             await PublishHarness.run(a, model: model)          // --lr-publish-suite (Library/PublishHarness.swift)
+            await StacksHarness.run(a, model: model)           // --lr-stacks-suite (Library/StacksHarness.swift)
             await MapHarness.run(a, model: model)              // --lr-map-suite (Map/)
             await SlideshowHarness.run(a, model: model)        // --lr-slideshow-suite (Slideshow/)
             await PrintHarness.run(a, model: model)            // --lr-print-suite (Print/)

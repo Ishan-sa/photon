@@ -74,6 +74,8 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌘' | Create virtual copy |
 | ⌘G / ⇧⌘G | Group into stack / unstack |
 | S | Collapse/expand stack |
+| ⇧S | Move to top of stack |
+| ⇧[ / ⇧] | Move up / down in stack |
 | ⌘R | Show in Finder |
 | ⌘S | Save metadata to file |
 | ⌃⌥I | Enhance… (Denoise, Raw Details, Super Resolution) |

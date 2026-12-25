@@ -36,7 +36,10 @@ final class LibraryCatalog {
     /// How keywords nest: the filter's text and the smart collection being shown find a photo by the
     /// keywords its own are inside (LibraryKeywords sets it).
     @ObservationIgnored var keywordChains = KeywordChains() { didSet { if keywordChains != oldValue { revision &+= 1; filterToken &+= 1 } } }
-    /// Bumped with `collectionFilter` and `keywordChains`, for views to be told.
+    /// The stacks of the collection being shown, by the photos' keys: it has its own, and a smart collection or a
+    /// published folder has none, as in Lightroom. Nil: the folder's, kept with each photo (LibraryCollections sets it).
+    @ObservationIgnored var collectionStacks: [String: PhotoStack]? { didSet { if collectionStacks != oldValue { revision &+= 1; filterToken &+= 1 } } }
+    /// Bumped with `collectionFilter`, `keywordChains` and `collectionStacks`, for views to be told.
     private(set) var filterToken = 0
     /// Set by Export Picks so the Export sheet starts on the selected photos even when there's one.
     @ObservationIgnored var exportSelected = false
@@ -51,6 +54,11 @@ final class LibraryCatalog {
     @ObservationIgnored private var xmpToken = 0
 
     func metadata(_ id: URL) -> LibraryMetadata { own[id] ?? xmp[id] ?? LibraryMetadata() }
+    /// The stack the photo is in where it's being shown.
+    func stack(_ id: URL) -> PhotoStack? {
+        guard let s = collectionStacks else { return metadata(id).stack }
+        return s.isEmpty ? nil : s[CollectionLibrary.key(id)]
+    }
     /// What's been read or saved for the photo (nil: nothing yet, or its XMP is still being read).
     func knownMetadata(_ id: URL) -> LibraryMetadata? { own[id] ?? xmp[id] }
 
@@ -64,7 +72,7 @@ final class LibraryCatalog {
         if showingQuickCollection { shown = shown.filter { metadata($0.id).quick } }
         if let f = collectionFilter { shown = shown.filter { f($0, metadata($0.id)) } }
         if isFiltering { shown = shown.filter { filter.matches($0, metadata($0.id), keywords: keywordChains) } }
-        let stacked = items.map { (id: $0.id, stack: metadata($0.id).stack) }
+        let stacked = items.map { (id: $0.id, stack: stack($0.id)) }
         if stacked.contains(where: { $0.stack != nil }) {
             let hidden = StackLayout.hidden(stacked)
             if !hidden.isEmpty { shown = shown.filter { !hidden.contains($0.id) } }
@@ -74,7 +82,7 @@ final class LibraryCatalog {
 
     /// "2 of 3" for a photo in a stack.
     func stackPositions(_ items: [PhotoItem]) -> [URL: (index: Int, count: Int)] {
-        StackLayout.positions(items.map { (id: $0.id, stack: metadata($0.id).stack) })
+        StackLayout.positions(items.map { (id: $0.id, stack: stack($0.id)) })
     }
 
     /// Photos in the Quick Collection.

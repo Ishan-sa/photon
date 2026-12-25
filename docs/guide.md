@@ -51,11 +51,11 @@ Two files count as the same photo only when every byte is the same. If another p
 
 **File ▸ Import from Lightroom Catalog…** brings a Lightroom Classic catalog over. It finds the catalogs on your Mac by itself (or **Choose Catalog…**), reads one from a private copy, and shows what it holds before anything is changed. Neither the catalog nor your photos are ever written to.
 
-- **Into Photon's library:** collections and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
+- **Into Photon's library:** collections, with the stacks made in them, and collection sets, smart collections, the Keyword List with its nesting and synonyms, and the folders smart collections look in.
 - **Publish services:** one that publishes to a hard drive goes on in Photon with the same folder, export settings, published folders and sets. A photo Lightroom has published stays published if its file is there; the others are new photos to publish. Photon's export isn't Lightroom's to the last setting (a watermark and file names of your own don't come over), so look at **Edit Settings…** before the first Publish. Services for websites and plug-ins come as plain collections in a set with the service's name; their sign-ins are never read.
-- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, named faces with their regions, virtual copies, snapshots and stacks; video clips with their trim and poster frame. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
+- **With the photos:** develop settings with crops, masks and healing spots, stars, flags, labels, keywords, titles, captions, copyright, locations, named faces with their regions, virtual copies, snapshots and the folders' stacks; video clips with their trim and poster frame. Photon keeps these in a small `.photon.json` file next to each photo, so they come over only when you tick **Write a small file beside each photo**. The window says how many files that would be, and in how many folders.
 - **Not Found:** folders that moved, or are on a drive that isn't connected. **Locate…** says where one is now (others that moved along with it are found too), or connect the drive and import again later.
-- **Won't Come Across** lists what stays in Lightroom, by name with counts: history steps, stacks inside collections, faces nobody named (People finds them again) and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
+- **Won't Come Across** lists what stays in Lightroom, by name with counts: history steps, faces nobody named (People finds them again) and so on. A few of them Photon has too but can't read from a catalog (Point Color, Guided Upright, Color Range masks, the Remove tool's areas): set those again in Photon. Lightroom's process versions 1 and 2 and some settings are worked out again and listed under **May Look a Little Different**.
 - **Importing again** adds what's new in Lightroom. A photo you've edited in Photon since keeps Photon's edit, and what you deleted in Photon stays deleted.
 
 Photos you never edited start as Photon's do; **Lightroom's starting settings for photos you never edited** gives them Lightroom's sharpening and colour noise reduction instead.
@@ -289,6 +289,11 @@ Photon doesn't upload galleries.
 - **Reference View:** a fixed reference photo beside the one you're editing. Drag one from the filmstrip onto it.
 - **Compare:** the current photo and a candidate; ← → step the candidate, with Swap and Make Select.
 - **Survey (N):** all selected photos in a grid.
+- **Stacks:** Photo ▸ Stacking, or the right-click menu, puts photos together under one.
+  - ⌘G stacks the selected photos with the current one on top, and ⇧⌘G takes the stack apart. S folds or opens it.
+  - In an open stack, ⇧S puts the photo on top, ⇧[ and ⇧] move it up or down, and you can drag it to its place.
+  - *Remove from Stack* takes the selected photos out. *Split Stack* makes a stack of their own from them; with one photo selected, those below it go along.
+  - A collection has its own stacks, apart from the folder's. Smart collections and published folders have none, as in Lightroom.
 - **Virtual copies:** Photo ▸ Create Virtual Copy (⌥⌘V) adds a second, independent edit of the same photo to the filmstrip. Each copy has its own sidecar and exports as `name-copy-1`.
 - **Soft proofing:** View ▸ Soft Proofing (⌥⌘P) shows how the photo will look in sRGB, Display P3, Adobe RGB or a printer's ICC profile, with Perceptual or Relative intent, paper and ink simulation, and a magenta gamut warning.
 

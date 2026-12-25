@@ -123,17 +123,20 @@ public enum StackMerge {
 
     /// The result on top of the stack, which stays folded or open as it was.
     static func putOnTop(_ made: URL, of job: Job) throws {
-        var open = true
+        var open = true, there = false
         for u in job.members {
             try FileLock.hold(Sidecar.url(for: u)) {
                 var m = LibraryMetadataXMP.shown(for: u)
                 if m.stack?.collapsed == true { open = false }
                 // a photo taken out of the stack meanwhile stays out
-                guard let s = m.stack, s.id == job.id, s.top else { return }
+                guard let s = m.stack, s.id == job.id else { return }
+                there = true
+                guard s.top else { return }
                 m.stack?.top = false
                 try Sidecar.saveMetadata(m, for: u)
             }
         }
+        guard there else { return }                                                     // a collection's stack: only the collection has it
         try FileLock.hold(Sidecar.url(for: made)) {
             var m = LibraryMetadataXMP.shown(for: made)
             m.stack = PhotoStack(id: job.id, top: true, collapsed: !open)

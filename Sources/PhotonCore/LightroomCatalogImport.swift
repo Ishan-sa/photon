@@ -73,7 +73,12 @@ struct LightroomLedger: Codable {
         var copy: Int?
         var snapshots: [String]?
     }
-    struct Collection: Codable { var id: UUID; var photos: [String] = [] }
+    struct Collection: Codable {
+        var id: UUID
+        var photos: [String] = []
+        /// The stacks in it that came.
+        var stacks: [String]?
+    }
     struct Catalog: Codable {
         var photos: [String: Photo] = [:], collections: [String: Collection] = [:], keywords: Set<String> = []
         /// Publish services and their folders.
@@ -247,7 +252,7 @@ public final class LightroomImporter {
             for s in catalog.stacks {
                 let there = s.photos.filter { id in places[id] != nil }
                 guard there.count > 1 else { continue }
-                for (i, p) in there.enumerated() { stacks[p] = PhotoStack(id: "lr-" + s.key, top: i == 0, collapsed: s.collapsed) }
+                for (i, p) in there.enumerated() { stacks[p] = PhotoStack(id: "lr-" + s.key, top: i == 0, collapsed: s.collapsed, place: i) }
             }
         }
         // the numbers virtual copies have already
@@ -563,7 +568,21 @@ public final class LightroomImporter {
             let new = byPhoto.filter { had.insert(CollectionLibrary.key($0.1)).inserted }.map(\.1)
             report.collectionPhotos += (try? lib.add(new, to: id)) ?? 0
             known.photos += new.map(CollectionLibrary.key)
+            if options.stacks { stacks(of: c, in: id, &lib, &known) }
             ledger.collections[String(c.id)] = known
+        }
+    }
+
+    /// A collection's own stacks, each once: one taken apart in Photon since stays so, and a photo already stacked there too.
+    private func stacks(of c: LightroomCatalog.Collection, in id: UUID, _ lib: inout CollectionLibrary, _ known: inout LightroomLedger.Collection) {
+        guard !c.stacks.isEmpty, let here = lib[id] else { return }
+        let inIt = Set(here.photos), had = Set(known.stacks ?? [])
+        for s in c.stacks where !had.contains(s.key) {
+            let there = s.photos.compactMap { places[$0] }.filter { let k = CollectionLibrary.key($0); return inIt.contains(k) && here.stacks[k] == nil }
+            guard there.count > 1 else { continue }
+            try? lib.setStacks(there.enumerated().map { ($1, PhotoStack(id: "lr-" + s.key, top: $0 == 0, collapsed: s.collapsed, place: $0)) }, in: id)
+            known.stacks = (known.stacks ?? []) + [s.key]
+            report.stacks += 1
         }
     }
 
@@ -572,7 +591,7 @@ public final class LightroomImporter {
         let x = catalog.extras
         if x.historySteps > 0 { dropped["History steps", default: 0] += x.historySteps }
         if x.publishedCollections > 0, !options.publishServices { dropped["Published collections", default: 0] += x.publishedCollections }
-        if x.collectionStacks > 0 { dropped["Stacks inside collections", default: 0] += x.collectionStacks }
+        if x.collectionStacks > 0 { dropped["Stacks inside the Quick Collection and published collections", default: 0] += x.collectionStacks }
         let left = x.faces - catalog.faces.values.reduce(0) { $0 + $1.count }
         if left > 0 { dropped["Faces without a name (People finds them again)", default: 0] += left }
         if !options.writeSidecars, options.collections || options.publishServices {

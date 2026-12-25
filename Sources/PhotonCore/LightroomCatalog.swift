@@ -73,6 +73,8 @@ public final class LightroomCatalog: @unchecked Sendable {
         public var photos: [Int64]
         /// A smart collection's rules (Lightroom's table).
         public var rules: String?
+        /// Its own stacks: Lightroom shows them only here.
+        public var stacks: [Stack] = []
     }
 
     public struct Keyword: Sendable, Identifiable {
@@ -203,6 +205,12 @@ public final class LightroomCatalog: @unchecked Sendable {
         }
         // (stable: photos without a place of their own stay as they were added)
         for (_, o) in order.enumerated().sorted(by: { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }) { members[o.c, default: []].append(o.p) }
+        var held: [Int64: [(Int64, Double)]] = [:], stacksIn: [Int64: [Stack]] = [:]
+        try db.read("AgLibraryCollectionStackImage", ["stack", "image", "position"]) { r in if let s = r.int(0), let i = r.int(1) { held[s, default: []].append((i, r.number(2) ?? .infinity)) } }
+        try db.read("AgLibraryCollectionStack", ["id_local", "id_global", "collapsed", "collection"], "ORDER BY id_local") { r in
+            guard let id = r.int(0), let c = r.int(3), let p = held[id], p.count > 1 else { return }
+            stacksIn[c, default: []].append(Stack(key: r.text(1) ?? String(id), collapsed: r.bool(2), photos: p.sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map(\.0)))
+        }
         var rules: [Int64: String] = [:]
         try db.read("AgLibraryCollectionContent", ["collection", "content", "owningModule"]) { r in
             if let c = r.int(0), r.text(2) == "ag.library.smart_collection" { rules[c] = r.unpacked(1) }
@@ -219,7 +227,7 @@ public final class LightroomCatalog: @unchecked Sendable {
             // the unsaved slideshow and the like are Lightroom's own scratch paper
             if system, k != .quick { return }
             if k == .quick, name.lowercased() != "quick collection" { return }
-            collections.append(Collection(id: id, name: name, kind: k, parent: r.int(3), photos: members[id] ?? [], rules: rules[id]))
+            collections.append(Collection(id: id, name: name, kind: k, parent: r.int(3), photos: members[id] ?? [], rules: rules[id], stacks: stacksIn[id] ?? []))
         }
         self.collections = collections
         publishServices = try Self.publishServices(db)
@@ -279,7 +287,7 @@ public final class LightroomCatalog: @unchecked Sendable {
         self.faces = faces
         extras = Extras(historySteps: db.count("Adobe_libraryImageDevelopHistoryStep"),
                         publishedCollections: db.count("AgLibraryPublishedCollection", db.has("AgLibraryPublishedCollection", "creationId") ? "WHERE creationId NOT LIKE '%group%' AND creationId NOT LIKE '%.service.connection'" : ""),
-                        collectionStacks: db.count("AgLibraryCollectionStack"), faces: db.count("AgLibraryFace"))
+                        collectionStacks: stacksIn.values.joined().count - collections.reduce(0) { $0 + ($1.kind == .quick ? 0 : $1.stacks.count) }, faces: db.count("AgLibraryFace"))
     }
 
     // MARK: Photo by photo

@@ -110,7 +110,7 @@ public enum LRAction: String, CaseIterable, Sendable {
     case quickCollection, showQuickCollection
     case saveQuickCollection, clearQuickCollection, quickCollectionTarget, newCollection
     // selection and library
-    case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, showInFinder, saveMetadata, find, filterBar
+    case selectAll, selectNone, virtualCopy, groupStack, unstack, toggleStack, stackTop, stackUp, stackDown, showInFinder, saveMetadata, find, filterBar
     case toggleFilters, addKeywords, editKeywords, rotateLeft, rotateRight, importPhotos, removePhoto
     case enhance
     case triggerCapture, toggleTetherBar, newShot
@@ -241,7 +241,7 @@ public enum LRShortcuts {
 
             // Rating, flags, labels (LibraryEdit.forKey has the meaning of each)
             LRRow("0–5", "Rating none–5 stars", .rating, digits(0...5)),
-            LRRow("] / [", "Increase / decrease rating", .rating, [lib(LRKey(K.rightBracket)), lib(LRKey(K.leftBracket))]),
+            LRRow("] / [", "Increase / decrease rating", .rating, [b(LRKey(K.rightBracket), .libraryKey), b(LRKey(K.leftBracket), .libraryKey)]),
             LRRow("P", "Pick", .rating, [lib(LRKey(K.p))]),
             LRRow("X", "Reject", .rating, [lib(LRKey(K.x))]),
             LRRow("U", "Unflag", .rating, [lib(LRKey(K.u))]),
@@ -264,6 +264,8 @@ public enum LRShortcuts {
             LRRow("⌘G / ⇧⌘G", "Group into stack / unstack", .library,
                   [b(.cmd(K.g), .groupStack), b(LRKey(K.g, command: true, shift: true), .unstack)]),
             LRRow("S", "Collapse/expand stack", .library, [b(LRKey(K.s), .toggleStack)]),
+            LRRow("⇧S", "Move to top of stack", .library, [b(.shift(K.s), .stackTop)]),
+            LRRow("⇧[ / ⇧]", "Move up / down in stack", .library, [b(.shift(K.leftBracket), .stackUp), b(.shift(K.rightBracket), .stackDown)]),
             LRRow("⌘R", "Show in Finder", .library, [b(.cmd(K.r), .showInFinder)]),
             LRRow("⌘S", "Save metadata to file", .library, [b(.cmd(K.s), .saveMetadata)]),
             LRRow("⌃⌥I", "Enhance… (Denoise, Raw Details, Super Resolution)", .library, [b(LRKey(K.i, option: true, control: true), .enhance)]),

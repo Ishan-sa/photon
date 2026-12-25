@@ -178,67 +178,13 @@ extension LibraryModel {
         select(target.id)
     }
 
-    // MARK: Quick Collection, stacks, keywords
+    // MARK: Quick Collection
 
     /// ⌘B: the Quick Collection, or back to every photo.
     func toggleShowQuickCollection() {
         catalog.showingQuickCollection.toggle()
         keepCurrentVisible()
         catalog.showToast(catalog.showingQuickCollection ? "Quick Collection (\(quickCount))" : "All Photographs")
-    }
-
-    /// The selected photos the filter shows (or the current one), as ⌘G and the like act on.
-    private var stackTargets: [PhotoItem] {
-        let sel = items.filter { selection.contains($0.id) }
-        return sel.isEmpty ? [current].compactMap { $0 } : sel
-    }
-
-    /// ⌘G: the selected photos become one collapsed stack, the current photo on top.
-    func groupIntoStack() {
-        let targets = stackTargets
-        guard targets.count > 1 else { NSSound.beep(); catalog.showToast("Select two or more photos to stack"); return }
-        let id = UUID().uuidString
-        let top = targets.contains(where: { $0.id == currentID }) ? currentID : targets.first?.id
-        let list = targets.map { item -> (PhotoItem, LibraryMetadata) in
-            var m = metadata(item.id)
-            m.stack = PhotoStack(id: id, top: item.id == top, collapsed: true)
-            return (item, m)
-        }
-        if let f = changeMarks(list, name: "Group into Stack") { alert = f }
-        if let top { select(top) }
-        keepCurrentVisible()
-        catalog.showToast("Grouped \(targets.count) photos into a stack")
-    }
-
-    /// ⇧⌘G: the stacks of the selected photos come apart.
-    func unstack() {
-        let ids = Set(stackTargets.compactMap { metadata($0.id).stack?.id })
-        guard !ids.isEmpty else { NSSound.beep(); return }
-        let list = items.compactMap { item -> (PhotoItem, LibraryMetadata)? in
-            guard let s = metadata(item.id).stack, ids.contains(s.id) else { return nil }
-            var m = metadata(item.id)
-            m.stack = nil
-            return (item, m)
-        }
-        if let f = changeMarks(list, name: "Unstack") { alert = f }
-        catalog.showToast("Unstacked \(list.count) photos")
-    }
-
-    /// S: the current photo's stack folds to its top photo, or opens.
-    func toggleStackCollapsed() {
-        guard let cur = current, let s = metadata(cur.id).stack else { NSSound.beep(); return }
-        let members = items.filter { metadata($0.id).stack?.id == s.id }
-        guard members.count > 1 else { NSSound.beep(); return }
-        let collapse = !s.collapsed
-        let list = members.map { item -> (PhotoItem, LibraryMetadata) in
-            var m = metadata(item.id)
-            m.stack?.collapsed = collapse
-            return (item, m)
-        }
-        if let f = catalog.set(list) { alert = f }
-        if collapse, let top = members.first(where: { metadata($0.id).stack?.top == true }) ?? members.first { select(top.id) }
-        keepCurrentVisible()
-        catalog.showToast(collapse ? "Stack collapsed" : "Stack expanded (\(members.count) photos)")
     }
 
     // MARK: Library commands

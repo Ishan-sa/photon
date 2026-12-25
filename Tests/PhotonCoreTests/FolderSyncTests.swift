@@ -766,6 +766,29 @@ final class SyncWorld {
 
     // MARK: Library
 
+    /// A collection's own stacks go to the other Mac, change there and come back, and come apart.
+    @Test func stacksInACollection() throws {
+        let w = SyncWorld(), names = ["x.jpg", "y.jpg", "z.jpg"]
+        for n in names { w.put(n) }
+        try w.a.collections.update { l in _ = try l.create("Best", kind: .collection, photos: names.map { w.a.photo($0) }) }
+        try w.on(); try w.settle()
+        func piles(_ m: SyncMac) -> [String] {
+            let c = m.collections.load().find("Best")!
+            return StackLayout.members(c.photos.map { ($0, c.stacks[$0]) }).map { $0.ids.map { ($0 as NSString).lastPathComponent.prefix(1) }.joined() }
+        }
+        func stack(_ m: SyncMac, _ order: [String]) throws {
+            try m.collections.update { l in
+                try l.setStacks(names.map { n in (m.photo(n), order.firstIndex(of: n).map { PhotoStack(id: "s", top: $0 == 0, collapsed: false, place: $0) }) }, in: l.find("Best")!.id)
+            }
+        }
+        try stack(w.a, ["z.jpg", "x.jpg"]); try w.settle()
+        #expect(piles(w.b) == ["zx"] && piles(w.a) == ["zx"])
+        try stack(w.b, ["y.jpg", "z.jpg", "x.jpg"]); try w.settle()
+        #expect(piles(w.a) == ["yzx"])
+        try stack(w.a, []); try w.settle()
+        #expect(piles(w.b) == [] && w.b.collections.load().find("Best")?.photos.count == 3 && w.b.collections.load().find("Best")?.stacks.isEmpty == true)
+    }
+
     @Test func collectionsAndKeywords() throws {
         let w = SyncWorld()
         for n in ["x.jpg", "y.jpg"] { w.put(n) }

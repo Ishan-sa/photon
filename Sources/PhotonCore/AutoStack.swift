@@ -107,7 +107,7 @@ public enum AutoStack {
         var new: [URL: PhotoStack] = [:]
         for s in plan.stacks {
             let id = UUID().uuidString
-            for u in s.ids { new[u] = PhotoStack(id: id, top: u == s.top, collapsed: true) }
+            for (n, u) in ([s.top] + s.ids.filter { $0 != s.top }).enumerated() { new[u] = PhotoStack(id: id, top: n == 0, collapsed: true, place: n) }
         }
         return photos.compactMap { p in
             if let s = new[p.id] { return (p, s) }

@@ -187,6 +187,28 @@ import UniformTypeIdentifiers
         #expect(p.files.map { SafeFiles.stamp(p.photos.appendingPathComponent($0)) } == stamps)
     }
 
+    /// Stacks made in a collection come with it, once; without the files beside the photos too.
+    @Test func stacksInsideCollections() throws {
+        let p = try Place(), c = p.catalog
+        let urls = try ["a.jpg", "b.jpg", "d.jpg", "e.jpg"].map { try p.jpeg($0) }
+        let f = try c.folder(try c.root(p.photos), "")
+        let i = try ["a.jpg", "b.jpg", "d.jpg", "e.jpg"].map { try c.photo(f, $0) }, gone = try c.photo(f, "gone.jpg")
+        let best = try c.collection("Best", images: i + [gone]), quick = try c.collection("quick collection", system: true, images: [i[0], i[1]])
+        try c.stack([i[2], i[0], gone], in: best, collapsed: true)
+        try c.stack([i[1], gone], in: best)
+        try c.stack([i[0], i[1]], in: quick)
+        c.close()
+        let r = try p.run()
+        #expect(r.stacks == 1 && r.dropped.first { $0.name.hasPrefix("Stacks inside the Quick") }?.count == 1)
+        let store = CollectionStore(folder: p.library), made = try #require(store.load().find("Best"))
+        func at(_ n: Int) -> PhotoStack? { made.stacks[CollectionLibrary.key(urls[n])] }
+        #expect(made.stacks.count == 2 && at(2)?.top == true && at(0)?.place == 1 && at(0)?.collapsed == true && at(2)?.id == at(0)?.id)
+        #expect(Sidecar.metadata(for: urls[0])?.stack == nil)                  // the folder doesn't show it
+        // taken apart in Photon: it stays so
+        try store.update { try $0.setStacks([(urls[0], nil), (urls[2], nil)], in: made.id) }
+        #expect(try p.run().stacks == 0 && store.load().find("Best")?.stacks.isEmpty == true)
+    }
+
     /// Named faces come with their regions, from the catalog's own XMP when it says where; suggested ones don't.
     @Test func namedFacesComeOver() throws {
         let p = try Place(), c = p.catalog
