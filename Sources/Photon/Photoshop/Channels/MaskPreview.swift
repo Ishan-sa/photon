@@ -66,6 +66,7 @@ extension DocumentModel {
     /// Or, while the Timeline plays, the frame it's on.
     var shownDocument: PhotonDocument {
         if let f = FramePlayer.shared.shown(self) { return document.showing(frame: f) }
+        if let t = TimelinePlayer.shared.shown(self) { return document.showing(time: t) }
         return MaskPreview.shared.applied(to: self)
     }
 }

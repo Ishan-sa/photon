@@ -50,6 +50,14 @@ final class DocumentRenderCache: @unchecked Sendable {
     private(set) var paintResumes = 0
     func countPaintResume() { lock.lock(); paintResumes += 1; lock.unlock() }
     private var settingsMemo: [UUID: (EditSettings, Int)] = [:]
+    /// The frame kept of each video layer: only the last one drawn, or playing would fill the memory.
+    private var videoFrames: [UUID: (picture: NSString, source: NSString)] = [:]
+    func onlyVideoFrame(_ layer: UUID, _ key: NSString, source: NSString) {
+        lock.lock(); let old = videoFrames[layer]; videoFrames[layer] = (key, source); lock.unlock()
+        guard let old else { return }
+        if old.picture != key { developed.removeObject(forKey: old.picture) }
+        if old.source != source { sources.removeObject(forKey: old.source) }
+    }
     private var lastPrefixHashes: [Int] = []
 
     func removeAll() {

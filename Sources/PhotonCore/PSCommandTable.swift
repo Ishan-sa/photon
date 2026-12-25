@@ -74,6 +74,7 @@ public enum PSCommandTable {
         .menu("Export", [
             p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"),
             p("file.compsToFiles", "Layer Comps to Files…"), p("file.compsToPDF", "Layer Comps to PDF…"),
+            p("file.renderVideo", "Render Video…"),
         ]),
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
@@ -140,6 +141,7 @@ public enum PSCommandTable {
             p("smartObject.update", "Update Modified Content"), p("smartObject.edit", "Edit Contents"), p("smartObject.relink", "Relink to File…"),
             p("smartObject.reveal", "Reveal in Finder"),
         ]),
+        .menu("Video Layers", [p("videoLayer.fromFile", "New Video Layer from File…")]),
         .menu("Rasterize", LayerRasterize.Kind.allCases.map { p("rasterize.\($0.rawValue)", $0.label) }),
         k("layer.clip"), k("layer.group"), k("layer.ungroup"), k("layer.hide"),
         .menu("Arrange", [k("layer.front"), k("layer.forward"), k("layer.backward"), k("layer.back")]),

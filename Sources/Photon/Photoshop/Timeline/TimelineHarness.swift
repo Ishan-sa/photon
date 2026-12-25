@@ -137,11 +137,12 @@ import SwiftUI
         check("Make Frames From Layers", doc.document.animation?.frames.count == 3)
         doc.deleteFrameAnimation()
         check("Delete Animation", doc.document.animation == nil)
+        await VideoTimelineHarness.run(doc, dir, check)
         check("no message was left open", DocumentSession.shared.alert == nil)
     }
 
-    private static func write(_ cg: CGImage, _ url: URL) { try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: url) }
-    private static func shoot(_ v: NSView?, _ url: URL) {
+    static func write(_ cg: CGImage, _ url: URL) { try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: url) }
+    static func shoot(_ v: NSView?, _ url: URL) {
         guard let v, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)

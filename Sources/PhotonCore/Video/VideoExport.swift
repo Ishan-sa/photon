@@ -91,7 +91,7 @@ extension ExportOptions {
 public enum VideoExporter {
     static let context = CIContext(options: [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh, .name: "video export"])
     /// One at a time: each has the encoder and the GPU to itself, and memory for one clip's frames.
-    private static let turn = NSLock()
+    static let turn = NSLock()
 
     private static let state = NSLock()
     nonisolated(unsafe) private static var now: (name: String, done: Double)?

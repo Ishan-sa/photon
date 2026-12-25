@@ -40,6 +40,9 @@ public final class DocumentRenderer: @unchecked Sendable {
         return b
     }
 
+    /// The frames of the clips on a video timeline.
+    let clips = VideoLayerReader()
+
     /// How deep this renderer sits inside nested smart objects (a document in a document…).
     let depth: Int
     /// Nested `.photon` smart objects: their renderer and document, by package path.
@@ -54,15 +57,15 @@ public final class DocumentRenderer: @unchecked Sendable {
 
     /// The whole canvas, composited.
     public func render(_ doc: PhotonDocument, scale: CGFloat) -> CIImage {
-        DocumentRenderPass(self, doc, scale: scale, prefixCache: true).run()
+        DocumentRenderPass(self, doc.composed(), scale: scale, prefixCache: true).run()          // VideoTimeline.swift
     }
 
     /// Only some layers (merge down, stamp, thumbnails), composited on transparency. A group in
     /// `ids` comes with all its children; a group only some of whose children are listed keeps
     /// just those, without the group's own mask, opacity or blending.
     public func render(_ doc: PhotonDocument, layers ids: Set<UUID>, scale: CGFloat) -> CIImage {
-        var d = doc
-        d.layers = Self.filter(doc.layers, ids)
+        var d = doc.composed()
+        d.layers = Self.filter(d.layers, ids)
         return DocumentRenderPass(self, d, scale: scale, prefixCache: false).run()
     }
 
@@ -134,6 +137,7 @@ public final class DocumentRenderer: @unchecked Sendable {
     /// Nested smart objects' renderers go too (their caches hold their own developed photos).
     public func invalidate() {
         cache.removeAll()
+        clips.closeAll()
         nestedLock.lock()
         let children = nested.values.map(\.renderer)
         nested = [:]
@@ -216,6 +220,13 @@ public final class DocumentRenderer: @unchecked Sendable {
     func source(_ assetID: String, url known: URL? = nil) -> DocumentRenderCache.Source? {
         let key = assetID as NSString
         if let hit = cache.sources.object(forKey: key) { return hit }
+        if let f = VideoLayerFrame.parse(assetID) {
+            let url = package.assetURL(f.asset)
+            guard let img = clips.frame(url, at: f.seconds) else { return nil }
+            let s = DocumentRenderCache.Source(SourceImage(frame: img, of: url))
+            cache.sources.setObject(s, forKey: key)
+            return s
+        }
         let url = known ?? package.assetURL(assetID)
         let raw = PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased())
         guard let src = try? SourceImage(url: url, isRAW: raw) else { return nil }
@@ -280,6 +291,7 @@ public final class DocumentRenderer: @unchecked Sendable {
         src.lock.unlock()
         guard out.extent.width >= 1, out.extent.height >= 1 else { return nil }
         cache.developed.setObject(.init(out), forKey: key, cost: max(cost, 1))
+        if VideoLayerFrame.parse(srcKey) != nil { cache.onlyVideoFrame(layerID, key, source: srcKey as NSString) }
         return out
     }
 

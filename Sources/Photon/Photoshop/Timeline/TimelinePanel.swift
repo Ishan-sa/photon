@@ -2,36 +2,40 @@ import AppKit
 import PhotonCore
 import SwiftUI
 
-// Photoshop's Timeline panel (Window ▸ Timeline), across the bottom of the document: Create Frame
-// Animation, then the frames with their delays, Looping, the playback buttons, Tween, Duplicate and
+// Photoshop's Timeline panel (Window ▸ Timeline), across the bottom of the document: Create Video
+// Timeline (VideoTimelineView.swift) or Create Frame Animation, then the frames with their delays, Looping, the playback buttons, Tween, Duplicate and
 // Delete, and the panel menu at the right.
 
 struct TimelinePanel: View {
     @Bindable var doc: DocumentModel
-    static let height: CGFloat = 176
+    private var height: CGFloat { doc.document.video != nil ? 236 : 176 }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("Timeline").font(.system(size: 11, weight: .semibold))
                 Spacer()
-                if doc.document.animation != nil { FrameMenu(doc: doc) }
+                if doc.document.animation != nil { FrameMenu(doc: doc) } else { VideoTimelineMenu(doc: doc) }
                 Button { TimelineUI.toggle() } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 18, height: 18).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help("Close the Timeline").accessibilityLabel("Close Timeline")
             }
             .padding(.horizontal, 10).frame(height: 26).background(PSLook.bar)
             Rectangle().fill(PSLook.line).frame(height: 1)
-            if doc.document.animation != nil { FrameStrip(doc: doc) } else { start }
+            if doc.document.animation != nil { FrameStrip(doc: doc) } else if doc.document.video != nil { VideoTimelineView(doc: doc) } else { start }
         }
-        .frame(height: Self.height)
+        .frame(height: height)
         .frame(maxWidth: .infinity)
         .background(PSLook.dock)
     }
 
     private var start: some View {
         VStack(spacing: 8) {
-            Button("Create Frame Animation") { doc.createFrameAnimation() }.disabled(doc.document.layers.isEmpty)
-            Text("Each frame keeps which layers show, where they are, and their opacity and styles.").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button("Create Video Timeline") { doc.createVideoTimeline() }
+                Button("Create Frame Animation") { doc.createFrameAnimation() }
+            }
+            .disabled(doc.document.layers.isEmpty)
+            Text("A video timeline has a bar for each layer, with keyframes, clips and sound. A frame animation has frames, for a GIF.").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -179,6 +183,7 @@ private struct FrameMenu: View {
                 Divider()
                 Button("Make Frames From Layers") { doc.makeFramesFromLayers() }
                 Button("Flatten Frames Into Layers") { doc.flattenFramesIntoLayers() }
+                Button("Convert to Video Timeline") { doc.convertToVideoTimeline() }
                 Button("Match Layer Across Frames…") { MatchLayersDialog.present(doc) }.disabled(one || doc.selectedLayerIDs.isEmpty)
                 Divider()
                 Toggle("Create New Layer for Each New Frame", isOn: Binding(get: { a.newLayerPerFrame }, set: { _ in doc.frameOption("Create New Layer for Each New Frame", \.newLayerPerFrame) }))

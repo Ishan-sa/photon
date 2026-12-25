@@ -209,7 +209,7 @@ extension PhotonDocument {
     /// have the layers.
     func carryingComps(_ change: (PhotonDocument) -> PhotonDocument) -> PhotonDocument {
         var plain = self
-        plain.comps = []; plain.lastState = nil; plain.compLook = nil; plain.animation = nil
+        plain.comps = []; plain.lastState = nil; plain.compLook = nil; plain.animation = nil; plain.video = nil
         var out = change(plain)
         func carried(_ c: LayerComp) -> LayerComp {
             var c = c, all = c
@@ -232,6 +232,7 @@ extension PhotonDocument {
             }
             out.animation = a
         }
+        out.video = carriedVideo(change)                                        // VideoTimeline.swift: its keyframes, changed
         return out
     }
 
@@ -240,6 +241,7 @@ extension PhotonDocument {
     /// and the layer lands where the comp has it.
     public mutating func followComps(from old: PhotonDocument) {
         followFrames(from: old)                                                 // FrameAnimation.swift
+        followVideo(from: old)                                                  // VideoTimeline.swift
         guard !comps.isEmpty || lastState != nil, comps == old.comps, canvas == old.canvas else { return }
         let moves = contentMoves(from: old)
         guard !moves.isEmpty else { return }

@@ -29,7 +29,7 @@ public enum DuplicateDocument {
                 d.layers = [DocumentLayerOps.bitmapLayer(asset: try DocumentLayerOps.renderAsset(doc, ids: nil, renderer: renderer), name: "Layer 1", canvas: doc.canvas)]
             }
             // they are about layers that aren't there any more
-            d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil; d.animation = nil
+            d.comps = []; d.appliedComp = nil; d.lastState = nil; d.compLook = nil; d.animation = nil; d.video = nil
             d.pruneLinks()
             try copy.write(d, preview: nil)
         } catch {

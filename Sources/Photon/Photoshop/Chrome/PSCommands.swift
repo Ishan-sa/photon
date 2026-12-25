@@ -57,6 +57,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.artboardsToFiles")                              // artboards (Artboards/)
                 PSMenuItem(id: "file.compsToFiles")                                  // LayerComps/
                 PSMenuItem(id: "file.compsToPDF")
+                PSMenuItem(id: "file.renderVideo")                                   // Timeline/
             }
             .disabled(doc == nil)
             Menu("Automate") {                                                          // actions agent
@@ -231,6 +232,7 @@ struct PSMenus: Commands {
                 SmartObjectMenuItems()
             }
             .disabled(doc == nil)
+            Menu("Video Layers") { PSMenuItem(id: "videoLayer.fromFile") }.disabled(doc == nil)    // Timeline/
             Menu("Rasterize") {                                                    // shapes agent
                 let _ = ShapeToolOptionsBar.install()
                 RasterizeMenuItems()                                               // track 3: Photoshop's whole submenu

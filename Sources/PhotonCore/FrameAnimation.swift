@@ -104,7 +104,10 @@ public enum FrameError: Error, LocalizedError, Equatable {
 
 extension PhotonDocument {
     /// The document has other states of its layers in it (comps, frames): canvas changes go to them too.
-    var hasLooks: Bool { !comps.isEmpty || lastState != nil || animation != nil }
+    var hasLooks: Bool { !comps.isEmpty || lastState != nil || animation != nil || video != nil }
+
+    /// Edits of the layers have to go into comps, frames or keyframes too (`followComps`).
+    public var hasStates: Bool { !comps.isEmpty || animation != nil || video != nil }
 
     var layerStates: [LayerComp.State] { allLayers.map(LayerComp.State.init) }
 

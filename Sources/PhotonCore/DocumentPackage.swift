@@ -358,6 +358,7 @@ extension PhotonDocument {
         for sel in savedSelections { mask(sel.mask) }
         s.formUnion(patternAssets)
         if let psdText { s.insert(psdText) }
+        if let video { s.formUnion(video.tracks.compactMap(\.media?.asset) + video.audio.map(\.asset)) }
         return s
     }
 }

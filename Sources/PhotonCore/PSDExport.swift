@@ -48,6 +48,12 @@ public enum PSDExport {
 
     /// The PSD's parts (each layer's channels and the composite encoded, not yet one file).
     static func file(_ doc: PhotonDocument, renderer: DocumentRenderer, large: Bool = false) throws -> (PSDFile, Report) {
+        if doc.video != nil {                                                       // VideoTimeline.swift: the moment under the playhead
+            let (f, made) = try file(doc.composed(), renderer: renderer, large: large)
+            var r = made
+            r.notes.append("The video timeline isn't saved in the PSD: its layers are as they are at \(doc.video!.timecode(doc.video!.time)), without keyframes, clips and sound.")
+            return (f, r)
+        }
         let c = doc.canvas
         let most = PSDFile.maxSide(large: large)
         guard c.width <= most, c.height <= most else { throw PSDError.tooLarge(c.width, c.height) }

@@ -240,7 +240,7 @@ final class DocumentModel: Identifiable {
                 var d = document
                 do { try DocumentLayerOps.settleBackgroundFills(in: &d, renderer: renderer); document = d } catch { DocumentSession.shared.alert = error.localizedDescription }
             }
-            if !document.comps.isEmpty || document.animation != nil { var d = document; d.followComps(from: start); if d != document { document = d } }
+            if document.hasStates { var d = document; d.followComps(from: start); if d != document { document = d } }
             push(label: l, before: start, selection: gestureSelection)
             Self.stepObserver?(self, l, start, document, gestureActive)
         }

@@ -9,6 +9,7 @@ enum ParityTools {
         + [DocHueRange.tool]                             // Hue/Saturation's eyedroppers
         + [ColorSettingsTool.tool]                       // Edit ▸ Color Settings
         + DocTimelineTools.all                           // Window ▸ Timeline
+        + DocVideoTimelineTools.all                      // its video timeline, Render Video
         + DocRetouchTools.all                            // healing, clone, remove, red eye; dodge, burn, sponge
         + DocTypeTools.all                               // the Type menu
         + DocTypeStyleTools.all                          // the Character Styles, Paragraph Styles and Glyphs panels

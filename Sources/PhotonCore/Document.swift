@@ -47,6 +47,8 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
     public var psdText: String?
     /// The Timeline panel's frame animation (FrameAnimation.swift). nil = none.
     public var animation: FrameAnimation?
+    /// Its video timeline (VideoTimeline.swift); a document has one or the other. nil = none.
+    public var video: VideoTimeline?
 
     public init(canvas: DocCanvas, layers: [DocLayer] = [], source: String? = nil) {
         self.canvas = canvas; self.layers = layers; self.source = source
@@ -76,6 +78,7 @@ public struct PhotonDocument: Codable, Equatable, Sendable {
         typeStyles = (try? c.decodeIfPresent(TypeStyles.self, forKey: .typeStyles)) ?? nil
         psdText = (try? c.decodeIfPresent(String.self, forKey: .psdText)) ?? nil
         animation = (try? c.decodeIfPresent(FrameAnimation.self, forKey: .animation)) ?? nil
+        video = (try? c.decodeIfPresent(VideoTimeline.self, forKey: .video)) ?? nil
     }
 
     public var size: CGSize { CGSize(width: canvas.width, height: canvas.height) }

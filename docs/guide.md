@@ -317,6 +317,20 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 A PSD keeps the frames with their delays, disposal, looping, which layers show and where they are. Opacity, blending and styles that change from frame to frame aren't written, and Photon says so when it saves one.
 
+## Video timeline
+
+**Window ▸ Timeline ▸ Create Video Timeline** gives every layer a bar, five seconds long, in which it shows. Drag a bar to move it and its ends to trim it; click or drag in the ruler to move the playhead. The document always shows the moment the playhead is at, and so does everything you export from it other than a movie.
+
+**Keyframes.** Open a layer's row and click the stopwatch of **Transform**, **Opacity** or **Style**. From then on, changing that at another moment makes a keyframe there, and the layer goes evenly from one to the next. The arrows go from keyframe to keyframe, and the diamond adds or removes one. Drag a keyframe to move it, or right-click it for **Hold Interpolation**, which keeps the value until the next.
+
+**Video layers.** **Layer ▸ Video Layers ▸ New Video Layer from File…** (or **Add Media…** in the panel menu) copies a clip into the document as a layer that starts at the playhead. It takes masks, styles, blending and Free Transform like any image layer. **Add Audio…** puts a sound on a track of its own. The speaker sets the volume.
+
+**Fade.** The transition button sets a fade at either end of the selected layer. To go from one layer to another, let their bars overlap and fade in the upper one.
+
+**File ▸ Export ▸ Render Video…** writes an H.264 or HEVC movie of all of it or of the work area, with the sound. Transparent parts become white. A frame animation can be rendered too, once through.
+
+The timeline, its clips and its sound are kept in the Photon document. A PSD keeps the layers as they are at the playhead, and saving one says so. Photoshop's own video timelines aren't read from a PSD.
+
 ## Grayscale documents
 
 **Image ▸ Mode ▸ Grayscale** turns a Compose document grey, in one undo step; **File ▸ New…** makes one from the start under **Color Mode**. Photon asks before it discards the colour, and first, when the document has adjustment layers, whether to flatten: the ones that need colour (Hue/Saturation, Color Balance, Vibrance, Black & White, Photo Filter, Channel Mixer, Color Lookup and Selective Color) go, and flattening keeps what they did. To choose how light each colour turns out, use Black & White first, then flatten.
