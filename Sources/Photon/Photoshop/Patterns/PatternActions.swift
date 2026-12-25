@@ -96,7 +96,7 @@ extension DocumentModel {
         let r = (selectionBounds?.integral ?? canvasRect).intersection(canvasRect)
         guard r.width >= 1, r.height >= 1 else { return nil }
         // render big canvases only as far as needed: the pattern is at most 1024 px
-        let img = renderer.render(document, scale: 1)
+        let img = renderer.render(showsPattern ? PatternPreview.wrapped(document, renderer: renderer) : document, scale: 1)
         let part = CGRect(x: r.minX, y: CGFloat(c.height) - r.maxY, width: r.width, height: r.height)
         if c.hasPlanes { return DocumentPixels.cgImage(img.keepingInk { $0.cropped(to: part) }, c.pixelFormat) }     // with its inks
         let ci = img.cropped(to: part)

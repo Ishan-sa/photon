@@ -121,8 +121,7 @@ struct DocMaskRedOverlay: View {
                     .resizable()
                     .interpolation(.medium)
                     .frame(width: CGFloat(c.width) * mapping.scale, height: CGFloat(c.height) * mapping.scale)
-                    .rotationEffect(.radians(mapping.rotation))
-                    .position(mapping.center)
+                    .onCanvas(mapping)
             }
         }
         .allowsHitTesting(false)

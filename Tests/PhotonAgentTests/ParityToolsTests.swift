@@ -22,6 +22,10 @@ import Testing
         try await Sandbox.call("photon_doc_sample_color", ["doc": d, "at": [.number(Double(x)), .number(Double(y))]])["samples"]?.array?.first?["hex"]?.string ?? ""
     }
     func numbers(_ j: JSON?) -> [Double] { j?.array?.compactMap(\.number) ?? [] }
+    func cli(_ argv: [String]) async throws -> JSON {
+        let (tool, args) = try CLI.parse(argv)
+        return try await tool.call(args).json
+    }
     func message(_ tool: String, _ args: JSON) async -> String {
         do { _ = try await Sandbox.call(tool, args); return "" } catch { return error.localizedDescription }
     }
@@ -252,6 +256,50 @@ import Testing
     }
 
     // MARK: Crop, merge, guides, auto, copies
+
+    @Test func guideLayoutsAndGuidesFromShape() async throws {
+        let (u, d) = try await document()                                    // 200 × 120, the red box at 50,30 40 × 40
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "layout", "columns": 2, "column_gutter": 20, "margin": 10])
+        #expect(try read(u).guides.filter(\.vertical).map(\.position) == [10, 190, 90, 110])
+        #expect(try read(u).guides.filter { !$0.vertical }.map(\.position) == [10, 110])
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "layout", "preset": "8 column", "clear": true])
+        #expect(try read(u).guides.count == 16)
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "clear"])
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "from-shape", "layers": ["Px"]])
+        #expect(try read(u).guides.map(\.position) == [50, 90, 30, 70])
+        _ = try await Sandbox.call("photon_doc_guides", ["doc": d, "action": "layout", "rows": 2, "layers": ["Px"], "clear": true])
+        #expect(try read(u).guides.map(\.position) == [30, 50, 70])
+        #expect(await message("photon_doc_guides", ["doc": d, "action": "add", "vertical": [5], "columns": 3]).contains("columns"))
+        #expect(await message("photon_doc_guides", ["doc": d, "action": "layout"]).contains("no guides"))
+        #expect(await message("photon_doc_guides", ["doc": d, "action": "layout", "preset": "7"]).contains("8 column"))
+        #expect(await message("photon_doc_guides", ["doc": d, "action": "layout", "margin": [1, 2]]).contains("margin"))
+        _ = try await cli(["doc", "guides", u.path, "layout", "--columns", "3", "--margin", "1,2,3,4", "--clear"])
+    }
+
+    @Test func rendersProofsAndTiles() async throws {
+        let (u, d) = try await document(), dir = u.deletingLastPathComponent()
+        func shot(_ name: String, _ more: [String: JSON]) async throws -> (CGImage, JSON) {
+            let out = dir.appendingPathComponent(name)
+            let r = try await Sandbox.call("photon_doc_render", .object(["doc": d, "out": .string(out.path), "size": 1200].merging(more) { $1 }))
+            let src = try #require(CGImageSourceCreateWithURL(out as CFURL, nil))
+            return (try #require(CGImageSourceCreateImageAtIndex(src, 0, nil)), r)
+        }
+        let (tiles, r) = try await shot("tiles.png", ["tile": "3x2"])
+        #expect(tiles.width == 600 && tiles.height == 240 && r["tiles"]?.string == "3x2")
+        let (small, _) = try await shot("small.jpg", ["tile": 4, "size": 100])
+        #expect(small.width == 100 && small.height == 60)
+        for p in ["cmyk", "cyan", "black", "cmy", "protanopia", "deuteranopia", "mac", "srgb", "p3", "adobe"] {
+            let (img, r) = try await shot("\(p).png", ["proof": .string(p)])
+            #expect(img.width == 200 && r["proof"]?.string?.isEmpty == false, "\(p)")
+        }
+        #expect(await message("photon_doc_render", ["doc": d, "proof": "nothing"]).contains("protanopia"))
+        #expect(await message("photon_doc_render", ["doc": d, "intent": "relative"]).contains("proof"))
+        #expect(await message("photon_doc_render", ["doc": d, "tile": 0]).contains("tile"))
+        #expect(await message("photon_doc_render", ["doc": d, "tile": "2x"]).isEmpty == false)
+        // a pattern of a document whose layer hangs over the edge
+        _ = try await Sandbox.call("photon_doc_patterns", ["define": d, "wrap": true, "name": "Wrapped"])
+        #expect(await message("photon_doc_patterns", ["define": .string(dir.appendingPathComponent("tiles.png").path), "wrap": true]).contains("layers"))
+    }
 
     @Test func cropMergeGuidesAndSaveAs() async throws {
         let (u, d) = try await document()

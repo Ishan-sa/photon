@@ -111,7 +111,7 @@ struct MarchingAnts: View {
     static func viewTransform(_ m: CanvasMapping, offset: CGSize = .zero) -> CGAffineTransform {
         CGAffineTransform(translationX: -m.canvasSize.width / 2 + offset.width, y: -m.canvasSize.height / 2 + offset.height)
             .concatenating(CGAffineTransform(scaleX: m.scale, y: m.scale))
-            .concatenating(CGAffineTransform(rotationAngle: m.rotation))
+            .concatenating(m.turn)
             .concatenating(CGAffineTransform(translationX: m.center.x, y: m.center.y))
     }
 }
@@ -133,8 +133,7 @@ struct QuickMaskOverlay: View {
                     .resizable()
                     .interpolation(.medium)
                     .frame(width: CGFloat(c.width) * mapping.scale, height: CGFloat(c.height) * mapping.scale)
-                    .rotationEffect(.radians(mapping.rotation))
-                    .position(mapping.center)
+                    .onCanvas(mapping)
             }
         }
         .task(id: Key(revision: doc.selectionRevision, edge: edge)) {

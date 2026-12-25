@@ -139,3 +139,44 @@ private func isWarning(_ c: [Double]) -> Bool { c[0] > 0.9 && c[1] < 0.05 && c[2
     let pw = proof(white, icc, paper: true)
     #expect(pw[2] < pw[0])
 }
+
+// MARK: View ▸ Proof Setup
+
+private let ink = InkProfile.generic.id
+
+@Test func oneplateIsAGrey() {
+    let red = patch(0.8, 0.1, 0.1)                                    // much magenta and yellow, little cyan
+    let v = ProofPlates.allCases.filter { $0 != .cmy }.map { proof(red, .plates(id: ink, $0)) }
+    for c in v { #expect(close(c, [c[0], c[0], c[0]], 2e-3), "\(c)") }
+    #expect(v[0][0] > v[1][0] + 0.2 && v[0][0] > v[2][0] + 0.2)       // ink is dark
+    let paper = proof(patch(1, 1, 1), .plates(id: ink, .magenta))
+    #expect(paper[0] > 0.97)
+    // without the black plate a dark grey is lighter, and still about grey
+    let dark = patch(0.15, 0.15, 0.15)
+    #expect(lum(proof(dark, .plates(id: ink, .cmy))) > lum(proof(dark, .cmyk(id: ink))) + 0.01)
+}
+
+@Test func colorBlindnessMixesRedAndGreen() {
+    for c in ColorBlindness.allCases {
+        #expect(close(proof(patch(0.5, 0.5, 0.5), .colorBlind(c)), linear(patch(0.5, 0.5, 0.5)), 3e-3))
+        #expect(close(proof(patch(1, 1, 1), .colorBlind(c)), [1, 1, 1], 3e-3))
+        let r = proof(patch(0.8, 0.2, 0.1), .colorBlind(c))
+        #expect(abs(r[0] - r[1]) < 1e-3)                              // red and green read alike
+        #expect(close(proof(patch(0, 0, 1), .colorBlind(c)), [0, 0, 1], 3e-3))
+    }
+    // red is darker without the long cones than without the middle ones
+    #expect(proof(patch(1, 0, 0), .colorBlind(.protanopia))[0] < proof(patch(1, 0, 0), .colorBlind(.deuteranopia))[0])
+}
+
+@Test func screensShowTheDocumentsNumbers() {
+    func on(_ s: ProofScreen, _ img: CIImage, _ space: DocColorSpace) -> [Double] {
+        var p = SoftProofSettings(); p.profile = .screen(s); p.numbers = space
+        return linear(SoftProof.apply(img, p))
+    }
+    let grey = patch(0.5, 0.5, 0.5)
+    #expect(close(on(.internet, grey, .sRGB), linear(grey), 1e-3))
+    #expect(abs(on(.legacyMac, grey, .sRGB)[1] - pow(0.5, 1.8)) < 4e-3)              // lighter than sRGB's 0.214
+    // P3's full red, its numbers taken for sRGB's: sRGB's full red
+    #expect(close(on(.internet, patch(1, 0, 0, p3), .displayP3), [1, 0, 0], 3e-3))
+    #expect(ProofScreen.monitor.space.model == .rgb)
+}

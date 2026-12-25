@@ -114,7 +114,7 @@ enum InkSweep {
     static var layers: [Case] {
         let stack: (String, [String: JSON]) = ("smart_object", ["layers": ["Art", "Word"]])
         return [
-            c("info", [:]), c("sample_color", ["at": "10,10"]), c("guides", ["action": "add", "vertical": "50"]),
+            c("info", [:]), c("sample_color", ["at": "10,10"]), c("guides", ["action": "add", "vertical": "50"]), c("guides", ["action": "layout", "columns": 3]),
             c("note", ["action": "add", "at": "20,20", "text": "Hello"]), c("count", ["action": "add", "at": "20,20/30,30"]),
             c("measure", ["line": "10,10,200,20", "straighten": ["Art"]]),
             c("add_layer", ["fill": "$black"]), c("add_layer", ["gradient": "$black,$white"]), c("add_layer", ["pattern": "stripes"], .adds("the pattern's own colours are RGB")),
@@ -328,7 +328,7 @@ enum InkSweep {
 
     static var leaving: [Case] {
         [
-            c("render", ["out": "$out/look.png"]), c("export", ["out": "$out/k.tif"]), c("export", ["out": "$out/k.jpg", "quality": 100]), c("export", ["out": "$out/k.tif", "width": 100]),
+            c("render", ["out": "$out/look.png"]), c("render", ["out": "$out/tiles.png", "tile": 2]), c("render", ["out": "$out/plate.png", "proof": "cyan"]), c("export", ["out": "$out/k.tif"]), c("export", ["out": "$out/k.jpg", "quality": 100]), c("export", ["out": "$out/k.tif", "width": 100]),
             c("export_psd", ["out": "$out/k.psd"]), c("export_psd", ["out": "$out/k.psb"]),
             c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"]]), c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"], "fit": "100x100", "no_icc": true]),
             c("slice", ["action": "export", "folder": "$out", "all": true], after: [("slice", ["action": "add", "rect": "20,20,90,90"])]),

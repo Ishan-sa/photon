@@ -35,7 +35,7 @@ struct ArtboardSliceOverlay: View {
 
     @ViewBuilder private func label(_ ab: DocLayer) -> some View {
         if let r = ab.artboardRect {
-            let p = mapping.toView(CGPoint(x: r.minX, y: r.minY))
+            let p = mapping.toView(CGPoint(x: mapping.flipped ? r.maxX : r.minX, y: r.minY))      // mirrored, its other corner is on the left
             let active = doc.activeArtboardID == ab.id
             Text(ab.name)
                 .font(.system(size: 11, weight: active ? .semibold : .regular))
@@ -45,7 +45,7 @@ struct ArtboardSliceOverlay: View {
                 .fixedSize()
                 .padding(.horizontal, 2)
                 .contentShape(Rectangle())
-                .rotationEffect(.radians(mapping.rotation), anchor: .bottomLeading)
+                .rotationEffect(.radians(mapping.flipped ? -mapping.rotation : mapping.rotation), anchor: .bottomLeading)
                 .alignmentGuide(.leading) { _ in 0 }
                 .offset(x: p.x, y: p.y - 17)
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -58,8 +58,8 @@ struct ArtboardSliceOverlay: View {
 
     private func canvasDelta(_ t: CGSize) -> CGPoint {
         let s = max(mapping.scale, 0.0001)
-        let c = cos(-mapping.rotation), sn = sin(-mapping.rotation)
-        return CGPoint(x: ((t.width * c - t.height * sn) / s).rounded(), y: ((t.width * sn + t.height * c) / s).rounded())
+        let c = cos(-mapping.rotation), sn = sin(-mapping.rotation), w = mapping.flipped ? -t.width : t.width
+        return CGPoint(x: ((w * c - t.height * sn) / s).rounded(), y: ((w * sn + t.height * c) / s).rounded())
     }
 
     private func dragLabel(_ ab: DocLayer, _ t: CGSize) {

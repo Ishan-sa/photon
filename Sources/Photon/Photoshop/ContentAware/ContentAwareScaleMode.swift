@@ -221,6 +221,7 @@ struct ContentAwareScaleOverlay: View {
                     let a = mapping.toView(CGPoint(x: r.minX, y: r.minY))
                     var c = ctx
                     c.translateBy(x: a.x, y: a.y)
+                    if mapping.flipped { c.scaleBy(x: -1, y: 1) }
                     c.rotate(by: .radians(mapping.rotation))
                     c.draw(Image(decorative: img, scale: 1), in: CGRect(x: 0, y: 0, width: r.width * mapping.scale, height: r.height * mapping.scale))
                 }

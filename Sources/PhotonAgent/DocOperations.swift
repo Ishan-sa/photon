@@ -1304,6 +1304,68 @@ public enum DocOperations {
 
     static let mimeTypes = ["jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "avif": "image/avif", "tiff": "image/tiff", "pdf": "application/pdf"]
 
+    /// `doc render`'s Pattern Preview and proof.
+    struct DocumentLook {
+        var across = 1, down = 1
+        var tiled = false
+        var proof: SoftProofSettings?
+
+        /// nil when neither is asked for.
+        init?(_ a: Arguments, _ doc: PhotonDocument) throws {
+            if a.has("tile") {
+                let words = (a.raw["tile"]?.string ?? a.raw["tile"]?.number.map { String(Int(max(-1, min($0, 1e6)))) } ?? "").lowercased().split(omittingEmptySubsequences: false, whereSeparator: { "x×,".contains($0) })
+                let n = words.compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                guard n.count == words.count, n.count == 1 || n.count == 2, n.allSatisfy({ (1...20).contains($0) }) else { throw AgentError.badArgument("“tile” is how often the document repeats: 3, or 3x2 (1 to 20).") }
+                guard PatternPreview.canShow(doc) else { throw AgentError.badArgument("Pattern Preview (tile) isn't for documents with artboards.") }
+                across = n[0]; down = n[n.count - 1]; tiled = true
+            }
+            let name = try a.optString("proof")
+            if a.has("intent"), name == nil { throw AgentError.badArgument("“intent” goes with proof.") }
+            if let name {
+                var s = SoftProofSettings(), id = InkProfile.working.id
+                if case .cmyk = doc.canvas.colorSpace, let own = doc.canvas.colorSpace.ink { id = own.id }
+                func one(_ p: ProofProfile) throws -> SoftProofSettings {
+                    var s = SoftProofSettings()
+                    s.profile = p
+                    if let i = try a.optString("intent") {
+                        guard let v = ProofIntent(rawValue: i) else { throw AgentError.badArgument("“intent” is relative or perceptual.") }
+                        s.intent = v
+                    }
+                    return s
+                }
+                switch name.lowercased() {
+                case "cmyk": s = try one(.cmyk(id: id))
+                case "protanopia", "deuteranopia": s = try one(.colorBlind(ColorBlindness(rawValue: name.lowercased())!))
+                case "mac": s = try one(.screen(.legacyMac))
+                case let n where ProofPlates(rawValue: n) != nil: s = try one(.plates(id: id, ProofPlates(rawValue: n)!))
+                case "srgb", "p3", "displayp3", "display-p3", "adobe", "adobergb": s = try Operations.proofSettings(a)!
+                case let n where n.contains("/") || n.contains("."): s = try Operations.proofSettings(a)!
+                default: throw AgentError.badArgument("“proof” is cmyk, cyan, magenta, yellow, black, cmy, protanopia, deuteranopia, mac, srgb, p3, adobe or the path of an ICC output profile.")
+                }
+                s.numbers = doc.canvas.colorSpace
+                proof = s
+            }
+            if !tiled, proof == nil { return nil }
+        }
+    }
+
+    private static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int, look: DocumentLook?) throws -> (data: Data, width: Int, height: Int) {
+        guard let look else { return try encode(d, size: size, format: format, quality: quality) }
+        if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }
+        guard (1...100).contains(quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
+        if format == .pdf { throw AgentError.badArgument("doc export writes PDF; render makes a picture.") }
+        let r = DocumentRenderer(package: d.package), w = CGFloat(d.doc.canvas.width * look.across), h = CGFloat(d.doc.canvas.height * look.down)
+        let scale = size.map { min(1, CGFloat($0) / max(w, h)) } ?? 1
+        let proofed: ((CIImage) -> CIImage)? = look.proof.map { p in { SoftProof.apply(d.doc.canvas.look($0), p) } }
+        var img = look.tiled ? PatternPreview.tiled(d.doc, renderer: r, across: look.across, down: look.down, scale: scale, look: proofed)
+            : proofed.map { $0(r.render(d.doc, scale: scale)) } ?? r.picture(d.doc, scale: scale)
+        let extent = CGRect(x: 0, y: 0, width: max(1, img.extent.width.rounded(.down)), height: max(1, img.extent.height.rounded(.down)))
+        img = img.cropped(to: extent)
+        if format.isLossy { img = img.composited(over: CIImage(color: .white).cropped(to: extent)) }
+        guard let cg = r.cgImage(img, colorSpace: look.proof == nil ? d.doc.canvas.lookSpace : .sRGB) else { throw AgentError.badArgument("Couldn't render \(d.url.lastPathComponent).") }
+        return (ImageWriter.encode(cg, format: format, quality: quality, metadata: [:]), cg.width, cg.height)
+    }
+
     static func encode(_ d: Doc, size: Int?, format: ExportOptions.Format, quality: Int) throws -> (data: Data, width: Int, height: Int) {
         if let size { guard (16...30000).contains(size) else { throw AgentError.badArgument("“size” is 16…30000 px (the long edge).") } }
         guard (1...100).contains(quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
@@ -1326,9 +1388,12 @@ public enum DocOperations {
         let d = try open(a)
         let out = try a.optString("out").map(Operations.path)
         let fmt = try format(a, out: out, default: .jpeg)
-        let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85)
+        let look = try DocumentLook(a, d.doc)
+        let (data, w, h) = try encode(d, size: try a.optInt("size") ?? 1024, format: fmt, quality: try a.optInt("quality") ?? 85, look: look)
         var o: [String: JSON] = ["doc": .string(d.url.path), "width": .number(Double(w)), "height": .number(Double(h)),
                                  "bytes": .number(Double(data.count)), "canvas": canvasJSON(d.doc.canvas), "stack": stack(d.doc)]
+        if let p = look?.proof { o["proof"] = .string(p.profile.label) }
+        if let look, look.across * look.down > 1 { o["tiles"] = .string("\(look.across)x\(look.down)") }
         if let out { try ExportArguments.checkPreview(out, madeFrom: d.doc.sourceFiles); try write(data, to: out, madeFrom: d.doc.sourceFiles); o["path"] = .string(out.path) }
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }

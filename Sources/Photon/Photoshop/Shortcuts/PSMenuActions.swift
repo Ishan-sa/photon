@@ -187,6 +187,25 @@ import SwiftUI
         case "view.maskOverlay": return Action(enabled: { doc?.activeLayer?.mask != nil }, run: d { $0.maskToolState.showOverlay.toggle() })
         case "view.clearGuides": return Action(enabled: { doc?.document.guides.isEmpty == false }, run: d { $0.change(label: "Clear Guides") { $0.guides.removeAll() } })
         case "view.newGuide": return on { PSNewGuideDialog.present($0) }
+        case "view.guideLayout": return on { GuideLayoutDialog.present($0) }
+        case "view.guidesFromShape": return Action(enabled: { doc?.canGuideShape == true }, run: d { $0.newGuidesFromShape() })
+        case "view.fitLayers": return Action(enabled: { doc?.selectedLayerIDs.isEmpty == false }, run: d { $0.fitLayers() })
+        case "view.fitArtboard": return Action(enabled: { doc?.activeArtboardID != nil }, run: d { $0.fitArtboard() })
+        case "view.200": return on { $0.setZoom(2) }
+        case "view.printSize": return on { $0.printSize() }
+        case "view.actualSize": return on { $0.actualSize() }
+        case "view.flip": return on { $0.flipView() }
+        case "view.pattern": return Action(enabled: { doc.map { PatternPreview.canShow($0.document) } == true }, run: d { $0.togglePatternPreview() })
+        case "view.layerEdges": return Action { _ in view.layerEdges.toggle(); if view.layerEdges { view.extras = true } }
+        case "view.selectionEdges": return Action { _ in view.selectionEdges.toggle(); if view.selectionEdges { view.extras = true } }
+        case "view.pixelGrid": return Action { _ in view.pixelGrid.toggle(); if view.pixelGrid { view.extras = true } }
+        case "show.all": return Action { _ in ShowExtras.set(true) }
+        case "show.none": return Action { _ in ShowExtras.set(false) }
+        case "show.options": return on { _ in PSDialog.present { close in ShowExtrasView(close: close) } }
+        case "proof.custom": return on { _ in PSDialog.present { close in CustomProofView(close: close) } }
+        case let p where ProofSetupMenuItems.setup(p) != nil:
+            // choosing a setup shows it, as in Photoshop
+            return Action { _ in view.proofSetup = ProofSetupMenuItems.setup(p)!; view.proofColors = true }
         case "view.lockSlices": return Action { _ in SliceUI.shared.locked.toggle() }
         case "view.clearSlices": return Action(enabled: { doc?.document.slices.isEmpty == false }, run: d { $0.clearSlices() })
         // The single keys in the dialog's Tools list

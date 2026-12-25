@@ -24,8 +24,14 @@ import SwiftUI
     var lockGuides = false
     var proofColors = false
     var gamutWarning = false
-    /// View ▸ Proof Setup: Working CMYK, or the photo's proof profile (Lightroom mode's Soft Proofing).
-    var proofsCMYK = false
+    /// View ▸ Proof Setup (View/ViewMenu.swift).
+    var proofSetup = ProofSetup.photo
+    var customProof = { var s = SoftProofSettings(); s.profile = .cmyk(id: InkProfile.working.id); return s }()
+    // View ▸ Show
+    var layerEdges = false
+    var selectionEdges = true
+    /// Lines between the pixels, from far enough in.
+    var pixelGrid = true
     /// ⌘Space (in) / ⌥⌘Space (out) held: clicks zoom whatever the tool.
     var tempZoom: TempZoom?
     enum TempZoom { case zoomIn, zoomOut }
@@ -34,7 +40,7 @@ import SwiftUI
 
     var showsGuides: Bool { extras && guides }
     var showsGrid: Bool { extras && grid }
-    var showsSelectionEdges: Bool { extras }
+    var showsSelectionEdges: Bool { extras && selectionEdges }
     var showsSmartGuides: Bool { extras && smartGuides }
 
     /// Snap To ▸ All and None. All turns Snap itself on, as in Photoshop.
@@ -44,11 +50,13 @@ import SwiftUI
     }
 
     /// The canvas's soft proof (nil = off): Lightroom mode's proof profile when it has one.
-    var proof: SoftProofSettings? {
+    func proof(for doc: DocumentModel) -> SoftProofSettings? {
         guard proofColors || gamutWarning else { return nil }
-        if proofsCMYK {
-            var s = SoftProofSettings()
-            s.profile = .cmyk(id: InkProfile.working.id); s.gamutWarning = gamutWarning; s.warnsOnly = !proofColors
+        if proofSetup != .photo {
+            var s = customProof
+            if case .profile(let p) = proofSetup { s = SoftProofSettings(); s.profile = p }
+            s.gamutWarning = gamutWarning; s.warnsOnly = !proofColors
+            if case .screen = s.profile { s.numbers = doc.document.canvas.colorSpace }
             return s
         }
         var s = DocumentSession.shared.library?.softProof ?? SoftProofSettings()
@@ -149,13 +157,16 @@ struct PSViewExtrasOverlay: View {
             guard scale > 0 else { return }
             let major = Self.niceStep(minimum: 60 / scale)
             let minor = major / (major / Self.niceStep(minimum: 6 / scale) >= 10 ? 10 : 5)
-            let originView = Double(horizontal ? mapping.toView(.zero).x : mapping.toView(.zero).y)
+            // mirrored, the numbers run from right to left
+            let way = horizontal && mapping.flipped ? -1.0 : 1
+            let originView = Double(horizontal ? mapping.toView(.zero).x : mapping.toView(.zero).y) * way + (way < 0 ? Double(length) : 0)
             let firstUnit = (-originView / scale / minor).rounded(.down) * minor
             var u = firstUnit
             var ticks = Path()
             while true {
-                let v = originView + u * scale
-                if v > Double(length) { break }
+                let on = originView + u * scale
+                if on > Double(length) { break }
+                let v = way < 0 ? Double(length) - on : on
                 let isMajor = abs((u / major).rounded() - u / major) < 1e-6
                 let len: Double = isMajor ? Double(horizontal ? size.height : size.width) : 4
                 if horizontal {

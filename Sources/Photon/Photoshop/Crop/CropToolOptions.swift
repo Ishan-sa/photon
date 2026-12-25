@@ -110,18 +110,18 @@ extension DocumentModel {
     func cropMapping(view: CGSize, scale: CGFloat) -> CanvasMapping? {
         guard let p = cropState.placement else { return nil }
         let turn = viewRotation - CGFloat(p.box.rotation) * .pi / 180
-        let q = ViewTransform.rotate(CGPoint(x: (p.box.center.x - canvasSize.width / 2) * scale,
-                                             y: (p.box.center.y - canvasSize.height / 2) * scale), turn)
+        let q = CanvasMapping.turned(CGPoint(x: (p.box.center.x - canvasSize.width / 2) * scale,
+                                             y: (p.box.center.y - canvasSize.height / 2) * scale), turn, viewFlipped)
         return CanvasMapping(scale: scale, center: CGPoint(x: view.width / 2 + p.offset.width - q.x, y: view.height / 2 + p.offset.height - q.y),
-                             rotation: turn, canvasSize: canvasSize)
+                             rotation: turn, canvasSize: canvasSize, flipped: viewFlipped)
     }
 
     /// `setPan` while the picture is under a crop box: the same move, kept as the box's offset.
     func panCropView(_ pan: CGSize, scale: CGFloat) -> Bool {
         guard let p = cropState.placement else { return false }
         let turn = viewRotation - CGFloat(p.box.rotation) * .pi / 180
-        let q = ViewTransform.rotate(CGPoint(x: (p.box.center.x - canvasSize.width / 2) * scale,
-                                             y: (p.box.center.y - canvasSize.height / 2) * scale), turn)
+        let q = CanvasMapping.turned(CGPoint(x: (p.box.center.x - canvasSize.width / 2) * scale,
+                                             y: (p.box.center.y - canvasSize.height / 2) * scale), turn, viewFlipped)
         // the box's middle stays in sight
         let limit = CGSize(width: viewSize.width / 2, height: viewSize.height / 2)
         cropState.viewOffset = CGSize(width: min(limit.width, max(-limit.width, pan.width + q.x)),

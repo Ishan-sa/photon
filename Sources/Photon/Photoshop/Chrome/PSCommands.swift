@@ -362,18 +362,24 @@ struct PSMenus: Commands {
         // View: into the system View menu (a second "View" can't replace it, so it sits before Image)
         CommandGroup(before: .toolbar) {
             let v = PSViewOptions.shared
-            Menu("Proof Setup") {
-                Toggle("Working CMYK", isOn: Binding(get: { v.proofsCMYK }, set: { _ in v.proofsCMYK = true }))
-                Toggle("Photo's Proof Profile", isOn: Binding(get: { !v.proofsCMYK }, set: { _ in v.proofsCMYK = false }))
-            }
+            Menu("Proof Setup") { ProofSetupMenuItems() }                                // View/ViewMenu.swift
             PSMenuItem(id: "view.proofColors", title: (v.proofColors ? "✓ " : "") + "Proof Colors")
             PSMenuItem(id: "view.gamutWarning", title: (v.gamutWarning ? "✓ " : "") + "Gamut Warning")
             PSMenuItem(id: "view.floatPreview")
             Divider()
-            PSMenuItem(id: "view.zoomIn")
-            PSMenuItem(id: "view.zoomOut")
-            PSMenuItem(id: "view.fit")
-            PSMenuItem(id: "view.actualPixels")
+            Group {
+                PSMenuItem(id: "view.zoomIn")
+                PSMenuItem(id: "view.zoomOut")
+                PSMenuItem(id: "view.fit")
+                PSMenuItem(id: "view.fitLayers")
+                PSMenuItem(id: "view.fitArtboard")
+                PSMenuItem(id: "view.actualPixels")
+                PSMenuItem(id: "view.200")
+                PSMenuItem(id: "view.printSize")
+                PSMenuItem(id: "view.actualSize")
+                PSMenuItem(id: "view.flip", title: (doc?.viewFlipped == true ? "✓ " : "") + "Flip Horizontal")
+                PSMenuItem(id: "view.pattern", title: (doc?.showsPattern == true ? "✓ " : "") + "Pattern Preview")
+            }
             Button("Reset View Rotation") { doc?.resetViewRotation() }.keyboardShortcut(.escape, modifiers: .shift)
                 .disabled((doc?.viewRotation ?? 0) == 0)
             Menu("Screen Mode") {
@@ -385,22 +391,15 @@ struct PSMenus: Commands {
             Divider()
             Group {
             PSMenuItem(id: "view.extras", title: (v.extras ? "✓ " : "") + "Extras")
-            Menu("Show") {
-                PSMenuItem(id: "view.guides", title: (v.guides ? "✓ " : "") + "Guides")
-                PSMenuItem(id: "view.grid", title: (v.grid ? "✓ " : "") + "Grid")
-                PSMenuItem(id: "view.smartGuides", title: (v.smartGuides ? "✓ " : "") + "Smart Guides")
-                ArtboardSliceShowMenuItems()                                         // artboards & slices (Artboards/)
-                Button(doc?.maskToolState.showOverlay == true ? "Hide Mask Overlay  (\\)" : "Show Mask Overlay  (\\)") {
-                    PSShortcutActions.perform("view.maskOverlay")
-                }
-                .psCommand("view.maskOverlay")
-            }
+            Menu("Show") { ShowMenuItems(doc: doc) }
             PSMenuItem(id: "view.rulers", title: (v.rulers ? "✓ " : "") + "Rulers")
             PSMenuItem(id: "view.snap", title: (v.snap ? "✓ " : "") + "Snap")
             Menu("Snap To") { SnapToMenuItems() }
             PSMenuItem(id: "view.lockGuides", title: (v.lockGuides ? "✓ " : "") + "Lock Guides")
             PSMenuItem(id: "view.clearGuides")
             PSMenuItem(id: "view.newGuide")
+            PSMenuItem(id: "view.guideLayout")
+            PSMenuItem(id: "view.guidesFromShape")
             SliceViewMenuItems()                                                     // slices (Artboards/)
             }
             Divider()

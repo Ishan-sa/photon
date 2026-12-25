@@ -12,18 +12,35 @@ struct CanvasMapping: Equatable {
     /// View rotation, radians (display only).
     var rotation: CGFloat = 0
     var canvasSize: CGSize = .zero
+    /// View ▸ Flip Horizontal: the turned canvas seen in a mirror (display only).
+    var flipped = false
 
     func toView(_ p: CGPoint) -> CGPoint {
-        let dx = (p.x - canvasSize.width / 2) * scale, dy = (p.y - canvasSize.height / 2) * scale
-        let c = cos(rotation), s = sin(rotation)
-        return CGPoint(x: center.x + dx * c - dy * s, y: center.y + dx * s + dy * c)
+        let d = Self.turned(CGPoint(x: (p.x - canvasSize.width / 2) * scale, y: (p.y - canvasSize.height / 2) * scale), rotation, flipped)
+        return CGPoint(x: center.x + d.x, y: center.y + d.y)
     }
 
     func toCanvas(_ v: CGPoint) -> CGPoint {
-        let dx = v.x - center.x, dy = v.y - center.y
+        let dx = (v.x - center.x) * (flipped ? -1 : 1), dy = v.y - center.y
         let c = cos(-rotation), s = sin(-rotation)
         let rx = dx * c - dy * s, ry = dx * s + dy * c
         return CGPoint(x: rx / scale + canvasSize.width / 2, y: ry / scale + canvasSize.height / 2)
+    }
+
+    /// A distance on the canvas as it lies on screen: turned, then mirrored.
+    static func turned(_ d: CGPoint, _ rotation: CGFloat, _ flipped: Bool) -> CGPoint {
+        let c = cos(rotation), s = sin(rotation)
+        return CGPoint(x: (d.x * c - d.y * s) * (flipped ? -1 : 1), y: d.x * s + d.y * c)
+    }
+
+    /// The same as a transform (nothing moved or scaled).
+    var turn: CGAffineTransform { CGAffineTransform(rotationAngle: rotation).concatenating(CGAffineTransform(scaleX: flipped ? -1 : 1, y: 1)) }
+}
+
+extension View {
+    /// A picture the size the canvas has on screen, put where the canvas is.
+    func onCanvas(_ m: CanvasMapping) -> some View {
+        rotationEffect(.radians(m.rotation)).scaleEffect(x: m.flipped ? -1 : 1, y: 1).position(m.center)
     }
 }
 

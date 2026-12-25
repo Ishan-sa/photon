@@ -77,6 +77,8 @@ import SwiftUI
     private let defaults = UserDefaults.standard
 
     var rulerUnits: Unit = .pixels { didSet { save("rulerUnits", rulerUnits.rawValue) } }
+    /// Pixels in an inch of the screen, for View ▸ Print Size.
+    var screenResolution: Double = 72 { didSet { save("screenResolution", screenResolution) } }
     var historyStates = 50 { didSet { save("historyStates", historyStates) } }
     var guideColor: GuideColor = .cyan { didSet { save("guideColor", guideColor.rawValue) } }
     var smartGuideColor: GuideColor = .magenta { didSet { save("smartGuideColor", smartGuideColor.rawValue) } }
@@ -95,6 +97,7 @@ import SwiftUI
     init() {
         guard persist else { return }
         if let s = defaults.string(forKey: "ps.pref.rulerUnits").flatMap(Unit.init(rawValue:)) { rulerUnits = s }
+        if defaults.object(forKey: "ps.pref.screenResolution") != nil { screenResolution = min(9999, max(1, defaults.double(forKey: "ps.pref.screenResolution"))) }
         if defaults.object(forKey: "ps.pref.historyStates") != nil { historyStates = min(1000, max(1, defaults.integer(forKey: "ps.pref.historyStates"))) }
         if let s = defaults.string(forKey: "ps.pref.guideColor").flatMap(GuideColor.init(rawValue:)) { guideColor = s }
         if let s = defaults.string(forKey: "ps.pref.smartGuideColor").flatMap(GuideColor.init(rawValue:)) { smartGuideColor = s }
@@ -150,6 +153,13 @@ struct PSPreferencesView: View {
                 Picker("Rulers", selection: $prefs.rulerUnits) {
                     ForEach(PSPreferences.Unit.allCases) { Text($0.label).tag($0) }
                 }
+                LabeledContent("Screen Resolution") {
+                    HStack {
+                        TextField("", value: Binding(get: { prefs.screenResolution }, set: { prefs.screenResolution = min(9999, max(1, $0)) }), format: .number).frame(width: 70)
+                        Text("pixels/inch").foregroundStyle(.secondary)
+                    }
+                }
+                .help("What View ▸ Print Size takes an inch of the screen to be")
             }
             Section("Performance") {
                 Stepper(value: $prefs.historyStates, in: 1...1000) {

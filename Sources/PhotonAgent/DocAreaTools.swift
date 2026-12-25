@@ -66,11 +66,17 @@ enum DocAreaTools {
                           "kind": prop("string", "tone, contrast or color.", ["enum": .array(PSAutoLevels.Kind.allCases.map { .string($0.rawValue) })])],
              required: ["doc", "kind"], positionals: ["doc", "kind", "layer"], aliases: [:], run: auto),
         Tool(name: "photon_doc_guides", command: "doc guides",
-             summary: "The document's guides (View ▸ New Guide / Clear Guides): list, add, move (from → to), delete one, or clear them all. doc slice can cut along them.",
+             summary: "The document's guides (View ▸ New Guide / Clear Guides): list, add, move (from → to), delete one, or clear them all. layout is New Guide Layout…: columns, rows and margins over the canvas, an artboard or layers (what isn't given is worked out: columns alone share the width, a column_width alone makes as many as fit). from-shape is New Guides From Shape: the four sides of what each layer shows. doc slice can cut along them.",
              properties: [
-                "doc": DocTools.doc, "action": prop("string", "list (default), add, move, delete or clear.", ["enum": ["list", "add", "move", "delete", "clear"]]),
+                "doc": DocTools.doc, "action": prop("string", "list (default), add, move, delete, clear, layout or from-shape.", ["enum": ["list", "add", "move", "delete", "clear", "layout", "from-shape"]]),
                 "vertical": prop(["array", "string"], "Vertical guides at these x positions, canvas px (or 50% of the width). move: from,to.", ["items": ["type": ["number", "string"]]]),
                 "horizontal": prop(["array", "string"], "Horizontal guides at these y positions, canvas px (or 50% of the height). move: from,to.", ["items": ["type": ["number", "string"]]]),
+                "layers": prop(["array", "string"], "from-shape: the layers (default the top one). layout: lay it over these layers or artboards instead of the canvas.", ["items": ["type": "string"]]),
+                "preset": prop("string", "layout: default, 8 column, 12 column, 16 column or 24 column (20 px gutters)."),
+                "columns": prop("integer", "layout: how many columns."), "column_width": prop("number", "layout: each column's width, px."), "column_gutter": prop("number", "layout: px between columns."),
+                "rows": prop("integer", "layout: how many rows."), "row_height": prop("number", "layout: each row's height, px."), "row_gutter": prop("number", "layout: px between rows."),
+                "margin": prop(["string", "number"], "layout: px from the edges, one number for all sides or top,left,bottom,right."),
+                "center": prop("boolean", "layout: Center Columns."), "clear": prop("boolean", "layout: Clear Existing Guides first."),
              ], required: ["doc"], positionals: ["doc", "action"], aliases: [:], run: guides),
         Tool(name: "photon_doc_sample_color", command: "doc sample-color",
              summary: "The colour at points of the composite, as the Eyedropper, Color Sampler and Info panel read it: hex, RGB 0–255 in the document's colour space, HSB, Lab and opacity, K (0–100% ink) in a Grayscale document, the four inks (cmyk, percent) and totalInk in a CMYK one. printable: whether the working CMYK profile can show the colour (Gamut Warning).",
@@ -552,8 +558,20 @@ enum DocAreaTools {
             }
             return i
         }
+        let forLayout = ["preset", "columns", "column_width", "column_gutter", "rows", "row_height", "row_gutter", "margin", "center", "clear"]
+        if action != "layout" { try refuse(a, forLayout, action) }
+        if action != "layout", action != "from-shape" { try refuse(a, ["layers"], action) }
         switch action {
         case "list": try refuse(a, ["vertical", "horizontal"], "list")
+        case "layout":
+            try refuse(a, ["vertical", "horizontal"], action)
+            let areas = a.has("layers") ? try boxes(a, in: d) : [d.doc.canvasRect]
+            let was = d.doc.guides, layout = try guideLayout(a)
+            layout.apply(to: &d.doc, over: areas)
+            if d.doc.guides == was { throw AgentError.badArgument("The layout has no guides to add: give preset, columns, column_width, rows, row_height or margin (and see that they fit).") }
+        case "from-shape":
+            try refuse(a, ["vertical", "horizontal"], action)
+            GuideLayout.add(GuideLayout.round(try boxes(a, in: d)), to: &d.doc)
         case "add":
             guard !given.isEmpty else { throw AgentError.badArgument("add needs vertical and/or horizontal positions.") }
             for g in given where !d.doc.guides.contains(g) { d.doc.guides.append(g) }
@@ -564,11 +582,54 @@ enum DocAreaTools {
             guard given.count == 2, v.count != 1 else { throw AgentError.badArgument("move takes one guide: vertical from,to or horizontal from,to.") }
             d.doc.guides[try index(given[0])].position = given[1].position
         case "clear": try refuse(a, ["vertical", "horizontal"], "clear"); d.doc.guides.removeAll()
-        default: throw AgentError.badArgument("“action” is list, add, move, delete or clear.")
+        default: throw AgentError.badArgument("“action” is list, add, move, delete, clear, layout or from-shape.")
         }
         if action != "list" { try DocOperations.save(d) }
         func list(_ vertical: Bool) -> JSON { .array(d.doc.guides.filter { $0.vertical == vertical }.map { DocOperations.r2($0.position) }) }
         return ToolOutput(["doc": .string(d.url.path), "vertical": list(true), "horizontal": list(false), "canvas": DocOperations.canvasJSON(d.doc.canvas)])
+    }
+
+    /// What each of `layers` shows (an artboard: all of it), canvas px.
+    private static func boxes(_ a: Arguments, in d: DocOperations.Doc) throws -> [CGRect] {
+        let names = a.has("layers") ? try a.strings("layers") : []
+        let layers = try names.isEmpty ? [d.doc.layers.last].compactMap { $0 } : names.map { try DocOperations.resolve(d.doc, $0) }
+        let r = DocumentRenderer(package: d.package)
+        return try layers.map { l in
+            guard let b = l.artboardRect ?? (l.isBackground ? d.doc.canvasRect : r.visibleBounds(of: l, in: d.doc)) else { throw AgentError.badArgument("“\(l.name)” shows nothing to put guides round.") }
+            return b
+        }
+    }
+
+    private static func guideLayout(_ a: Arguments) throws -> GuideLayout {
+        func px(_ k: String, over least: Double = 0) throws -> Double? {
+            guard let v = try a.optDouble(k) else { return nil }
+            guard v.isFinite, v >= least, v <= 300_000 else { throw AgentError.badArgument("“\(k)” is \(least == 0 ? "0" : "more than 0") to 300000 px.") }
+            return v
+        }
+        func count(_ k: String) throws -> Int? {
+            guard let n = try a.optInt(k) else { return nil }
+            guard (1...1000).contains(n) else { throw AgentError.badArgument("“\(k)” is 1 to 1000.") }
+            return n
+        }
+        func bands(_ n: String, _ size: String, _ gutter: String, _ was: GuideLayout.Bands?) throws -> GuideLayout.Bands? {
+            guard a.has(n) || a.has(size) || a.has(gutter) else { return was }
+            return GuideLayout.Bands(number: try count(n) ?? (a.has(size) ? nil : was?.number), size: try px(size, over: 0.01), gutter: try px(gutter) ?? was?.gutter)
+        }
+        var l = GuideLayout()
+        if let p = try a.optString("preset") {
+            guard let known = GuideLayout.preset(p) else { throw AgentError.badArgument("“preset” is \(GuideLayout.presets.map { $0.name.lowercased() }.joined(separator: ", ")).") }
+            l = known
+        }
+        l.columns = try bands("columns", "column_width", "column_gutter", l.columns)
+        l.rows = try bands("rows", "row_height", "row_gutter", nil)
+        if let m = a.raw["margin"], !m.isNull {
+            let v = try m.number.map { [$0] } ?? a.numbers(m, "margin")
+            guard v.count == 1 || v.count == 4, v.allSatisfy({ $0.isFinite && abs($0) <= 300_000 }) else { throw AgentError.badArgument("“margin” is one number of px, or top,left,bottom,right.") }
+            l.margin = v.count == 1 ? .init(top: v[0], left: v[0], bottom: v[0], right: v[0]) : .init(top: v[0], left: v[1], bottom: v[2], right: v[3])
+        }
+        l.centerColumns = try a.has("center") && a.bool("center")
+        l.clears = try a.has("clear") && a.bool("clear")
+        return l
     }
 
     static func sampleColor(_ a: Arguments) throws -> ToolOutput {

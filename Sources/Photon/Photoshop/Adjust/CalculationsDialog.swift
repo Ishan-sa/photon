@@ -19,8 +19,7 @@ struct CalculationsOverlay: View {
         if p.doc == doc.id, let image = p.image {
             Image(decorative: image, scale: 1).resizable().interpolation(.medium)
                 .frame(width: CGFloat(c.width) * mapping.scale, height: CGFloat(c.height) * mapping.scale)
-                .rotationEffect(.radians(mapping.rotation))
-                .position(mapping.center)
+                .onCanvas(mapping)
                 .allowsHitTesting(false)
         }
     }

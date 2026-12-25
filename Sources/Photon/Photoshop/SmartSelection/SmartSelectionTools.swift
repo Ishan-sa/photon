@@ -201,8 +201,7 @@ struct SmartSelectionOverlay: View {
                     .resizable()
                     .interpolation(.medium)
                     .frame(width: CGFloat(c.width) * mapping.scale, height: CGFloat(c.height) * mapping.scale)
-                    .rotationEffect(.radians(mapping.rotation))
-                    .position(mapping.center)
+                    .onCanvas(mapping)
             }
             if session.tool == .quickSelection, let h = st.hover {
                 // the + / − in the ring is the cursor (it follows ⌥ live)

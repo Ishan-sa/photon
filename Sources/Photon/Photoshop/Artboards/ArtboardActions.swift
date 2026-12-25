@@ -37,7 +37,7 @@ extension DocumentModel {
         let k = viewScale
         let d = CGPoint(x: r.map.tx, y: r.map.ty)
         let shift = CGPoint(x: (r.newSize.width - oldSize.width) / 2 - d.x, y: (r.newSize.height - oldSize.height) / 2 - d.y)
-        let v = ViewTransform.rotate(CGPoint(x: shift.x * k, y: shift.y * k), viewRotation)
+        let v = CanvasMapping.turned(CGPoint(x: shift.x * k, y: shift.y * k), viewRotation, viewFlipped)
         pan = CGSize(width: pan.width + v.x, height: pan.height + v.y)
     }
 

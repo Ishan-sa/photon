@@ -91,6 +91,10 @@ final class DocumentModel: Identifiable {
     var pan = CGSize.zero
     /// Display-only rotation, radians.
     var viewRotation: CGFloat = 0
+    /// View ▸ Flip Horizontal: the canvas in a mirror, the document as it is.
+    var viewFlipped = false
+    /// View ▸ Pattern Preview: the canvas repeats all round itself.
+    var patternPreview = false
     /// What the canvas view last laid out: canvas px → view points scale, and the view size.
     var viewScale: CGFloat = 1
     var viewSize: CGSize = .zero

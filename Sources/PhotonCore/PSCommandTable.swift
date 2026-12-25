@@ -224,12 +224,23 @@ public enum PSCommandTable {
     ])
 
     private static let view: [Item] = [
+        .menu("Proof Setup", [
+            p("proof.custom", "Custom…"), p("proof.cmyk", "Working CMYK"), p("proof.cyan", "Working Cyan Plate"), p("proof.magenta", "Working Magenta Plate"),
+            p("proof.yellow", "Working Yellow Plate"), p("proof.black", "Working Black Plate"), p("proof.cmy", "Working CMY Plates"),
+            p("proof.legacyMac", "Legacy Macintosh RGB (Gamma 1.8)"), p("proof.internet", "Internet Standard RGB (sRGB)"), p("proof.monitor", "Monitor RGB"),
+            p("proof.protanopia", "Color Blindness - Protanopia-type"), p("proof.deuteranopia", "Color Blindness - Deuteranopia-type"),
+            p("proof.photo", "Photo's Proof Profile"),
+        ]),
         k("view.proofColors"), k("view.gamutWarning"), p("view.floatPreview", "32-bit Preview Options…"), k("view.zoomIn"), k("view.zoomOut"), k("view.fit"), k("view.actualPixels"),
+        p("view.fitLayers", "Fit Layer(s) on Screen"), p("view.fitArtboard", "Fit Artboard on Screen"), p("view.200", "200%"), p("view.printSize", "Print Size"),
+        p("view.actualSize", "Actual Size"), p("view.flip", "Flip Horizontal"), p("view.pattern", "Pattern Preview"),
 
         .menu("Screen Mode", [p("screenMode.standard", "Standard Screen Mode"), p("screenMode.menuBar", "Full Screen Mode With Menu Bar"),
                               p("screenMode.full", "Full Screen Mode")]),
         k("view.extras"),
         .menu("Show", [
+            p("view.layerEdges", "Layer Edges"), p("view.selectionEdges", "Selection Edges"), p("view.pixelGrid", "Pixel Grid"),
+            p("show.all", "All"), p("show.none", "None"), p("show.options", "Show Extras Options…"),
             k("view.guides"), k("view.grid"), p("view.smartGuides", "Smart Guides"), p("view.artboardNames", "Artboard Names"), p("view.slices", "Slices"),
             p("view.notes", "Notes"), p("view.count", "Count"), p("view.maskOverlay", "Mask Overlay"),
         ]),
@@ -238,7 +249,8 @@ public enum PSCommandTable {
             p("snapTo.guides", "Guides"), p("snapTo.grid", "Grid"), p("snapTo.layers", "Layers"), p("snapTo.slices", "Slices"),
             p("snapTo.bounds", "Document Bounds"), p("snapTo.all", "All"), p("snapTo.none", "None"),
         ]),
-        k("view.lockGuides"), p("view.clearGuides", "Clear Guides"), p("view.newGuide", "New Guide…"), p("view.lockSlices", "Lock Slices"),
+        k("view.lockGuides"), p("view.clearGuides", "Clear Guides"), p("view.newGuide", "New Guide…"), p("view.guideLayout", "New Guide Layout…"),
+        p("view.guidesFromShape", "New Guides From Shape"), p("view.lockSlices", "Lock Slices"),
         p("view.clearSlices", "Clear Slices"),
     ]
 

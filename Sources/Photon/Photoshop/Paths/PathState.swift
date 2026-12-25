@@ -237,7 +237,7 @@ extension CanvasMapping {
     var viewTransform: CGAffineTransform {
         CGAffineTransform(translationX: -canvasSize.width / 2, y: -canvasSize.height / 2)
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(rotationAngle: rotation))
+            .concatenating(turn)
             .concatenating(CGAffineTransform(translationX: center.x, y: center.y))
     }
 }

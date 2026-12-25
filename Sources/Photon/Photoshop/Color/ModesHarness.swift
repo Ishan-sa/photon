@@ -192,7 +192,7 @@ import SwiftUI
 
         // Gamut Warning before the conversion
         let view = PSViewOptions.shared
-        view.proofsCMYK = true; view.gamutWarning = true
+        view.proofSetup = .cmyk; view.gamutWarning = true
         await settle(d)
         func marked(_ rows: Range<Int>) -> Double {
             let s = seen(d).filter { rows.contains($0.y) }
@@ -201,7 +201,7 @@ import SwiftUI
         let top = marked(0..<150), foot = marked(450..<600)
         check("Gamut Warning marks the bright hues, and few of the dark ones", top > 0.95 && foot < 0.6, "\(top) \(foot)")
         save(window?.contentView, "cmyk-gamut-warning.png")
-        view.gamutWarning = false; view.proofsCMYK = false
+        view.gamutWarning = false; view.proofSetup = .photo
 
         // the questions
         await choose(modeItem("CMYK Color"))

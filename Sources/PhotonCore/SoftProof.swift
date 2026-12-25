@@ -9,6 +9,12 @@ public enum ProofProfile: Codable, Equatable, Hashable, Sendable {
     case icc(path: String)
     /// One of the CMYK profiles documents use, by its id (Compose's Proof Setup ▸ Working CMYK).
     case cmyk(id: String)
+    /// Some of a CMYK profile's plates (Working Cyan Plate … Working CMY Plates): one is a grey, as on film.
+    case plates(id: String, ProofPlates)
+    /// How the picture looks to someone who doesn't see red or green.
+    case colorBlind(ColorBlindness)
+    /// The document's own numbers on a screen of another kind (Legacy Macintosh RGB, Internet Standard RGB, Monitor RGB).
+    case screen(ProofScreen)
 
     public var label: String {
         switch self {
@@ -16,12 +22,65 @@ public enum ProofProfile: Codable, Equatable, Hashable, Sendable {
         case .displayP3: "Display P3"
         case .adobeRGB: "Adobe RGB (1998)"
         case .cmyk(let id): InkProfile.find(id).name
+        case .plates(_, let p): p.label
+        case .colorBlind(let c): c.label
+        case .screen(let s): s.label
         case .icc(let path): ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         }
     }
 
     /// True for an ICC file, the only kind that has a paper white and ink black to simulate.
     public var isICC: Bool { if case .icc = self { true } else { false } }
+}
+
+/// View ▸ Proof Setup's plates.
+public enum ProofPlates: String, Codable, CaseIterable, Sendable {
+    case cyan, magenta, yellow, black, cmy
+    public var label: String { self == .cmy ? "Working CMY Plates" : "Working \(rawValue.capitalized) Plate" }
+    var channels: ColorChannels {
+        switch self {
+        case .cyan: .red
+        case .magenta: .green
+        case .yellow: .blue
+        case .black: .black
+        case .cmy: .withoutBlack
+        }
+    }
+}
+
+/// View ▸ Proof Setup ▸ Color Blindness.
+public enum ColorBlindness: String, Codable, CaseIterable, Sendable {
+    case protanopia, deuteranopia
+    public var label: String { "Color Blindness - \(self == .protanopia ? "Protanopia" : "Deuteranopia")-type" }
+    /// Viénot, Brettel and Mollon (1999), for linear sRGB: rows of what red, green and blue become.
+    var rows: [(Double, Double, Double)] {
+        switch self {
+        case .protanopia: [(0.11238, 0.88762, 0), (0.11238, 0.88762, 0), (0.00401, -0.00401, 1)]
+        case .deuteranopia: [(0.29275, 0.70725, 0), (0.29275, 0.70725, 0), (-0.02234, 0.02234, 1)]
+        }
+    }
+}
+
+/// View ▸ Proof Setup's screens: the document's numbers, shown as that screen would show them.
+public enum ProofScreen: String, Codable, CaseIterable, Sendable {
+    case legacyMac, internet, monitor
+    public var label: String {
+        switch self {
+        case .legacyMac: "Legacy Macintosh RGB (Gamma 1.8)"
+        case .internet: "Internet Standard RGB (sRGB)"
+        case .monitor: "Monitor RGB"
+        }
+    }
+    var space: CGColorSpace {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        switch self {
+        case .internet: return srgb
+        case .monitor: return CGDisplayCopyColorSpace(CGMainDisplayID())
+        case .legacyMac:                                    // sRGB's colours with the old Mac's curve
+            return CGColorSpace(calibratedRGBWhitePoint: [0.9505, 1, 1.089], blackPoint: [0, 0, 0], gamma: [1.8, 1.8, 1.8],
+                                matrix: [0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505]) ?? srgb
+        }
+    }
 }
 
 public enum ProofIntent: String, Codable, CaseIterable, Sendable {
@@ -40,6 +99,8 @@ public struct SoftProofSettings: Equatable, Hashable, Sendable {
     public var gamutWarning = false
     /// Gamut Warning without the proof's colours (CMYK proofs).
     public var warnsOnly = false
+    /// The document's colour space, whose numbers the proof's screens show.
+    public var numbers: DocColorSpace = .sRGB
     public init() {}
 }
 
@@ -106,6 +167,16 @@ public enum SoftProof {
             guard s.gamutWarning else { return printed.cropped(to: ext) }
             // Gamut Warning alone marks the picture; with Proof Colors it marks the proof
             out = SoftProofKernels.color("proofGamut").apply(extent: ext, arguments: [img, InkPicture(light: img, profile: p).look, s.warnsOnly ? img : printed, warn, InkProfile.near])
+        case .plates(let id, let plates):
+            let ink = img.ink(as: InkProfile.find(id))
+            return ink.profile.isLab ? img : DocumentChannels.plates(plates.channels, ink, ext).cropped(to: ext)
+        case .colorBlind(let c):
+            let r = c.rows.map { CIVector(x: $0.0, y: $0.1, z: $0.2, w: 0) }
+            // light past white is let go first, as a screen does
+            out = img.applyingFilter("CIColorClamp").applyingFilter("CIColorMatrix", parameters: ["inputRVector": r[0], "inputGVector": r[1], "inputBVector": r[2]])
+        case .screen(let screen):
+            guard s.numbers.ink == nil, let n = img.matchedFromWorkingSpace(to: s.numbers.cgSpace) else { return img }
+            out = n.matchedToWorkingSpace(from: screen.space)
         case .icc(let path):
             guard let cube = ICCProof.cube(path: path, intent: s.intent, paper: s.simulatePaper) else { return img }
             let m = MatrixProof.lut

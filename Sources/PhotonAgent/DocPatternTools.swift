@@ -21,6 +21,7 @@ enum DocPatternTools {
                 "define": prop("string", "An image file or a .photon document to define a pattern from."),
                 "name": prop("string", "The new pattern's name (default: the file's)."),
                 "rect": prop("string", "x,y,w,h in px: define from this part only."),
+                "wrap": prop("boolean", "A document's layers that go over an edge come back in on the other side, as with View ▸ Pattern Preview on: the pattern has no seam."),
              ], required: [], positionals: ["define"], aliases: [:], run: patterns),
         Tool(name: "photon_doc_place_linked", command: "doc place-linked",
              summary: "File ▸ Place Linked…: adds an image layer that shows a file from where it is on disk instead of copying it in (a photo with its Photon edits, or another .photon document's composite). When the file changes, the layer updates (the app does it when it notices; doc linked --update does it here). doc embed copies it in; doc relink points it elsewhere.",
@@ -106,9 +107,14 @@ enum DocPatternTools {
             var image: CGImage?
             if DocumentPackage.isDocument(url) {
                 let p = DocumentPackage(directory: url)
-                let d = try p.read()
+                var d = try p.read()
+                if try a.has("wrap") && a.bool("wrap") {
+                    guard PatternPreview.canShow(d) else { throw AgentError.badArgument("Pattern Preview (wrap) isn't for documents with artboards.") }
+                    d = PatternPreview.wrapped(d, renderer: DocumentRenderer(package: p))
+                }
                 image = DocOperations.picture(p, d)
             } else {
+                if a.has("wrap") { throw AgentError.badArgument("wrap goes with a document: a picture has no layers.") }
                 image = PatternTiles.load(url)
             }
             guard var img = image else { throw AgentError.badArgument("Couldn't read \(url.lastPathComponent).") }

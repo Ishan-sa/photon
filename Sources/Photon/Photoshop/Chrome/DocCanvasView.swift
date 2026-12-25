@@ -46,7 +46,7 @@ extension DocumentModel {
         let lim = ViewTransform.panLimit(canvasSize, in: view, scale: scale, rotation: viewRotation)
         let p = CGSize(width: min(lim.width, max(-lim.width, pan.width)), height: min(lim.height, max(-lim.height, pan.height)))
         return CanvasMapping(scale: scale, center: CGPoint(x: view.width / 2 + p.width, y: view.height / 2 + p.height),
-                             rotation: viewRotation, canvasSize: canvasSize)
+                             rotation: viewRotation, canvasSize: canvasSize, flipped: viewFlipped)
     }
 
     var mapping: CanvasMapping { mapping(view: viewSize) }
@@ -63,7 +63,7 @@ extension DocumentModel {
         let fit = fitScale() * PSView.backing
         let nz = min(Self.maxZoom, max(min(fit, 1) / 4, z))
         let s = nz / PSView.backing
-        let q = ViewTransform.rotate(CGPoint(x: (p.x - canvasSize.width / 2) * s, y: (p.y - canvasSize.height / 2) * s), m.rotation)
+        let q = CanvasMapping.turned(CGPoint(x: (p.x - canvasSize.width / 2) * s, y: (p.y - canvasSize.height / 2) * s), m.rotation, m.flipped)
         zoom = nz
         setPan(CGSize(width: a.x - viewSize.width / 2 - q.x, height: a.y - viewSize.height / 2 - q.y))
     }
@@ -102,7 +102,7 @@ extension DocumentModel {
         var a = angle.truncatingRemainder(dividingBy: 2 * .pi)
         if a > .pi { a -= 2 * .pi } else if a < -.pi { a += 2 * .pi }
         let m = mapping
-        let off = ViewTransform.rotate(CGPoint(x: m.center.x - viewSize.width / 2, y: m.center.y - viewSize.height / 2), a - viewRotation)
+        let off = ViewTransform.rotate(CGPoint(x: m.center.x - viewSize.width / 2, y: m.center.y - viewSize.height / 2), viewFlipped ? viewRotation - a : a - viewRotation)
         viewRotation = a
         setPan(CGSize(width: off.x, height: off.y))
     }
@@ -131,9 +131,9 @@ struct DocCanvasView: View {
             let m = doc.mapping(view: g.size)
             ZStack(alignment: .topLeading) {
                 DocCanvasRepresentable(doc: doc, session: session, state: CanvasViewState(
-                    revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation, crop: doc.cropState.placement,
+                    revision: doc.revision, zoom: doc.zoom, pan: doc.pan, rotation: doc.viewRotation, flipped: doc.viewFlipped, pattern: doc.patternPreview, crop: doc.cropState.placement,
                     tool: session.tool, spaceHand: session.spaceHand, transforming: doc.transformState.isActive,
-                    proof: PSViewOptions.shared.proof, tempZoom: PSViewOptions.shared.tempZoom != nil,
+                    proof: PSViewOptions.shared.proof(for: doc), tempZoom: PSViewOptions.shared.tempZoom != nil,
                     channels: doc.shownColorChannels, spots: doc.shownSpots, spotTick: doc.liveSpots?.tick ?? 0, light: FloatLooks.shared[doc]))
                 ChannelsOverlay(doc: doc, mapping: m)                     // alpha channels (Channels/)
                 // \ shows the active layer's mask in red whatever the tool, like Photoshop's rubylith
@@ -146,6 +146,7 @@ struct DocCanvasView: View {
                     // Caps Lock (precise cursor) hides the brush outlines: redrawn when it flips
                     overlay.allowsHitTesting(false).id(PSCursorState.shared.capsLock)
                 }
+                EdgesOverlay(doc: doc, mapping: m)                        // layer edges, the pixel grid (View/)
                 PSViewExtrasOverlay(doc: doc, mapping: m)                 // shortcuts agent: grid, guides, rulers
                 SmartGuidesOverlay(doc: doc, mapping: m)
                 FramesOverlay(doc: doc, session: session, mapping: m)          // empty frames, the one selected (Frames/)
@@ -170,6 +171,8 @@ struct CanvasViewState: Equatable {
     var zoom: CGFloat?
     var pan: CGSize
     var rotation: CGFloat
+    var flipped = false
+    var pattern = false
     /// The crop box the picture moves and turns under (Crop/).
     var crop: PSCropState.Placement? = nil
     var tool: PSTool
@@ -248,6 +251,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
     /// The checkerboard; with artboards it shows inside them only (the rest is pasteboard).
     private let checkerLayer = CALayer()
     private let checkerMask = CAShapeLayer()
+    /// Pattern Preview: the canvas again and again round itself (View/PatternTiles.swift).
+    private let tiles = PatternTileLayer()
     private var checkerScale: CGFloat = 0
     private(set) var mapping = CanvasMapping()
 
@@ -262,6 +267,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         var spots: [NamedSelection] = []
         var spotTick = 0
         var light = FloatLook()
+        var pattern = false
     }
     private var shown: RenderKey?
     private var inFlight: RenderKey?
@@ -326,6 +332,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         canvasLayer.addSublayer(checkerLayer)
         canvasLayer.addSublayer(imageLayer)
         canvasLayer.addSublayer(strokeLayer)
+        layer?.addSublayer(tiles)
         layer?.addSublayer(canvasLayer)
         layer?.addSublayer(birdsEyeFrame)
         Self.live.add(self)
@@ -341,7 +348,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     func attach(doc: DocumentModel, session: DocumentSession) {
         if self.doc !== doc {
-            shown = nil; lastFrame = nil; imageLayer.contents = nil; moves = []
+            shown = nil; lastFrame = nil; imageLayer.contents = nil; tiles.image = nil; moves = []
             strokeLayer.reset()
             if PaintPreview.shared.docID == doc.id { strokeLayer.touch(PaintPreview.shared.allTiles) }
         }
@@ -407,9 +414,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
         canvasLayer.bounds = CGRect(origin: .zero, size: size)
         canvasLayer.position = m.center
-        canvasLayer.setAffineTransform(CGAffineTransform(rotationAngle: m.rotation))
+        canvasLayer.setAffineTransform(m.turn)
         updateChecker()
         layoutChecker(doc, m)
+        tiles.place(m, in: bounds, on: doc.showsPattern, checker: checkerLayer.backgroundColor)
         if let s = shown { placeImage(rect: s.rect) }
         if PaintPreview.shared.docID == doc.id { strokeLayer.place(scale: m.scale) }
         CATransaction.commit()
@@ -550,27 +558,29 @@ final class DocCanvasNSView: NSView, PSCursorClient {
 
     private func requestRender() {
         guard let doc, mapping.canvasSize.width > 0 else { return }
-        let scale = wantedScale
-        let canvas = CGRect(origin: .zero, size: mapping.canvasSize)
+        let canvas = CGRect(origin: .zero, size: mapping.canvasSize), pattern = doc.showsPattern
+        // a pattern's tiles are the whole canvas, however far in the view is
+        let scale = pattern ? min(wantedScale, (64_000_000 / (canvas.width * canvas.height)).squareRoot()) : wantedScale
         let visible = visibleCanvasRect
-        guard !visible.isEmpty else { return }
+        guard pattern || !visible.isEmpty else { return }
         // Whole canvas when it's small enough at this scale; otherwise what's visible plus a margin.
         let px = canvas.width * scale * canvas.height * scale
         let rect: CGRect
-        if px <= 16_000_000 {
+        if pattern || px <= 16_000_000 {
             rect = canvas
         } else {
             rect = visible.insetBy(dx: -visible.width * 0.35, dy: -visible.height * 0.35).intersection(canvas).integral
         }
-        let proof = PSViewOptions.shared.proof, channels = doc.shownColorChannels, spots = doc.shownSpots, live = doc.liveSpots, tick = live?.tick ?? 0, light = FloatLooks.shared[doc]
-        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.spots == spots, s.spotTick == tick, s.light == light, s.rect.contains(visible) { return }
-        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.spots == spots, f.spotTick == tick, f.light == light, f.rect.contains(visible) { return }
-        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels, spots: spots, spotTick: tick, light: light)
+        let proof = PSViewOptions.shared.proof(for: doc), channels = doc.shownColorChannels, spots = doc.shownSpots, live = doc.liveSpots, tick = live?.tick ?? 0, light = FloatLooks.shared[doc]
+        if let s = shown, s.docID == doc.id, s.revision == doc.revision, s.scale == scale, s.proof == proof, s.channels == channels, s.spots == spots, s.spotTick == tick, s.light == light, s.pattern == pattern, s.rect.contains(visible) { return }
+        if let f = inFlight, f.docID == doc.id, f.revision == doc.revision, f.scale == scale, f.proof == proof, f.channels == channels, f.spots == spots, f.spotTick == tick, f.light == light, f.pattern == pattern, f.rect.contains(visible) { return }
+        let key = RenderKey(docID: doc.id, revision: doc.revision, scale: scale, rect: rect, proof: proof, channels: channels, spots: spots, spotTick: tick, light: light, pattern: pattern)
         let edit = live.flatMap { p in p.live.map { ($0, p.ids) } }
         let renderer = doc.renderer, document = doc.shownDocument, space = doc.document.canvas.colorSpace, pool = pool, measure = light.toning == nil ? nil : FloatLooks.measure, measured = HDRToningModel.size
         let job: () -> Void = { [weak self] in
             self?.inFlight = key
             Self.queue.async {
+                let document = pattern ? PatternPreview.wrapped(document, renderer: renderer) : document
                 let image = Self.render(pool, renderer: renderer, document: document, scale: scale, rect: rect, space: space, proof: proof, channels: channels, spots: spots, live: edit, light: light, measure: measure, measured: measured)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { self?.finished(key, image: image) }
@@ -609,7 +619,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             imageLayer.contents = f.surface
-            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof, channels: key.channels, spots: key.spots, spotTick: key.spotTick, light: key.light)
+            tiles.image = key.pattern ? f.surface : nil
+            shown = RenderKey(docID: key.docID, revision: key.revision, scale: key.scale, rect: f.rect, proof: key.proof, channels: key.channels, spots: key.spots, spotTick: key.spotTick, light: key.light, pattern: key.pattern)
             lastFrame = f
             moves.removeAll { $0.revision <= key.revision }
             placeImage(rect: f.rect)
@@ -632,9 +643,10 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         ctx.setFillColor(PSLook.pasteboard.cgColor); ctx.fill(bounds)
         let m = mapping
         let size = CGSize(width: m.canvasSize.width * m.scale, height: m.canvasSize.height * m.scale)
+        if doc?.showsPattern == true { tiles.draw(in: ctx, m, bounds, lastFrame?.image) }
         ctx.saveGState()
         ctx.translateBy(x: m.center.x, y: m.center.y)
-        ctx.rotate(by: m.rotation)
+        ctx.concatenate(m.turn)
         ctx.translateBy(x: -size.width / 2, y: -size.height / 2)
         let box = CGRect(origin: .zero, size: size)
         ctx.clip(to: box)
@@ -885,7 +897,8 @@ final class DocCanvasNSView: NSView, PSCursorClient {
             doc.setZoom(start * exp((p.x - from.x) / 150), anchor: from)
         case .rotate(let startView, let startPointer):
             let c = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
-            var a = startView + atan2(p.y - c.y, p.x - c.x) - startPointer
+            // the picture goes round with the pointer, in the mirror too
+            var a = startView + (atan2(p.y - c.y, p.x - c.x) - startPointer) * (doc.viewFlipped ? -1 : 1)
             if e.modifierFlags.contains(.shift) { a = (a / (.pi / 12)).rounded() * (.pi / 12) }   // 15° steps
             doc.setViewRotation(a)
         case .resize(let r):
@@ -977,7 +990,7 @@ final class DocCanvasNSView: NSView, PSCursorClient {
         if e.phase == .began { gestureRotation = 0; gestureRotating = false }
         gestureRotation += CGFloat(e.rotation)
         if !gestureRotating, abs(gestureRotation) > 6 { gestureRotating = true }
-        if gestureRotating { doc.setViewRotation(doc.viewRotation - CGFloat(e.rotation) * .pi / 180) }
+        if gestureRotating { doc.setViewRotation(doc.viewRotation - CGFloat(e.rotation) * .pi / 180 * (doc.viewFlipped ? -1 : 1)) }
     }
 
     // MARK: Cursor

@@ -531,6 +531,14 @@ Curves, Brightness/Contrast and Hue/Saturation's ranges use Photoshop's own arit
 
 **Smart Guides** show while you move or resize a layer or draw a shape: lines where edges and centres meet, and the distances when layers are evenly spaced. It snaps to them; **View ▸ Snap To** picks what counts, and ⌃ held during a drag turns snapping off. With the Move tool, hold ⌘ over another layer to see how far away it is. **Layer ▸ Align** and **Distribute** line several layers up or space them evenly. A painted layer counts as big as what's painted on it, here, in Free Transform and Warp, and when Straighten Layer turns it; and Auto-Select clicks through its empty parts.
 
+**View ▸ New Guide Layout…** lays guides for columns, rows and margins over the canvas, the selected artboards or the selected layers. Leave a field empty and it is worked out: a number of columns shares the width, a width alone makes as many as fit. **New Guides From Shape** puts guides round what the selected layers show.
+
+**View ▸ Pattern Preview** repeats the document all round itself, and a layer that goes over an edge comes back in on the other side. Edit ▸ Define Pattern… then takes the tile without a seam. It isn't there for documents with artboards.
+
+**View ▸ Flip Horizontal** mirrors the view, not the document. **Fit Layer(s) on Screen**, **Fit Artboard on Screen**, **200%**, **Print Size** (by Preferences ▸ Screen Resolution) and **Actual Size** (by the display's own measurements) are in the same menu. **View ▸ Show** has layer edges, selection edges and the pixel grid, which appears past 500%.
+
+**View ▸ Proof Setup** also has the CMYK plates one by one, other screens' RGB, and two kinds of color blindness. Choosing one turns Proof Colors on.
+
 Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter, so it can be changed later), Replace Color, Match Color and Equalize. **Image ▸ Apply Image** blends a layer, the merged image or a single channel into the active layer or its mask, with Photoshop's Add and Subtract (Scale and Offset): frequency separation and luminosity masks. **Image ▸ Calculations** blends two channels into a new one: a channel (saved selection), a new document or the selection.
 
 **Finding layers.** The bar over the blend mode filters the Layers panel by kind, name, effect, mode, attribute, colour, smart object state or artboard; the switch at its end turns it off and on. **Select ▸ Find Layers** (⌥⇧⌘F) goes straight to the name, and **Select ▸ Isolate Layers** lists only the selected ones until you choose it again. The picture never changes. **Layer ▸ Delete ▸ Hidden Layers** clears out what's hidden, and **Layer ▸ Arrange ▸ Reverse** turns the selected layers' order over.
