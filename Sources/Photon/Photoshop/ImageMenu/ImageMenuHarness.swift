@@ -82,6 +82,7 @@ import PhotonCore
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         await variables(dir)
+        await trap()
         print("imagemenu-suite: \(passed) passed, \(failed) failed")
     }
 
@@ -189,5 +190,31 @@ import PhotonCore
         await settle { made == nil }
         check("three PSDs", made?.files.map(\.lastPathComponent) == ["Card_Maple.psd", "Card_Oak.psd", "Card_Elm.psd"] && made?.failed.isEmpty == true, "\(made?.files.map(\.lastPathComponent) ?? []) \(made?.failed.map(\.why) ?? [])")
         check("the document is as it was", d.document == before)
+    }
+
+    // MARK: Trap
+
+    static func trap() async {
+        let session = DocumentSession.shared
+        session.newDocument(width: 300, height: 200, ppi: 300, background: .white, color: .white, colorSpace: .sRGB, name: "Trap")
+        guard let d = session.active else { check("a document is open", false); return }
+        check("Trap is off in RGB", !on("image.trap"))
+        run("image.cmykColor"); await wait(500); ColorModeCommand.answer?(true); await wait(800)
+        check("and on in CMYK", d.canvas.isCMYK && on("image.trap"), d.canvas.modeLabel)
+        d.change(label: "Shapes") { doc in
+            // process colours, by their inks
+            guard let p = doc.canvas.colorSpace.ink else { return }
+            func ink(_ c: Double, _ m: Double, _ y: Double, _ k: Double) -> RGB { p.color(Ink(c, m, y, k)) }
+            doc.layers += [block("Cyan", CGRect(x: 0, y: 0, width: 150, height: 200), ink(1, 0, 0, 0)), block("Magenta", CGRect(x: 150, y: 0, width: 150, height: 200), ink(0, 1, 0, 0)),
+                           block("Yellow", CGRect(x: 40, y: 60, width: 220, height: 30), ink(0, 0, 1, 0)), block("Black", CGRect(x: 60, y: 120, width: 180, height: 40), ink(0, 0, 0, 1))]
+        }
+        canvas(d, "trap-before")
+        run("image.trap"); await wait(500)
+        check("Trap opens", PSDialog.isOpen); sheet("trap"); PSDialog.closeCurrent(); await wait()
+        await oneStep("Trap", d) { d.trap(Trap(width: 6)) }
+        check("flattened", d.document.layers.count == 1 && d.document.layers[0].isBackground)
+        canvas(d, "trap-after")
+        check("cyan and magenta are on each other at the seam, both ways", near(colour(d, 146, 20), colour(d, 153, 20), 12) && !near(colour(d, 146, 20), colour(d, 100, 20), 40), "\(colour(d, 146, 20)) \(colour(d, 153, 20)) \(colour(d, 100, 20))")
+        check("yellow under cyan; itself as it was", near(colour(d, 100, 75), colour(d, 60, 75)) && !near(colour(d, 100, 57), colour(d, 100, 40), 40), "\(colour(d, 100, 57))")
     }
 }

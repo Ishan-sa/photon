@@ -127,6 +127,7 @@ import SwiftUI
         case "image.variables": return Action(enabled: { VariablesDialog.canOpen(doc, .define) }, run: d { VariablesDialog.present($0, .define) })
         case "image.dataSets": return Action(enabled: { VariablesDialog.canOpen(doc, .dataSets) }, run: d { VariablesDialog.present($0, .dataSets) })
         case "image.applyDataSet": return Action(enabled: { ApplyDataSetDialog.canOpen(doc) }, run: d { ApplyDataSetDialog.present($0) })
+        case "image.trap": return Action(enabled: { TrapDialog.canOpen(doc) }, run: d { TrapDialog.present($0) })
         case "image.matchColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isRGB == true }) { _ in PixelAdjustCommands.present(.match, doc) }
         case "image.replaceColor": return Action(enabled: { PixelAdjustCommands.canRun(doc) && doc?.canvas.isGray == false }) { _ in PixelAdjustCommands.present(.replace, doc) }
         case "image.equalize": return Action(enabled: { PixelAdjustCommands.canRun(doc) }) { _ in PixelAdjustCommands.present(.equalize, doc) }

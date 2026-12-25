@@ -551,6 +551,8 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 Photon's documents keep the variables and data sets; a PSD doesn't. On the command line: `doc variables`.
 
+**Image ▸ Trap…** is for a CMYK document that goes on a press, where the four plates never line up exactly. Where two colours meet, the lighter one goes on a little way under the darker: every colour under black, yellow under cyan and magenta, and cyan and magenta equally under each other. Give the width in pixels, points or millimetres (at most 10 pixels), and only when the printer asks for it. It flattens the layers, so do it to a copy. On the command line: `doc trap`.
+
 **Finding layers.** The bar over the blend mode filters the Layers panel by kind, name, effect, mode, attribute, colour, smart object state or artboard; the switch at its end turns it off and on. **Select ▸ Find Layers** (⌥⇧⌘F) goes straight to the name, and **Select ▸ Isolate Layers** lists only the selected ones until you choose it again. The picture never changes. **Layer ▸ Delete ▸ Hidden Layers** clears out what's hidden, and **Layer ▸ Arrange ▸ Reverse** turns the selected layers' order over.
 
 **Select ▸ Grow** adds the pixels next to the selection whose colour is within the Magic Wand's Tolerance of the ones selected; **Similar** adds them anywhere in the picture.

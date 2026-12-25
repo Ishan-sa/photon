@@ -89,6 +89,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Bitmap… · Grayscale · Duotone… · Indexed Color… · RGB Color · CMYK Color · Lab Color · Multichannel · 8 Bits/Channel · 16 Bits/Channel · 32 Bits/Channel | `photon_doc_mode` | `mode`, `bits`; `flatten` answers the question about adjustment layers, and the colour goes without asking. Bitmap, Indexed Color and Multichannel flatten without asking; their dialogs' settings are arguments |
 | Color Table… | `photon_doc_color_table` | `set`, `preset`, `load`, `save` |
 | Duplicate… | `photon_doc_save_as` | `merged` = Duplicate Merged Layers Only |
+| Trap… | `photon_doc_trap` | |
 | Crop · Trim… · Reveal All | `photon_doc_crop` | Trim Away is `trim_sides`. Reveal All of a layer mask is `photon_doc_mask` `reveal` |
 | `tool:crop` | `photon_doc_crop` | The options bar: `ratio`, `size`, `resolution`, `preset`, `swap`, `angle`, `straighten`, `delete_pixels`, `fill` |
 | `tool:perspectiveCrop` | `photon_doc_crop` | `corners` (four points, any order) with `size`, `resolution` or a size `preset` |

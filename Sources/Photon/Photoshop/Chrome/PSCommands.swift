@@ -198,6 +198,8 @@ struct PSMenus: Commands {
             Divider()
             Menu("Variables") { PSMenuItems(["image.variables", "image.dataSets"]) }.disabled(doc == nil)   // ImageMenu/
             PSMenuItem(id: "image.applyDataSet")
+            Divider()
+            PSMenuItem(id: "image.trap")
         }
         CommandMenu("Layer") {
             Group {

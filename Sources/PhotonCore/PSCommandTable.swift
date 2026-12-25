@@ -126,6 +126,7 @@ public enum PSCommandTable {
         p("image.crop", "Crop"), p("image.trim", "Trim…"), p("image.revealAll", "Reveal All"), p("image.duplicate", "Duplicate…"),
         p("image.applyImage", "Apply Image…"), p("image.calculations", "Calculations…"),
         .menu("Variables", [p("image.variables", "Define…"), p("image.dataSets", "Data Sets…")]), p("image.applyDataSet", "Apply Data Set…"),
+        p("image.trap", "Trap…"),
     ]
 
     private static let layer: [Item] = [
