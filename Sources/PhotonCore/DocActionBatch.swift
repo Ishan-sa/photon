@@ -6,7 +6,7 @@ import Foundation
 /// Photon edits included), `.photon` documents as they are; then the action runs and the result is
 /// exported and/or saved.
 public enum DocActionBatch {
-    public struct Options: Sendable {
+    public struct Options: Codable, Equatable, Sendable {
         /// Exports go here (the action's Export steps, or one flattened export per file when it
         /// has none). nil = Export steps write next to each document, and nothing else is exported.
         public var folder: URL?
@@ -19,6 +19,30 @@ public enum DocActionBatch {
         public var saveDocuments = false
         /// `.photon` inputs are saved in place (Photoshop's Save and Close).
         public var saveInputDocuments = true
+        /// Include All Subfolders.
+        public var subfolders = false
+        /// File Naming (`BatchNaming`), with the first file's serial number.
+        public var naming = BatchNaming.standard
+        public var serial = 1
+        /// Stop for Errors; or go on, and Log Errors to File.
+        public var stopsForErrors = false
+        public var errorLog: URL?
+
+        private enum CodingKeys: String, CodingKey { case folder, format, quality, longEdge, saveDocuments, saveInputDocuments, subfolders, naming, serial, stopsForErrors, errorLog }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            folder = try c.decodeIfPresent(URL.self, forKey: .folder)
+            format = try c.decodeIfPresent(ExportOptions.Format.self, forKey: .format) ?? .jpeg
+            quality = try c.decodeIfPresent(Int.self, forKey: .quality) ?? 90
+            longEdge = try c.decodeIfPresent(Int.self, forKey: .longEdge)
+            saveDocuments = try c.decodeIfPresent(Bool.self, forKey: .saveDocuments) ?? false
+            saveInputDocuments = try c.decodeIfPresent(Bool.self, forKey: .saveInputDocuments) ?? true
+            subfolders = try c.decodeIfPresent(Bool.self, forKey: .subfolders) ?? false
+            naming = try c.decodeIfPresent([String].self, forKey: .naming) ?? BatchNaming.standard
+            serial = try c.decodeIfPresent(Int.self, forKey: .serial) ?? 1
+            stopsForErrors = try c.decodeIfPresent(Bool.self, forKey: .stopsForErrors) ?? false
+            errorLog = try c.decodeIfPresent(URL.self, forKey: .errorLog)
+        }
 
         public init(folder: URL? = nil, format: ExportOptions.Format = .jpeg, quality: Int = 90, longEdge: Int? = nil,
                     saveDocuments: Bool = false, saveInputDocuments: Bool = true) {
@@ -37,8 +61,8 @@ public enum DocActionBatch {
         public var error: String?
     }
 
-    /// The photos and documents in `urls`, folders listed one level deep, in name order.
-    public static func inputs(_ urls: [URL]) -> [URL] {
+    /// The photos and documents in `urls`, folders listed one level deep (or all the way with `subfolders`), in name order.
+    public static func inputs(_ urls: [URL], subfolders: Bool = false) -> [URL] {
         let fm = FileManager.default
         var out: [URL] = []
         for u in urls {
@@ -49,6 +73,13 @@ public enum DocActionBatch {
                     .filter { DocumentPackage.isDocument($0) || DocumentFactory.isPhoto($0) || FloatFiles.opens($0) }
                     .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 out += items
+                if subfolders {
+                    let inner = ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles])) ?? []).filter {
+                        let v = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                        return v?.isDirectory == true && v?.isPackage != true && !DocumentPackage.isDocument($0)
+                    }
+                    out += inputs(inner.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }, subfolders: true)
+                }
             } else if DocumentPackage.isDocument(u) || DocumentFactory.isPhoto(u) || FloatFiles.opens(u) {
                 out.append(u)
             }
@@ -61,16 +92,34 @@ public enum DocActionBatch {
         var results: [Result] = []
         for (i, url) in inputs.enumerated() {
             progress(i, inputs.count)
-            results.append(runOne(action, url, options))
+            results.append(runOne(action, url, options, name: BatchNaming.name(options.naming, document: url.deletingPathExtension().lastPathComponent, serial: options.serial + i)))
+            if options.stopsForErrors, results.last?.error != nil { break }
         }
         progress(inputs.count, inputs.count)
+        if let log = options.errorLog, let e = write(results.filter { $0.error != nil }, of: action, to: log), !results.isEmpty {
+            results[results.count - 1].notes.append("The errors couldn't be logged: \(e)")
+        }
         return results
     }
 
-    static func runOne(_ action: DocAction, _ url: URL, _ o: Options) -> Result {
+    /// Adds the errors to a log file; nothing is written when there are none. Returns what went wrong with that.
+    private static func write(_ failed: [Result], of action: DocAction, to log: URL) -> String? {
+        guard !failed.isEmpty else { return nil }
+        let text = "\(Date().formatted(date: .abbreviated, time: .standard)), “\(action.name)”\n" + failed.map { "\($0.input.path): \($0.error ?? "")\n" }.joined() + "\n"
+        do {
+            if let h = try? FileHandle(forWritingTo: log) {
+                defer { try? h.close() }
+                try h.seekToEnd()
+                try h.write(contentsOf: Data(text.utf8))
+            } else { try Data(text.utf8).write(to: log) }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    static func runOne(_ action: DocAction, _ url: URL, _ o: Options, name: String? = nil) -> Result {
         var r = Result(input: url)
         let fm = FileManager.default
-        let base = url.deletingPathExtension().lastPathComponent
+        let base = name ?? url.deletingPathExtension().lastPathComponent
         do {
             let isDoc = DocumentPackage.isDocument(url)
             var package: DocumentPackage

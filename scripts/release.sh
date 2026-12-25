@@ -113,20 +113,20 @@ mkdir -p "$dist"
 ditto build/Photon.app "$app"
 
 # ---------------------------------------------------------------------------------------------
-# Sign, inside out: the two tools, then the app (which signs its main executable)
+# Sign, inside out: the tools, then the app (which signs its main executable)
 # ---------------------------------------------------------------------------------------------
 sign() {
   codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$identity" "$@"
 }
 echo "==> Signing with \"$identity\""
-for tool in photon-cli photon-mcp; do
+for tool in photon-cli photon-mcp photon-droplet; do
   sign --identifier "$bundle_id.$tool" "$app/Contents/MacOS/$tool"
 done
 sign "$app"
 
 echo "==> Checking the signature"
 codesign --verify --deep --strict --verbose=2 "$app"
-for bin in Photon photon-cli photon-mcp; do
+for bin in Photon photon-cli photon-mcp photon-droplet; do
   flags=$(codesign -d --verbose=2 "$app/Contents/MacOS/$bin" 2>&1 | sed -n 's/.*flags=\(0x[0-9a-f]*\)(\(.*\)).*/\2/p')
   [[ "$flags" == *runtime* ]] || { echo "error: $bin isn't signed with the hardened runtime (flags: $flags)" >&2; exit 1; }
 done

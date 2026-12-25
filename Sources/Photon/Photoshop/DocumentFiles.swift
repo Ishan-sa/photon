@@ -91,7 +91,7 @@ extension DocumentSession {
     func takeOpened(_ urls: [URL]) -> [URL] {
         let photoshop = WorkspaceController.shared.mode == .photoshop
         var rest: [URL] = []
-        for u in PresetFiles.take(urls) {                       // .abr and .grd load (Brushes/)
+        for u in PresetFiles.take(Droplets.take(urls)) {                       // .abr and .grd load (Brushes/)
             if u.pathExtension.lowercased() == DocumentPackage.pathExtension || Self.isPSD(u) || FloatFiles.opens(u) || (photoshop && DocumentFactory.isPhoto(u)) {
                 open(u)
             } else {

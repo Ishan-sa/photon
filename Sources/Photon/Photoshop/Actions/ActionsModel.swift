@@ -252,11 +252,10 @@ import PhotonCore
 
     // MARK: Batch
 
-    /// Runs `id` on every photo/document in `inputs`, off the main thread; then reports.
-    func batch(_ id: UUID, inputs: [URL], options: DocActionBatch.Options, done: (([DocActionBatch.Result]) -> Void)? = nil) {
-        guard let a = action(id) else { return }
-        let files = DocActionBatch.inputs(inputs)
-        guard !files.isEmpty else { DocumentSession.shared.alert = "There are no photos or documents to process there."; return }
+    /// Runs an action on every photo/document in `inputs`, off the main thread; then reports.
+    func batch(_ a: DocAction, inputs: [URL], options: DocActionBatch.Options, done: (([DocActionBatch.Result]) -> Void)? = nil) {
+        let files = DocActionBatch.inputs(inputs, subfolders: options.subfolders)
+        guard !files.isEmpty else { if let done { done([]) } else { Self.say("There are no photos or documents to process there.") }; return }
         batchProgress = (0, files.count)
         Task.detached(priority: .userInitiated) {
             let results = DocActionBatch.run(a, inputs: files, options: options) { d, n in
@@ -264,18 +263,25 @@ import PhotonCore
             }
             await MainActor.run {
                 ActionsModel.shared.batchProgress = nil
-                if let done { done(results) } else { ActionsModel.report(results, action: a.name) }
+                if let done { done(results) } else { ActionsModel.report(results, of: files.count, action: a.name) }
             }
         }
     }
 
-    static func report(_ results: [DocActionBatch.Result], action: String) {
+    static func report(_ results: [DocActionBatch.Result], of total: Int, action: String) {
         let failed = results.filter { $0.error != nil }
         let outputs = results.flatMap(\.outputs).count
-        var msg = "Batch “\(action)”: \(results.count - failed.count) of \(results.count) files done, \(outputs) exported."
+        var msg = "Batch “\(action)”: \(results.count - failed.count) of \(total) files done, \(outputs) exported."
         if !failed.isEmpty {
             msg += "\n" + failed.prefix(5).map { "\($0.input.lastPathComponent): \($0.error ?? "")" }.joined(separator: "\n")
         }
-        DocumentSession.shared.alert = msg
+        if results.count < total { msg += "\nIt stopped at the error." }
+        for n in Set(results.flatMap(\.notes)).filter({ $0.hasPrefix("The errors couldn't") }) { msg += "\n" + n }
+        say(msg)
+    }
+
+    /// In whichever workspace is open: a droplet can be used from Photos too.
+    static func say(_ text: String) {
+        if WorkspaceController.shared.mode == .photoshop { DocumentSession.shared.alert = text } else { AppDelegate.model?.alert = text }
     }
 }

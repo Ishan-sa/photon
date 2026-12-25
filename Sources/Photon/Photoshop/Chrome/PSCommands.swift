@@ -79,6 +79,7 @@ struct PSCommands: Commands {
             Menu("Automate") {                                                          // actions agent
                 PSMenuItem(id: "file.batch")
                 PSMenuItem(id: "file.pdfPresentation")
+                PSMenuItem(id: "file.createDroplet")
                 Divider()
                 PSMenuItem(id: "file.cropAndStraighten")
                 Divider()

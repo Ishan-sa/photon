@@ -85,7 +85,7 @@ public enum PSCommandTable {
         .menu("Generate", [p("file.imageAssets", "Image Assets")]),
         p("file.package", "Package…"),
         .menu("Automate", [
-            p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
+            p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.createDroplet", "Create Droplet…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
             p("file.conditionalMode", "Conditional Mode Change…"), p("file.fitImage", "Fit Image…"), p("file.lensCorrectionBatch", "Lens Correction…"),
             p("file.mergeToHDRPro", "Merge to HDR Pro…"), p("file.photomerge", "Photomerge…"),
         ]),

@@ -366,8 +366,10 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 **File ▸ Scripts** also has **Delete All Empty Layers**, **Flatten All Layer Effects** and **Flatten All Masks**, for the whole document at once. Layers that are fully locked are left alone.
 
-**File ▸ Automate** has four more:
+**File ▸ Automate** has more:
 
+- **Batch…** plays an action on a folder, with **Include All Subfolders** if you like, and puts the results in another. **File Naming** joins up to six parts: the document's name, a serial number or letter, the date, or any text. **Stop for Errors** ends at the first file that fails; **Log Errors to File** goes on and writes them down.
+- **Create Droplet…** saves the same thing as a small app. Drop photos, documents or folders on it in the Finder, or keep it in the Dock, and Photon opens and does the rest. A droplet has its own copy of the action, so changing the action later doesn't change it. It needs Photon on the Mac it is used on.
 - **PDF Presentation…** makes a PDF with a page for each picture. **Include** puts the file name, title, author or camera settings under it. Saved as a **Presentation**, it opens full screen and turns its own pages, with a transition if you like, in a reader that plays them, like Acrobat.
 - **Fit Image…** resizes the document to fit in a width and a height.
 - **Conditional Mode Change…** changes the mode only if the document is in one of the modes you tick.

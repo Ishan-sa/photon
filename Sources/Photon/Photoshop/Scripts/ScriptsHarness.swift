@@ -21,6 +21,49 @@ import PhotonCore
         return menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
     }
 
+    /// Makes a droplet, runs the program inside it (which only prints here), and gives Photon what the system would.
+    private static func droplet(_ dir: URL) async {
+        let fm = FileManager.default, src = dir.appendingPathComponent("dropped"), out = dir.appendingPathComponent("dropped-out")
+        try? fm.createDirectory(at: src, withIntermediateDirectories: true)
+        let c = CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 60, height: 40))
+        for n in ["one.png", "two.png"] { try? NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])?.write(to: src.appendingPathComponent(n)) }
+        var o = DocActionBatch.Options(folder: out, format: .png)
+        o.naming = ["Document Name", "-", "1 Digit Serial Number"]
+        let app = dir.appendingPathComponent("Small ones.app")
+        Droplets.create(DocAction(name: "Small", steps: [DocActionStep(.imageSize(width: 30, height: nil, ppi: nil))]), options: o, at: app)
+        guard let inside = Droplet.settings(at: app) else { return check("a droplet is made", false, DocumentSession.shared.alert ?? "") }
+        check("a droplet is made", DocumentSession.shared.alert == nil)
+
+        let files = [src.appendingPathComponent("one.png"), src]
+        let said = await Task.detached { () -> String in
+            let p = Process(), pipe = Pipe()
+            p.executableURL = app.appendingPathComponent("Contents/MacOS/photon-droplet")
+            p.arguments = files.map(\.path)                           // which it takes as a drop
+            p.environment = ProcessInfo.processInfo.environment.merging(["PHOTON_DROPLET_PRINT": "1"]) { $1 }
+            p.standardOutput = pipe
+            do { try p.run() } catch { return "\(error)" }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if p.isRunning { p.terminate() } }
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }.value
+        let opens = said.split(separator: "\n").filter { $0.hasPrefix("open: ") }.map { ($0.dropFirst(6) as NSString).lastPathComponent }
+        check("it hands on its settings and what is dropped on it", opens == ["Droplet.photondroplet", "one.png", "dropped"], said)
+
+        var done: [[DocActionBatch.Result]] = []
+        Droplets.onDone = { done.append($0) }
+        defer { Droplets.onDone = nil }
+        let plain = src.appendingPathComponent("two.png")
+        let rest = DocumentSession.shared.takeOpened([inside, src])
+        _ = DocumentSession.shared.takeOpened([inside, plain])                                 // while the first is running
+        for _ in 0..<600 where done.count < 2 { await wait(50) }
+        check("Photon plays the action on them, one drop after the other", rest.isEmpty && done.map(\.count) == [2, 1] && done.joined().allSatisfy { $0.error == nil }, "\(done)")
+        let made = ((try? fm.contentsOfDirectory(atPath: out.path)) ?? []).sorted()
+        check("with its names, over nothing", made == ["one-1.png", "two-1.png", "two-2.png"], "\(made)")
+        let size = NSImage(contentsOf: out.appendingPathComponent("one-1.png"))?.representations.first.map { [$0.pixelsWide, $0.pixelsHigh] }
+        check("the action ran", size == [30, 20], "\(String(describing: size))")
+        check("other files are opened as ever", Droplets.take([plain]) == [plain])
+    }
+
     static func run(_ a: [String]) async {
         guard a.contains("--ps-scripts-suite") else { return }
         passed = 0; failed = 0
@@ -59,7 +102,7 @@ import PhotonCore
         // the menus
         let scripts = titles("File", "Scripts"), automate = titles("File", "Automate")
         check("File ▸ Scripts", scripts == ["Image Processor…", "Delete All Empty Layers", "Flatten All Layer Effects", "Flatten All Masks", "Load Files into Stack…", "Statistics…"], "\(scripts)")
-        check("File ▸ Automate", ["PDF Presentation…", "Conditional Mode Change…", "Fit Image…", "Lens Correction…"].allSatisfy(automate.contains), "\(automate)")
+        check("File ▸ Automate", ["Batch…", "PDF Presentation…", "Create Droplet…", "Conditional Mode Change…", "Fit Image…", "Lens Correction…"].allSatisfy(automate.contains), "\(automate)")
         let modes = titles("Layer", "Smart Objects", "Stack Mode")
         check("Stack Mode's twelve", modes == ["None"] + StackMode.allCases.map(\.label), "\(modes)")
 
@@ -102,6 +145,13 @@ import PhotonCore
         check("Minimum", near(colour(s, 100, 50), [51, 51, 51]) && s.stackMode == .minimum, "\(colour(s, 100, 50))")
         PSShortcutActions.perform("smartObject.stack.none"); await wait()
         check("None: the top one", near(colour(s, 100, 50), [230, 230, 230]) && s.stackMode == nil, "\(colour(s, 100, 50))")
+
+        // Batch and Create Droplet
+        PSShortcutActions.perform("file.batch"); await wait(500)
+        check("Batch opens", PSDialog.isOpen); picture("batch"); PSDialog.closeCurrent(); await wait()
+        PSShortcutActions.perform("file.createDroplet"); await wait(500)
+        check("Create Droplet opens", PSDialog.isOpen); picture("droplet"); PSDialog.closeCurrent(); await wait()
+        await droplet(dir)
 
         // Fit Image and Conditional Mode Change
         PSShortcutActions.perform("file.fitImage"); await wait(500)

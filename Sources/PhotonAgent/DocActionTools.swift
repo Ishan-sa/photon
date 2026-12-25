@@ -24,14 +24,19 @@ enum DocActionTools {
              Photoshop's Actions (the app's Actions panel, ⌥F9): recorded lists of document commands — new adjustment/fill/pixel layers with their settings, layer properties (blend, opacity, styles, smart filters, masks…), select/duplicate/delete/move layers, Image Size (width only keeps the aspect), Canvas Size, rotate/flip, Flatten, Merge/Stamp Visible, Export. verb: list (every action with its steps), show <name>, run <name> <inputs…> (like File ▸ Automate ▸ Batch: .photon documents are played and saved in place; photos become documents — saved beside them, or with out only exported — and the action plays; out = a folder for the exports: the action's Export steps, or one flattened file per input when it has none), save <name> with steps (words such as "adjust levels; set opacity=60", or a JSON array of steps as show prints them, or a file holding it) to add or replace an action, delete <name>. Steps that are unticked in the app are skipped.
              """,
              properties: [
-                "verb": prop("string", "list, show, run, save or delete.", ["enum": ["list", "show", "run", "save", "delete"]]),
-                "name": prop("string", "The action's name (or id)."),
-                "inputs": prop(["array", "string"], "run: .photon documents, photos, or folders of them.", ["items": ["type": "string"]]),
-                "out": prop("string", "run: a folder for the exports."),
+                "verb": prop("string", "list, show, run, save, delete, or droplet: File ▸ Automate ▸ Create Droplet, an app that plays the action on what is dropped on it.", ["enum": ["list", "show", "run", "save", "delete", "droplet"]]),
+                "name": prop("string", "The action's name (or id). run also takes a droplet: its action and settings, and what is given here on top of them."),
+                "inputs": prop(["array", "string"], "run: .photon documents, photos, or folders of them. droplet: where to save the app.", ["items": ["type": "string"]]),
+                "out": prop("string", "run, droplet (as are all of these to log): a folder for the exports."),
                 "format": prop("string", "run: the per-file export without an Export step: jpeg (default), png, tiff or heic."),
                 "quality": prop("integer", "run: 1–100 (default 90)."),
                 "size": prop("integer", "run: the exports' long edge in px."),
                 "save": prop("boolean", "run: also keep photos as .photon documents when exporting to out."),
+                "subfolders": prop("boolean", "Include All Subfolders of the folders given."),
+                "naming": prop(["array", "string"], "File Naming: up to six parts, each any text or one of: \(BatchNaming.parts.joined(separator: "; ")). “3 digit serial” and “yyyymmdd” do. Default: Document Name.", ["items": ["type": "string"]]),
+                "serial": prop("integer", "The first file's serial number (default 1)."),
+                "stop": prop("boolean", "Stop at the first file that fails, instead of going on."),
+                "log": prop("string", "Log Errors to File: a text file they are added to."),
                 "steps": prop(["array", "string"], "save: the steps, each as words — \(wordsHelp) — or JSON as show prints them (an array, or a file holding it).", ["items": ["type": ["string", "object"]]]),
                 "actions": prop("string", "The actions file (default: the app's, Application Support/Photon/Actions.json)."),
              ], required: ["verb"], positionals: ["verb", "name", "inputs"], aliases: ["doc": "inputs", "docs": "inputs"], run: run),
@@ -89,20 +94,15 @@ enum DocActionTools {
             return ToolOutput(try describe(act, steps: true))
 
         case "run":
-            let act = try find(try a.string("name"), in: actions)
+            let name = try a.string("name")
+            let made = Droplet.settings(at: Operations.path(name)) == nil ? nil : try Droplet(at: Operations.path(name))
+            let act = try made?.action ?? find(name, in: actions)
             let paths = try a.strings("inputs").map(Operations.path)
             guard !paths.isEmpty else { throw AgentError.badArgument("run needs inputs: .photon documents, photos or folders.") }
             for p in paths where !FileManager.default.fileExists(atPath: p.path) { throw AgentError.notFound("No file at \(p.path).") }
-            let inputs = DocActionBatch.inputs(paths)
+            let o = try options(a, made?.options)
+            let inputs = DocActionBatch.inputs(paths, subfolders: o.subfolders)
             guard !inputs.isEmpty else { throw AgentError.badArgument("No photos or .photon documents in \(paths.map(\.lastPathComponent).joined(separator: ", ")).") }
-            let out = try a.optString("out").map(Operations.path)
-            var o = DocActionBatch.Options(folder: out)
-            o.format = try DocOperations.format(a, out: nil, default: .jpeg)
-            o.quality = try a.optInt("quality") ?? 90
-            guard (1...100).contains(o.quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
-            o.longEdge = try a.optInt("size")
-            let keep = a.has("save") ? try a.bool("save") : false
-            o.saveDocuments = out == nil || keep
             let results = DocActionBatch.run(act, inputs: inputs, options: o)
             let rows: [JSON] = results.map { r in
                 var x: [String: JSON] = ["input": .string(r.input.path), "outputs": .array(r.outputs.map { .string($0.path) })]
@@ -119,11 +119,40 @@ enum DocActionTools {
             }
             let failed = results.filter { $0.error != nil }.count
             return ToolOutput(["action": .string(act.name), "done": .number(Double(results.count - failed)),
-                               "failed": .number(Double(failed)), "results": .array(rows)])
+                               "failed": .number(Double(failed)), "left": .number(Double(inputs.count - results.count)), "results": .array(rows)])
+
+        case "droplet":
+            let act = try find(try a.string("name"), in: actions)
+            let to = try a.strings("inputs")
+            guard to.count == 1 else { throw AgentError.badArgument("droplet needs one place to save the app, e.g. ~/Desktop/Web.app.") }
+            let app = try Droplet(action: act, options: options(a, nil)).write(to: Operations.path(to[0]))
+            return ToolOutput(["droplet": .string(app.path), "action": .string(act.name)])
 
         default:
-            throw AgentError.badArgument("verb is list, show, run, save or delete.")
+            throw AgentError.badArgument("verb is list, show, run, save, delete or droplet.")
         }
+    }
+
+    /// Batch's settings: what is given, on top of a droplet's own.
+    private static func options(_ a: Arguments, _ base: DocActionBatch.Options?) throws -> DocActionBatch.Options {
+        var o = base ?? DocActionBatch.Options()
+        if let out = try a.optString("out").map(Operations.path) { o.folder = out }
+        if a.has("format") || base == nil { o.format = try DocOperations.format(a, out: nil, default: .jpeg) }
+        if let q = try a.optInt("quality") { o.quality = q }
+        guard (1...100).contains(o.quality) else { throw AgentError.badArgument("“quality” is 1…100.") }
+        if let s = try a.optInt("size") { o.longEdge = s }
+        if a.has("save") { o.saveDocuments = try a.bool("save") }
+        if base == nil, o.folder == nil { o.saveDocuments = true }
+        if a.has("subfolders") { o.subfolders = try a.bool("subfolders") }
+        if a.has("naming") {
+            o.naming = try a.strings("naming").map(BatchNaming.part)
+            guard (1...6).contains(o.naming.count) else { throw AgentError.badArgument("“naming” takes one to six parts.") }
+        }
+        if let n = try a.optInt("serial") { o.serial = n }
+        guard o.serial >= 0 else { throw AgentError.badArgument("“serial” is 0 or more.") }
+        if a.has("stop") { o.stopsForErrors = try a.bool("stop") }
+        if let l = try a.optString("log").map(Operations.path) { o.errorLog = l }
+        return o
     }
 
     static let wordsHelp = "adjust <kind> [key=value…] (a new adjustment layer, e.g. adjust hueSaturation saturation=-40), fill <#hex>, new-layer, select <layer name>|top|bottom, duplicate, delete, set key=value… (opacity, fill, blend, visible, name, clipped on the current layer), image-size <width> [height] [ppi=…], canvas-size <w> <h> [anchor], rotate 90|180|270, flip horizontal|vertical, flatten, merge-visible, stamp-visible, export <jpeg|png|tiff|heic> [quality] [long edge], stop <message>"

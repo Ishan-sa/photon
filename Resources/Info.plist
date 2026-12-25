@@ -50,6 +50,13 @@
             <array><string>grd</string></array>
         </dict>
         <dict>
+            <key>CFBundleTypeName</key><string>Droplet Settings</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>photondroplet</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>Folder</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>None</string>

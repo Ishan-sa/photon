@@ -68,6 +68,7 @@ import SwiftUI
         case "file.importDataSets": return Action(enabled: { doc.map { !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { ImportDataSetsDialog.present($0) })
         case "file.dataSetsToFiles": return Action(enabled: { doc.map { !$0.document.dataSets.isEmpty && !$0.document.variables.isEmpty && !$0.canvas.isFlat && !PSDialog.isOpen } ?? false }, run: d { DataSetsAsFilesDialog.present($0) })
         case "file.batch": return Action { _ in ActionsBatchDialog.present(action: nil) }
+        case "file.createDroplet": return Action { _ in ActionsBatchDialog.present(action: nil, droplet: true) }
         case "filter.neuralFilters": return Action(enabled: { NeuralWorkspace.canOpen(doc) }) { _ in NeuralWorkspace.open(in: doc) }
         case "filter.plugIns": return Action { _ in PlugInsDialog.present() }
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }

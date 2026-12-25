@@ -40,7 +40,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
 | Photomerge… | `photon_doc_photomerge` | |
 | Load Files into Stack… | `photon_doc_load_stack` | `align` and `smart_object` are the dialog's two boxes |
-| Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
+| Batch… · Create Droplet… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `droplet` makes one, and `run` takes one too; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |
 
 ### Edit

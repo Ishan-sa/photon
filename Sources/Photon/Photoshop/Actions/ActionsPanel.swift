@@ -1,6 +1,7 @@
 import AppKit
 import PhotonCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Owner: actions agent. Photoshop's Actions panel (⌥F9): the actions with their steps (tick to
 // include a step), and Stop / Record / Play / New Action / Delete along the bottom, like Photoshop.
@@ -200,89 +201,166 @@ struct ActionsPanelBody: View {
 
 // MARK: - Batch
 
-/// File ▸ Automate ▸ Batch…: an action, a source folder, and where the results go.
+/// File ▸ Automate ▸ Batch…: an action, a source folder, and where the results go. Create Droplet… is the same with
+/// a place for the droplet instead of a source.
 struct ActionsBatchDialog: View {
     @Bindable var model: ActionsModel
     let close: () -> Void
     @State var actionID: UUID?
-    @State private var source: URL?
-    @State private var destination: URL?
-    @State private var format: ExportOptions.Format = .jpeg
-    @State private var quality = 90.0
-    @State private var longEdge = ""
-    @State private var saveDocuments = false
+    var droplet = false
+    @State private var form = Form()
     /// The action the dialog opened on (⌥ Reset puts it and the defaults back).
     @State private var openingAction: UUID??
 
-    static func present(action: UUID?) {
-        PSDialog.present { close in ActionsBatchDialog(model: .shared, close: close, actionID: action ?? ActionsModel.shared.selectedActionID) }
+    struct Form {
+        var source: URL?
+        var app: URL?
+        var destination: URL?
+        var subfolders = false
+        var format = ExportOptions.Format.jpeg
+        var quality = 90.0
+        var longEdge = ""
+        var saveDocuments = false
+        var naming = BatchNaming.standard + ["", "", "", "", ""]
+        var serial = "1"
+        var stops = true
+        var log: URL?
+
+        var options: DocActionBatch.Options {
+            var o = DocActionBatch.Options(folder: destination, format: format, quality: Int(quality), longEdge: Int(longEdge), saveDocuments: saveDocuments)
+            o.subfolders = subfolders
+            o.naming = naming.filter { !$0.isEmpty }
+            o.serial = Int(serial) ?? 1
+            o.stopsForErrors = stops
+            o.errorLog = stops ? nil : log
+            return o
+        }
+        /// Something has to come of it: a folder, documents, or files the action itself exports.
+        func isReady(_ a: DocAction?, droplet: Bool) -> Bool {
+            guard let a, droplet ? app != nil : source != nil else { return false }
+            return destination != nil || saveDocuments || a.steps.contains { if case .export = $0.command { $0.enabled } else { false } }
+        }
+    }
+
+    static func present(action: UUID?, droplet: Bool = false) {
+        PSDialog.present { close in ActionsBatchDialog(model: .shared, close: close, actionID: action ?? ActionsModel.shared.selectedActionID, droplet: droplet) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Batch").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(droplet ? "Create Droplet" : "Batch").font(.headline)
+            if droplet {
+                GroupBox("Save Droplet In") {
+                    path(form.app, "Where the droplet goes") { if let u = Self.pickFile("Droplet.app", type: "app") { form.app = u } }
+                }
+            }
             Picker("Action:", selection: $actionID) {
                 ForEach(model.actions) { a in Text(a.name).tag(Optional(a.id)) }
             }
-            .frame(width: 380)
-            GroupBox("Source") {
-                HStack {
-                    Text(source?.path ?? "Choose a folder of photos or .photon documents")
-                        .font(.caption).foregroundStyle(source == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Button("Choose…") { source = Self.pickFolder(prompt: "Choose") }
+            .frame(width: 400)
+            GroupBox(droplet ? "Play" : "Source") {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !droplet { path(form.source, "Choose a folder of photos or .photon documents") { form.source = Self.pickFolder(prompt: "Choose") ?? form.source } }
+                    Toggle("Include All Subfolders", isOn: $form.subfolders)
                 }
-                .frame(width: 360)
+                .frame(width: 400, alignment: .leading)
             }
-            GroupBox("Destination") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(destination?.path ?? "Folder for the results")
-                            .font(.caption).foregroundStyle(destination == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
+            GroupBox("Destination") { destination.frame(width: 400, alignment: .leading) }
+            GroupBox("File Naming") { naming.frame(width: 400, alignment: .leading) }
+            GroupBox("Errors") {
+                HStack {
+                    Picker("Errors", selection: $form.stops) {
+                        Text("Stop for Errors").tag(true)
+                        Text("Log Errors to File").tag(false)
+                    }
+                    .labelsHidden().frame(width: 160)
+                    if !form.stops {
+                        Text(form.log?.lastPathComponent ?? "No file chosen").font(.caption).foregroundStyle(form.log == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Button("Choose…") { destination = Self.pickFolder(prompt: "Choose") }
+                        Button("Save As…") { form.log = Self.pickFile("Batch Errors.txt", type: "txt") ?? form.log }
                     }
-                    HStack {
-                        Picker("Format:", selection: $format) {
-                            Text("JPEG").tag(ExportOptions.Format.jpeg)
-                            Text("PNG").tag(ExportOptions.Format.png)
-                            Text("TIFF").tag(ExportOptions.Format.tiff)
-                            Text("HEIC").tag(ExportOptions.Format.heic)
-                        }
-                        .frame(width: 150)
-                        if format == .jpeg || format == .heic {
-                            Text("Quality \(Int(quality))").font(.caption).frame(width: 70)
-                            Slider(value: $quality, in: 10...100, step: 1).frame(width: 90)
-                        }
-                    }
-                    HStack {
-                        Text("Long edge:")
-                        TextField("full size", text: $longEdge).frame(width: 80)
-                        Text("px").foregroundStyle(.secondary)
-                    }
-                    Toggle("Also save each as a .photon document", isOn: $saveDocuments)
-                    Text("When the action has its own Export steps, they write here instead.").font(.caption2).foregroundStyle(.secondary)
                 }
-                .frame(width: 360, alignment: .leading)
+                .frame(width: 400, alignment: .leading)
             }
             HStack {
                 Spacer()
                 PSCancelButton(cancel: close, reset: {
                     if let a = openingAction { actionID = a }
-                    source = nil; destination = nil; format = .jpeg; quality = 90; longEdge = ""; saveDocuments = false
+                    form = Form()
                 })
-                Button("OK") {
-                    guard let a = actionID, let src = source else { return }
-                    let o = DocActionBatch.Options(folder: destination, format: format, quality: Int(quality),
-                                                   longEdge: Int(longEdge), saveDocuments: saveDocuments)
-                    close()
-                    model.batch(a, inputs: [src], options: o)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(actionID == nil || source == nil || (destination == nil && !saveDocuments))
+                Button("OK") { run() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!form.isReady(actionID.flatMap(model.action), droplet: droplet) || (!form.stops && form.log == nil))
             }
         }
         .onAppear { if openingAction == nil { openingAction = .some(actionID) } }
+    }
+
+    private func run() {
+        guard let a = actionID.flatMap(model.action) else { return }
+        close()
+        if droplet, let app = form.app { Droplets.create(a, options: form.options, at: app) }
+        else if let src = form.source { model.batch(a, inputs: [src], options: form.options) }
+    }
+
+    private var destination: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            path(form.destination, "Folder for the results") { form.destination = Self.pickFolder(prompt: "Choose") ?? form.destination }
+            HStack {
+                Picker("Format:", selection: $form.format) {
+                    Text("JPEG").tag(ExportOptions.Format.jpeg)
+                    Text("PNG").tag(ExportOptions.Format.png)
+                    Text("TIFF").tag(ExportOptions.Format.tiff)
+                    Text("HEIC").tag(ExportOptions.Format.heic)
+                }
+                .frame(width: 150)
+                if form.format == .jpeg || form.format == .heic {
+                    Text("Quality \(Int(form.quality))").font(.caption).frame(width: 70)
+                    Slider(value: $form.quality, in: 10...100, step: 1).frame(width: 90)
+                }
+            }
+            HStack {
+                Text("Long edge:")
+                TextField("full size", text: $form.longEdge).frame(width: 80)
+                Text("px").foregroundStyle(.secondary)
+            }
+            Toggle("Also save each as a .photon document", isOn: $form.saveDocuments)
+            Text("When the action has its own Export steps, they write here instead\(droplet ? ", or beside each photo when no folder is chosen" : "").")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Six parts: one of Photoshop's, or any text.
+    private var naming: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Example: \(BatchNaming.name(form.options.naming, document: "MyFile", serial: form.options.serial)).\(form.format.fileExtension)").font(.caption)
+            ForEach([0, 3], id: \.self) { row in
+                HStack(spacing: 4) {
+                    ForEach(row..<row + 3, id: \.self) { i in
+                        TextField("", text: $form.naming[i]).font(.caption).frame(width: 96)
+                        Menu("") {
+                            Button("None") { form.naming[i] = "" }
+                            ForEach(BatchNaming.parts, id: \.self) { p in Button(p) { form.naming[i] = p } }
+                        }
+                        .menuStyle(.borderlessButton).frame(width: 16)
+                        if i % 3 < 2 { Text("+").foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            HStack {
+                Text("Starting serial#:")
+                TextField("1", text: $form.serial).frame(width: 50)
+            }
+        }
+    }
+
+    private func path(_ u: URL?, _ none: String, choose: @escaping () -> Void) -> some View {
+        HStack {
+            Text(u?.path ?? none).font(.caption).foregroundStyle(u == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Button("Choose…", action: choose)
+        }
+        .frame(width: 400)
     }
 
     static func pickFolder(prompt: String) -> URL? {
@@ -291,6 +369,13 @@ struct ActionsBatchDialog: View {
         p.canChooseFiles = false
         p.canCreateDirectories = true
         p.prompt = prompt
+        return p.runModal() == .OK ? p.url : nil
+    }
+
+    static func pickFile(_ name: String, type: String) -> URL? {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = name
+        p.allowedContentTypes = [UTType(filenameExtension: type) ?? .data]
         return p.runModal() == .OK ? p.url : nil
     }
 }
