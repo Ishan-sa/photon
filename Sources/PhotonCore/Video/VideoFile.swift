@@ -10,7 +10,7 @@ extension PhotoScanner {
 
     public static func isVideo(_ url: URL) -> Bool { videoExtensions.contains(url.pathExtension.lowercased()) }
     /// Whether Photon lists files of this extension (lower case) at all.
-    public static func lists(_ ext: String) -> Bool { rasterExtensions.contains(ext) || rawExtensions.contains(ext) || videoExtensions.contains(ext) }
+    public static func lists(_ ext: String) -> Bool { rasterExtensions.contains(ext) || rawExtensions.contains(ext) || videoExtensions.contains(ext) || layeredExtensions.contains(ext) }
 }
 
 extension PhotoItem {

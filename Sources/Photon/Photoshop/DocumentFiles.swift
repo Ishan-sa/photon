@@ -107,6 +107,8 @@ extension DocumentSession {
         guard let item = library.current else { alert = "Choose a photo first."; return }
         guard !library.refuseVideo("Edit in Compose") else { return }
         library.flushSaves()
+        // a PSD in the library that hasn't been edited in Photos: with its layers
+        if Self.isPSD(item.master), library.edit.isDefault { openPSD(item.master); return }
         makeDocument(fromPhoto: item.master, settings: library.edit)
     }
 

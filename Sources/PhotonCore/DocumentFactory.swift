@@ -186,7 +186,7 @@ public enum DocumentFactory {
     }
 
     static func loadSource(_ url: URL) throws -> SourceImage {
-        guard isPhoto(url) else { throw DocumentError.unreadable(url, "it isn't a photo Photon can read") }
+        guard isPhoto(url) || PhotoScanner.layeredExtensions.contains(url.pathExtension.lowercased()) else { throw DocumentError.unreadable(url, "it isn't a photo Photon can read") }
         do {
             return try SourceImage(url: url, isRAW: PhotoScanner.rawExtensions.contains(url.pathExtension.lowercased()))
         } catch {

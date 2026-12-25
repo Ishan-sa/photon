@@ -304,6 +304,20 @@ With **Path Selection** or **Direct Selection** (A), drag the × where the text 
 
 **Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
 
+## Other programs
+
+**Photo ▸ Edit In** hands a photo to another program, as in Lightroom Classic. ⌘E is *Edit in Compose*, Photon's own Photoshop side, and ⌥⌘E is the additional editor; the first time it asks which program that is. A dialog asks what to edit:
+
+- **Edit a Copy with Photon Adjustments** makes a flat TIFF, PSD or JPEG with your edits in it, called `<name>-Edit`.
+- **Edit a Copy** copies the file as it is. Your edits stay beside the copy in Photon, and the other program doesn't see them.
+- **Edit Original** opens the file itself, and what the program saves replaces it.
+
+A camera RAW is never handed over: it only goes as a copy with its adjustments. The copy gets the original's stars, flag, label and keywords, and with *Stack With Original* it goes on top of it in a stack. When the other program saves the file, the photo in Photon is shown again by itself, usually within a few seconds.
+
+**Settings ▸ External Editing** chooses both programs, the file's format, colour space, bit depth, resolution, compression and name, and keeps presets, which are listed in the Edit In menu. You can put another program on ⌘E there too; Edit in Compose then stays in the menu.
+
+PSD files are listed in Photos mode like any other photo, and Photon keeps your edits to them beside the file. PSBs aren't. Edit in Compose opens a PSD with its layers, unless you edited it in Photos mode: then it comes over flat, with those edits.
+
 ## Photoshop files
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
@@ -475,7 +489,8 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
 | ⌥⌘S | Sync this photo's settings to the selected photos |
 | ⌥⇧⌘A | Auto Sync on or off |
-| ⌘E | Export |
+| ⇧⌘E | Export |
+| ⌘E / ⌥⌘E | Edit in Compose / in another program |
 
 You can double-click any slider's name to reset it. The mouse works as in Lightroom Classic too: right-click menus on photos, panels, presets, history and curve points, ⌥ for "Reset Tone" and friends, ↑ / ↓ over a slider, scrubbing the numbers, the Targeted Adjustment Tool; `docs/photos-mode-interaction-audit.md` has the list.
 

@@ -183,6 +183,8 @@ final class LibraryModel {
     var presetSheet = false
     /// Photo ▸ Enhance… (⌃⌥I): its dialog while it's open.
     var enhance: EnhanceSession?
+    /// Photo ▸ Edit In ▸ …, while its dialog is up (Lightroom/ExternalEditing/).
+    var externalEdit: ExternalEditSession?
     /// The groups ⇧⌘C copied (nil: everything ⌘C copies).
     var clipboardGroups: Set<PresetGroup>?
     /// Each photo's EXIF for the info overlay, read once.
@@ -674,6 +676,19 @@ final class LibraryModel {
         }
         let j = min(max(i + delta, 0), shown.count - 1)
         if j != i { select(shown[j].id) }
+    }
+
+    /// Photos another program saved: read again from their files, with the same edits on them.
+    func reloadFiles(_ files: [URL]) {
+        let changed = items.filter { i in files.contains { SafeFiles.same($0, i.master) } }
+        guard !changed.isEmpty else { return }
+        for i in changed {
+            infoCache[i.id] = nil
+            prefetches[i.master] = nil
+            if settings(for: i.id) != EditSettings() { developedThumbnails.settingsChanged(i.id, edited: true) }
+        }
+        loadThumbnails(changed.filter { !$0.isVirtualCopy } + changed.filter(\.isVirtualCopy), fresh: false)
+        if let c = current, changed.contains(where: { $0.master == c.master }) { loadSource() }
     }
 
     /// A clip's poster frame moved: the picture the panels work from is that frame now.

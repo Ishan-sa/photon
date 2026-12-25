@@ -103,8 +103,7 @@ enum LRContextMenu {
             .divider,
             .menu("Edit In", [
                 .action("Edit in Compose  (⌘E)", enabled: !item.isVideo) { p(); m.whenSourceReady { DocumentSession.shared.editInPhotoshop(from: m) } },
-                .action("Edit in Other Application…  (⌥⌘E)", enabled: !item.isVideo) { p(); m.editInOtherApplication() },
-            ]),
+            ] + EditInMenu.items(m, enabled: !item.isVideo, prepare: p)),
             .action("Enhance…  (⌃⌥I)", enabled: !item.isVideo) { p(); m.openEnhance() },
             .divider,
         ]

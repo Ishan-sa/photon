@@ -123,9 +123,38 @@ public enum ImageWriter {
         return copy
     }
 
+    /// The metadata as an XMP packet (a PSD keeps one).
+    static func xmpPacket(_ props: [CFString: Any], size: CGSize) -> Data? {
+        var p = props
+        let label = p.removeValue(forKey: labelKey) as? String, hierarchy = p.removeValue(forKey: hierarchyKey) as? [String] ?? []
+        let faces = p.removeValue(forKey: facesKey) as? [FaceRegionsXMP.Region] ?? []
+        p[peopleKey] = nil
+        return CGImageMetadataCreateXMPData(xmp(label: label, hierarchy: hierarchy, faces: faces, size: size, props: p), nil) as Data?
+    }
+
+    /// The metadata's EXIF, as a JPEG has it (a TIFF header and its directories).
+    static func exifBlock(_ props: [CFString: Any]) -> Data? {
+        var p = props
+        for k in [labelKey, hierarchyKey, facesKey, peopleKey] { p[k] = nil }
+        let d = NSMutableData()
+        guard let dot = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
+              let dest = CGImageDestinationCreateWithData(d, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, dot, p as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        let b = [UInt8](d as Data)
+        var i = 2
+        while i + 10 < b.count, b[i] == 0xFF, b[i + 1] != 0xDA {
+            let n = Int(b[i + 2]) << 8 | Int(b[i + 3])
+            if b[i + 1] == 0xE1, Array(b[(i + 4)..<(i + 10)]) == Array("Exif\0\0".utf8), i + 2 + n <= b.count { return Data(b[(i + 10)..<(i + 2 + n)]) }
+            i += 2 + n
+        }
+        return nil
+    }
+
     /// `quality` is on the familiar libjpeg/Lightroom scale (0–100); PNG/TIFF ignore it.
     /// `gainMap`: what makes the picture an HDR one on screens that can (`HDRFiles.gainMap`).
-    public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any], gainMap: CFDictionary? = nil) -> Data {
+    public static func encode(_ cg: CGImage, format: ExportOptions.Format = .jpeg, quality: Int, metadata: [CFString: Any], gainMap: CFDictionary? = nil,
+                              tiffCompression: Int = 5) -> Data {
         let cg = DocumentPixels.forFile(cg)                 // a Grayscale document's picture: one channel
         let data = NSMutableData()
         let dest = CGImageDestinationCreateWithData(data, format.utType.identifier as CFString, 1, nil)!
@@ -134,7 +163,7 @@ public enum ImageWriter {
         let faces = props.removeValue(forKey: facesKey) as? [FaceRegionsXMP.Region] ?? []
         props[peopleKey] = nil
         if format.isLossy { props[kCGImageDestinationLossyCompressionQuality] = appleQuality(forLibjpeg: quality) }
-        if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: 5]) { $1 } }
+        if format == .tiff { props[kCGImagePropertyTIFFDictionary] = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]).merging([kCGImagePropertyTIFFCompression: tiffCompression]) { $1 } }
         // the system can't add XMP to an AVIF that's written: it goes in with the picture
         if format == .avif, label != nil || !hierarchy.isEmpty || !faces.isEmpty {
             CGImageDestinationAddImageAndMetadata(dest, cg, xmp(label: label, hierarchy: hierarchy, faces: faces, size: CGSize(width: cg.width, height: cg.height), props: props), props as CFDictionary)
