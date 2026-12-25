@@ -145,7 +145,7 @@ public enum LibraryMetadataXMP {
         return s
     }
 
-    private static func escape(_ v: String) -> String {
+    static func escape(_ v: String) -> String {
         v.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;")
     }
 

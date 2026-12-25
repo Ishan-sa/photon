@@ -110,11 +110,38 @@ public enum MetadataFiles {
         // (something has to be in it for the texts below to go beside)
         CGImageMetadataSetValueWithPath(meta, nil, "xmp:Rating" as CFString, String(m.rating) as CFString)
         guard let made = CGImageMetadataCreateXMPData(meta, nil) as Data?, let xml = String(data: made, encoding: .utf8),
-              var out = LibraryMetadataXMP.updating(xml, rating: m.rating, label: m.label, location: m.location) else { return nil }
+              var out = LibraryMetadataXMP.updating(old.map { keeping($0, in: xml, but: m.texts) } ?? xml, rating: m.rating, label: m.label, location: m.location) else { return nil }
         let regions = FaceRegionsXMP.regions(m, of: photo)
         if FaceRegionsXMP.differ(Data(out.utf8), regions) { out = FaceRegionsXMP.updating(out, regions, size: FaceRegionsXMP.shape(of: photo).size) ?? out }
         let data = Data(out.utf8)
         return CGImageMetadataCreateFromXMPData(data as CFData) == nil ? nil : (data, left)
+    }
+
+    /// `xml` with the texts in other languages that `old` has: macOS 26 drops them when the default one is set.
+    /// A text that was cleared goes in every language.
+    static func keeping(_ old: Data, in xml: String, but texts: PhotoTexts) -> String {
+        var out = xml
+        for (name, new) in [("title", texts.title), ("description", texts.caption), ("rights", texts.copyright)] {
+            guard let new, !new.isEmpty else { continue }
+            let there = Set(languages(name, in: Data(out.utf8)).map(\.language))
+            let gone = languages(name, in: old).filter { $0.language != "x-default" && !there.contains($0.language) }
+            guard !gone.isEmpty, let open = out.range(of: "<dc:\(name)>"),
+                  let close = out.range(of: "</dc:\(name)>", range: open.upperBound..<out.endIndex),
+                  let end = out.range(of: "</rdf:Alt>", options: .backwards, range: open.upperBound..<close.lowerBound) else { continue }
+            out.insert(contentsOf: gone.map { "<rdf:li xml:lang=\"\(LibraryMetadataXMP.escape($0.language))\">\(LibraryMetadataXMP.escape($0.text))</rdf:li>" }.joined(), at: end.lowerBound)
+        }
+        return out
+    }
+
+    /// A Dublin Core text in each language a packet has it in.
+    static func languages(_ name: String, in xmp: Data) -> [(language: String, text: String)] {
+        guard let doc = try? XMLDocument(data: xmp, options: [.nodeLoadExternalEntitiesNever, .nodePreserveWhitespace]),
+              let found = try? doc.nodes(forXPath: "//*[local-name()='\(name)']/*/*[local-name()='li']") else { return [] }
+        return found.compactMap { n in
+            // (its XPath knows no namespace-uri())
+            guard let e = n as? XMLElement, (e.parent?.parent as? XMLElement)?.uri == kCGImageMetadataNamespaceDublinCore as String, let l = e.attribute(forName: "xml:lang")?.stringValue else { return nil }
+            return (l, e.stringValue ?? "")
+        }
     }
 
     /// A text in its default language; the ones in other languages stay.

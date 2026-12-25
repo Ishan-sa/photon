@@ -175,6 +175,22 @@ import Testing
         #expect(String(decoding: try Data(contentsOf: beside), as: UTF8.self).contains("Wohnzimmer"))
     }
 
+    /// The same where the system drops them (macOS 26 does): they're put back.
+    @Test func otherLanguagesArePutBack() {
+        func packet(_ li: String) -> String {
+            """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt>\(li)</rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>
+            """
+        }
+        let new = "<rdf:li xml:lang=\"x-default\">New</rdf:li>", de = "<rdf:li xml:lang=\"de\">Küche &amp; Bad</rdf:li>"
+        let old = Data(packet("<rdf:li xml:lang=\"x-default\">Old</rdf:li>" + de).utf8)
+        var t = PhotoTexts(); t.title = "New"
+        #expect(MetadataFiles.keeping(old, in: packet(new), but: t) == packet(new + de))
+        #expect(MetadataFiles.keeping(old, in: packet(new + de), but: t) == packet(new + de), "not twice")
+        t.title = ""
+        #expect(MetadataFiles.keeping(old, in: packet(new), but: t) == packet(new), "a cleared title is cleared in all of them")
+    }
+
     /// Saved and read back, a photo is as it was: also what Photon has no way to write.
     @Test func savingAndReadingTakesNothingAway() throws {
         let p = try photo("w.jpg")
