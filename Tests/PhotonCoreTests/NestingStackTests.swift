@@ -48,6 +48,24 @@ import Testing
         #expect(back?.layers == d.layers)
     }
 
+    /// As many groups of rules in each other as a Lightroom file can bring in, on a worker's stack.
+    @Test(arguments: ["read", "write", "matches", "json", "compare"]) func theDeepestSmartCollectionFitsASmallStack(_ what: String) throws {
+        var rules = SmartRuleGroup(rules: [SmartRule(.rating, .is, "3")])
+        for _ in 0..<96 { rules = SmartRuleGroup(match: .any, [.group(rules)]) }
+        let deep = rules, again = rules, text = LightroomSmartCollection.write(name: "Deep", rules: deep)
+        nonisolated(unsafe) var ok = false
+        Self.small(512) {
+            switch what {
+            case "read": ok = (try? LightroomSmartCollection.read(text))?.rules.allRules.count == 1
+            case "write": ok = LightroomSmartCollection.write(name: "Deep", rules: deep).count == text.count
+            case "matches": ok = !deep.matches(SmartPhotoFacts(PhotoItem(master: URL(fileURLWithPath: "/a.jpg"), companion: nil, copyIndex: nil))) && !deep.summary.isEmpty
+            case "json": ok = (try? LibraryFile.decode(SmartRuleGroup.self, JSONEncoder().encode(deep)))?.value.allRules.count == 1
+            default: var other = deep; other.match = .all; ok = deep == again && other != deep && deep.hashValue == again.hashValue
+            }
+        }
+        #expect(ok)
+    }
+
     /// `==` is written by hand for groups: a new property has to go in it.
     @Test func groupsAreComparedByEverythingTheyHold() {
         let g = GroupContent(children: [DocLayer(.fill(FillContent(.solid(.black))), name: "A")])

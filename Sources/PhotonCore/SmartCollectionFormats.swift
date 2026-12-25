@@ -247,6 +247,10 @@ public enum LightroomSmartCollection {
 
     /// Reads a .lrsmcol (or a bare Lua table).
     public static func read(_ text: String) throws -> Imported {
+        try StackRoom.with(StackRoom.document) { try parsed(text) }           // tables in tables, 100 deep
+    }
+
+    private static func parsed(_ text: String) throws -> Imported {
         var p = LuaParser(text)
         let root = try p.document()
         let value = root["value"] ?? root
