@@ -5,6 +5,7 @@ import PhotonCore
 // Transform Selection and Fade, on documents made here (no files needed).
 //
 //   --ps-pixels-suite      runs every check, prints PASS/FAIL lines and a summary
+//   --ps-pixels-dialog convert|assign|settings|fade:out.png
 //   --ps-pixels-png out    with the suite: writes the last test document's composite
 
 extension PSHarness {
@@ -17,6 +18,7 @@ extension PSHarness {
                 switch parts[0] {
                 case "convert": ProfileDialogs.presentConvert(d)
                 case "assign": ProfileDialogs.presentAssign(d)
+                case "settings": ColorSettingsDialog.present()
                 default:
                     d.fillSelection(RGB(0, 0, 0))
                     FadeCommand.present(d)
@@ -30,6 +32,7 @@ extension PSHarness {
                 print("ps-pixels-dialog:", parts[0], "open:", PSDialog.isOpen)
                 ProfileDialogs.closeCurrent?()
                 FadeCommand.cancelCurrent?()
+                ColorSettingsDialog.finish?(false, .photoshop)
             }
         }
         guard a.contains("--ps-pixels-suite") else { return }
@@ -51,12 +54,40 @@ extension PSHarness {
 
     func run() async {
         profiles()
+        await colorSettings()
         await movePixels()
         await transformSelection()
         await fade()
         bitDepth()
         pixelBrushes()
         print("ps-pixels-suite: \(passed) passed, \(failed) failed")
+    }
+
+    /// Edit ▸ Color Settings: previewed, cancelled and kept, on a black layer at half strength over white.
+    private func colorSettings() async {
+        guard let d = makeDocument() else { return check("color settings: a document", false) }
+        d.change(label: "Half") { doc in
+            var l = DocLayer(.fill(FillContent(.solid(.black))), name: "Half"); l.opacity = 0.5
+            doc.layers.append(l)
+        }
+        let doc = d.document, steps = d.undoLabel, light = ColorBlending(blendsRGB: true)
+        check("color settings: Photoshop's defaults mix the numbers", near(pixel(d, 150, 80), (128, 128, 128, 255), 1), "\(pixel(d, 150, 80))")
+        await PSHarness.press("shift+cmd+k")
+        try? await Task.sleep(for: .milliseconds(600))
+        check("color settings: ⇧⌘K opens the dialog", PSDialog.isOpen && ColorSettingsDialog.finish != nil)
+        let before = d.revision
+        ColorBlending.preview(light); ColorSettingsDialog.redraw()
+        check("color settings: Preview shows it", near(pixel(d, 150, 80), (188, 188, 188, 255), 1) && d.revision != before, "\(pixel(d, 150, 80))")
+        ColorSettingsDialog.finish?(false, light)
+        check("color settings: Cancel goes back", near(pixel(d, 150, 80), (128, 128, 128, 255), 1) && ColorBlending.current == .photoshop, "\(pixel(d, 150, 80))")
+        try? await Task.sleep(for: .milliseconds(400))
+        ColorSettingsDialog.present()
+        ColorSettingsDialog.finish?(true, light)
+        check("color settings: OK keeps it", near(pixel(d, 150, 80), (188, 188, 188, 255), 1) && ColorBlending.load() == light, "\(pixel(d, 150, 80))")
+        check("color settings: the document isn't changed", d.document == doc && d.undoLabel == steps)
+        try? ColorBlending.photoshop.save(); ColorSettingsDialog.redraw()
+        check("color settings: and back", near(pixel(d, 150, 80), (128, 128, 128, 255), 1), "\(pixel(d, 150, 80))")
+        try? await Task.sleep(for: .milliseconds(400))
     }
 
     // MARK: Test documents and reading pixels

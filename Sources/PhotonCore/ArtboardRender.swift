@@ -26,6 +26,6 @@ extension DocumentRenderPass {
         defer { knockoutScopes.removeLast() }
         let inside = composite(g.children, onto: base).cropped(to: box)
         let over = inside.composited(over: acc).cropped(to: canvas)
-        return l.opacity >= 1 ? over : DocKernels.mix(acc, over, mask: nil, opacity: l.opacity, extent: canvas)
+        return l.opacity >= 1 ? over : mixColors(acc, over, mask: nil, opacity: l.opacity)
     }
 }

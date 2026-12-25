@@ -126,6 +126,7 @@ struct PSCommands: Commands {
             .disabled(doc == nil)
             Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
+            PSMenuItem(id: "edit.colorSettings")
             PSMenuItem(id: "edit.assignProfile")
             PSMenuItem(id: "edit.convertProfile")
             Divider()

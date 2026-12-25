@@ -164,6 +164,16 @@ enum DocKernels {
         return float4(textInk((wo * textLight(o, g) + wu * textLight(u, g)) / a, g) * a, a);
     }
 
+    // Blend RGB Colors Using Gamma: a picture's numbers to light raised to 1/gamma, and back (ColorBlendingRender.swift).
+    [[stitchable]] float4 docToBlend(coreimage::sample_t s, float gamma) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        return float4(textLight(s.rgb / s.a, gamma) * s.a, s.a);
+    }
+    [[stitchable]] float4 docFromBlend(coreimage::sample_t s, float gamma) {
+        if (s.a <= 0.0) { return float4(0.0); }
+        return float4(textInk(s.rgb / s.a, gamma) * s.a, s.a);
+    }
+
     // Text in Normal mode over `dst`.
     [[stitchable]] float4 docBlendText(coreimage::sample_t dst, coreimage::sample_t src, coreimage::sample_t mask, float opacity, float gamma) {
         float k = src.a * clamp(mask.r * opacity, 0.0, 1.0);
@@ -397,17 +407,17 @@ enum DocKernels {
         return color("docBlend").apply(extent: extent, arguments: [dst, src, m, opacity, Double(mode.index)]) ?? dst
     }
 
-    /// Photoshop's Blend Text Colors Using Gamma, at its default.
+    /// Photoshop's Blend Text Colors Using Gamma, at its default (Color Settings changes it: `ColorBlending`).
     static let textGamma = 1.45
 
     /// Text in Normal mode (`docBlendText`).
-    static func blendText(_ src: CIImage, onto dst: CIImage, opacity: Double, mask: CIImage?, extent: CGRect) -> CIImage {
-        color("docBlendText").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, textGamma]) ?? dst
+    static func blendText(_ src: CIImage, onto dst: CIImage, opacity: Double, mask: CIImage?, gamma: Double = textGamma, extent: CGRect) -> CIImage {
+        color("docBlendText").apply(extent: extent, arguments: [dst, src, mask ?? white(extent), opacity, gamma]) ?? dst
     }
 
     /// `after` in the text's shape (grey), `before` around it, their edge mixed as text's.
-    static func mixText(_ before: CIImage, _ after: CIImage, shape: CIImage, extent: CGRect) -> CIImage {
-        color("docMixText").apply(extent: extent, arguments: [before, after, shape, textGamma]) ?? after
+    static func mixText(_ before: CIImage, _ after: CIImage, shape: CIImage, gamma: Double = textGamma, extent: CGRect) -> CIImage {
+        color("docMixText").apply(extent: extent, arguments: [before, after, shape, gamma]) ?? after
     }
 
     /// A layer's content in its blend mode at Fill `fill` (Opacity `opacity` × `mask`): the

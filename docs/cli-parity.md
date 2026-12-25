@@ -46,6 +46,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`…; an alpha channel: `photon_doc_channels` `transform` |
 | `transform.skew` · `transform.distort` · `transform.perspective` · Skew · Distort · Perspective · Rotate 180° · Rotate 90° Clockwise · Rotate 90° Counter Clockwise · Flip Horizontal · Flip Vertical · `transform.rotate180` · `transform.rotateCW` · `transform.rotateCCW` · `transform.flipH` · `transform.flipV` | `photon_doc_transform` | |
 | Warp · `transform.warp` · `transform.splitHorizontal` · `transform.splitVertical` · `transform.splitCrosswise` · `transform.removeWarpSplit` · Default · 3 x 3 · 4 x 4 · 5 x 5 · Custom… · Warp Text… · `type.warp` | `photon_doc_warp` | |
+| `edit.colorSettings` | `photon_doc_color_settings` | |
 | Assign Profile… | `photon_doc_assign_profile` | |
 | Convert to Profile… | `photon_doc_convert_profile` | |
 | `edit.keyboardShortcuts` · Summarize… | `photon_shortcuts` | The dialog's buttons are its actions: `set` (Accept with `replace`), `add`, `remove`, `default`, `save`, `delete`, `summarize` |

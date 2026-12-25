@@ -295,6 +295,8 @@ public enum PSShortcutTable {
           "Seam carving of the active layer: drag the handles, Return commits a new pixel layer (the original is hidden), Esc cancels. Protect: a saved selection or skin tones."),
         e("edit.preferences", "Edit", "Preferences…", ["cmd+k"], row: "⌘K", .new,
           "Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.)"),
+        e("edit.colorSettings", "Edit", "Color Settings…", ["shift+cmd+k"], row: "⇧⌘K", .new,
+          "Blend RGB Colors Using Gamma and Blend Text Colors Using Gamma, for every document. While type is edited ⇧⌘K is All Caps, as in Photoshop."),
         e("edit.keyboardShortcuts", "Edit", "Keyboard Shortcuts…", ["opt+shift+cmd+k"], row: "⌥⇧⌘K", .new,
           "Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder."),
     ]

@@ -131,6 +131,7 @@ import SwiftUI
         case "edit.transformAgain": return Action(enabled: { doc?.canTransformAgain == true }, run: d { $0.transformAgain() })
         case "edit.contentAwareScale": return Action(enabled: { doc?.editsWholePicture == true && ContentAwareScaleMode.canBegin(doc) }, run: d { ContentAwareScaleMode.begin($0) })   // content-aware agent
         case "edit.preferences": return Action { _ in PSPreferencesWindow.show() }
+        case "edit.colorSettings": return Action { _ in ColorSettingsDialog.present() }
         case "edit.keyboardShortcuts": return Action { _ in PSShortcutsWindow.show() }
         // Image
         case "image.levels": return adjustment(.levels)

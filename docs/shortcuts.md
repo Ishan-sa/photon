@@ -309,6 +309,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⇧⌘T | Transform Again |
 | ⌥⇧⌘C | Content-Aware Scale |
 | ⌘K | Preferences |
+| ⇧⌘K | Color Settings |
 | ⌥⇧⌘K | Keyboard Shortcuts |
 
 ### Image
