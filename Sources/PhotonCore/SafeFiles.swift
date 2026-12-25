@@ -171,7 +171,7 @@ final class DecodeLosses: @unchecked Sendable {
 /// passed over: a stuck program never stops a save.
 public enum FileLock {
     /// What this task already holds (holding a lock twice would wait for itself).
-    @TaskLocal private static var held: Set<String> = []
+    @TaskLocal static var held: Set<String> = []
 
     static let folder: URL = {
         var buf = [CChar](repeating: 0, count: Int(PATH_MAX))

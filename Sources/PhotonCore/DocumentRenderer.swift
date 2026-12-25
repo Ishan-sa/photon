@@ -626,7 +626,7 @@ final class DocumentRenderPass {
 
     /// One layer (not a clipping set) onto `acc`, then Advanced Blending ▸ Channels.
     func compositeLayer(_ l: DocLayer, onto acc: CIImage) -> CIImage {
-        let out = compositeLayerBody(l, onto: acc)
+        let out = StackRoom.with { compositeLayerBody(l, onto: acc) }          // a group's layers, or a document's, are inside this
         guard l.visible, let b = channelsHere(l.advancedBlending), !b.allChannels else { return out }
         return DocKernels.channels(acc, out, b, extent: canvas)
     }

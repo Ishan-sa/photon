@@ -141,7 +141,7 @@ final class DocumentRenderCache: @unchecked Sendable {
         h.combine(l.advancedBlending)   // blending agent: Advanced Blending
         h.combine(l.filters); h.combine(l.filterMask)   // smart filters agent
         for f in l.filters where f.kind == .plugIn { h.combine(f.plugInState) }
-        hashContent(l, into: &h)
+        StackRoom.with { hashContent(l, into: &h) }          // (a group's layers are in this)
     }
 
     func hashContent(_ l: DocLayer, into h: inout Hasher) {

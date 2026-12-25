@@ -106,7 +106,8 @@ public final class DocumentPackage: @unchecked Sendable {
 
     public func read() throws -> PhotonDocument {
         do {
-            let (doc, whole) = try LibraryFile.decode(PhotonDocument.self, try Data(contentsOf: documentURL))
+            let data = try Data(contentsOf: documentURL)
+            let (doc, whole) = try StackRoom.with(StackRoom.document) { try LibraryFile.decode(PhotonDocument.self, data) }
             partlyRead = !whole || doc.version > PhotonDocument.currentVersion
             if doc.canvas.isCMYK { loadProfiles() }
             inkProfile = doc.canvas.colorSpace.ink
@@ -119,7 +120,7 @@ public final class DocumentPackage: @unchecked Sendable {
     public static func encode(_ doc: PhotonDocument) throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try e.encode(doc)
+        return try StackRoom.with(StackRoom.document) { try e.encode(doc) }
     }
 
     /// True when the document holds something `read` had to leave out.
@@ -248,7 +249,7 @@ public final class DocumentPackage: @unchecked Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: Self.recoveryDirectory, withIntermediateDirectories: true)
         let entry = RecoveryEntry(packagePath: directory.path, document: doc, date: Date(), pid: getpid())
-        try JSONEncoder().encode(entry).write(to: Self.recoveryDirectory.appendingPathComponent("\(documentID.uuidString).json"), options: .atomic)
+        try StackRoom.with(StackRoom.document, { try JSONEncoder().encode(entry) }).write(to: Self.recoveryDirectory.appendingPathComponent("\(documentID.uuidString).json"), options: .atomic)
     }
 
     public static func clearRecovery(documentID: UUID) {
@@ -275,7 +276,7 @@ public final class DocumentPackage: @unchecked Sendable {
         var r = Recovery()
         for f in (try? fm.contentsOfDirectory(at: recoveryDirectory, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" {
             guard let data = try? Data(contentsOf: f) else { continue }
-            guard let e = try? JSONDecoder().decode(RecoveryEntry.self, from: data) else {
+            guard let e = try? StackRoom.with(StackRoom.document, { try JSONDecoder().decode(RecoveryEntry.self, from: data) }) else {
                 if let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let p = o["packagePath"] as? String { r.needed.insert(p) }
                 continue
             }

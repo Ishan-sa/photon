@@ -1028,6 +1028,10 @@ public struct GroupContent: Codable, Equatable, Sendable {
     /// Set on an artboard (a top-level group with its own rectangle; Artboards.swift).
     public var artboard: Artboard?
     public init(children: [DocLayer] = []) { self.children = children }
+    /// Every property is here; a group's children can be groups, so there's room for them first.
+    public static func == (a: GroupContent, b: GroupContent) -> Bool {
+        a.passThrough == b.passThrough && a.collapsed == b.collapsed && a.artboard == b.artboard && StackRoom.with { a.children == b.children }
+    }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         children = (try? c.decodeIfPresent(LossyArray<DocLayer>.self, forKey: .children))?.values ?? []
