@@ -132,6 +132,7 @@ final class DocumentRenderCache: @unchecked Sendable {
         h.combine(l.clipped); h.combine(l.mask); h.combine(l.vectorMask); h.combine(l.styles); h.combine(l.blendIf)
         h.combine(l.advancedBlending)   // blending agent: Advanced Blending
         h.combine(l.filters); h.combine(l.filterMask)   // smart filters agent
+        for f in l.filters where f.kind == .plugIn { h.combine(f.plugInState) }
         hashContent(l, into: &h)
     }
 

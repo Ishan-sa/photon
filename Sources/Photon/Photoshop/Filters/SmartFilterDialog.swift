@@ -85,24 +85,26 @@ extension SmartFilter {
 
     /// Filter ▸ <kind>…: a new filter on the active layer, with its dialog (Find Edges, which has
     /// no settings, applies at once).
-    static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil) {
+    static func open(_ kind: SmartFilterKind, in doc: DocumentModel?, values: [String: Double]? = nil, plugIn: PlugInManifest? = nil) {
         if kind == .liquify { LiquifyWorkspace.open(in: doc); return }
         if kind == .adaptiveWideAngle { WideAngleWorkspace.open(in: doc); return }
+        if kind == .neural { NeuralWorkspace.open(in: doc); return }
         if kind == .blurGallery { BlurGalleryWorkspace.begin(.field, doc); return }
         guard let asked = doc, asked.canRunFilter(kind) else { NSSound.beep(); return }
+        if kind == .plugIn, let why = PlugInLibrary.refusal(for: asked.document.canvas.colorSpace) { DocumentSession.shared.alert = why; return }
         guard current == nil else { current?.bringForward(); return }
         // an alpha channel: the same dialog on the channel as a picture of its own (Channels/)
         let greys = asked.filtersGreys(kind), channel = greys ? ChannelFilter(asked) : nil
         let doc = channel?.work ?? asked
         guard channel != nil || !greys, let id = doc.activeLayerID else { NSSound.beep(); return }
         // the values used last time for this kind, as Photoshop remembers them
-        let last = SmartFilterUI.shared.last
-        var f = SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
+        let last = SmartFilterUI.shared.last.flatMap { $0.plugIn?.identifier == plugIn?.identifier ? $0 : nil }
+        var f = plugIn.map { SmartFilter(plugIn: $0, values ?? last?.values ?? [:]) } ?? SmartFilter(kind, values ?? (last?.kind == kind ? last!.values : [:]))
         if values == nil, last?.kind == kind { f.shear = last!.shear }          // Displace asks for its map each time, as in Photoshop
         f.id = UUID()
         f.paintsWithToolColors()
         if kind == .clouds, NSEvent.modifierFlags.contains(.option) { f.values["stark"] = 1 }      // ⌥: starker, as in Photoshop
-        guard kind.hasDialog else {
+        guard f.hasDialog else {
             if channel != nil { asked.filterAlphas(f) } else { doc.addSmartFilter(f, to: id) }
             return
         }
@@ -118,9 +120,10 @@ extension SmartFilter {
     /// Double-click a filter's name: its dialog with its values.
     static func edit(layer id: UUID, index i: Int, in doc: DocumentModel) {
         guard current == nil, let l = doc.document.layer(id), l.filters.indices.contains(i) else { NSSound.beep(); return }
-        guard l.filters[i].kind.hasDialog else { return }
+        guard l.filters[i].hasDialog || l.filters[i].plugInNotice != nil else { return }
         if l.filters[i].kind == .liquify { LiquifyWorkspace.edit(layer: id, index: i, in: doc); return }   // its own workspace
         if l.filters[i].kind == .adaptiveWideAngle { WideAngleWorkspace.edit(layer: id, index: i, in: doc); return }
+        if l.filters[i].kind == .neural { NeuralWorkspace.edit(layer: id, index: i, in: doc); return }
         if l.filters[i].kind == .puppetWarp { PuppetWarpWorkspace.edit(layer: id, index: i, in: doc); return }   // track 3: on the canvas
         if l.filters[i].kind == .blurGallery { BlurGalleryWorkspace.edit(layer: id, index: i, in: doc); return }
         if doc.selectedLayerIDs != [id] { doc.select([id]) }
@@ -162,7 +165,7 @@ extension SmartFilter {
             state.center = CGPoint(x: b.midX, y: b.midY)
             state.flareBox = b
         }
-        self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.kind.label : "Edit \(filter.kind.label)"
+        self.label = kind == .blending ? "Edit Filter Blending Options" : isNew ? filter.label : "Edit \(filter.label)"
         super.init()
         doc.beginGesture(label: label)
         let sel = doc.selection
@@ -171,7 +174,7 @@ extension SmartFilter {
     }
 
     private func makePanel() {
-        let title = state.kind == .blending ? "Blending Options (\(state.filter.kind.label))" : state.filter.kind.label
+        let title = state.kind == .blending ? "Blending Options (\(state.filter.label))" : state.filter.label
         let p = SmartFilterPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
         p.title = title
@@ -448,7 +451,8 @@ struct SmartFilterDialogView: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let params = state.filter.kind.params
+            let params = state.filter.params
+            if state.filter.kind == .plugIn { PlugInFilterNotice(state: state) }                // PlugIns/PlugInUI.swift
             if state.filter.kind == .custom { CustomFilterTable(state: state) }                // ShapeFilterViews.swift
             if state.filter.kind == .shear { ShearBox(state: state) }
             if state.filter.kind == .displace { DisplaceMapRow(state: state) }
@@ -458,7 +462,7 @@ struct SmartFilterDialogView: View {
                         .padding(.top, i == 0 ? 0 : 4)
                 }
                 SmartFilterParamRow(param: p, value: Binding(get: { state.filter.value(p.key) }, set: { state.filter[p.key] = $0 }), compact: wide)
-                    .disabled(state.filter.kind == .extrude && p.key == "solid" && state.filter.value("type") > 0.5)      // pyramids have no front
+                    .disabled(state.filter.plugInNotice != nil || state.filter.kind == .extrude && p.key == "solid" && state.filter.value("type") > 0.5)      // pyramids have no front
             }
             if state.filter.kind == .fibers {
                 Button("Randomize") { state.filter.seed = Int.random(in: 0...65535) }.controlSize(.small)

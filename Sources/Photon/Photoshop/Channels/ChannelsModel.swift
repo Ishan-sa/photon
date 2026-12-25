@@ -316,7 +316,7 @@ extension DocumentModel {
 
     func filterAlphas(_ f: SmartFilter) {
         let sel = selection
-        runOnAlphas(f.kind.label) { try DocumentChannels.filter(f, on: $0, selection: sel, in: &$1, renderer: $2) }
+        runOnAlphas(f.label) { try DocumentChannels.filter(f, on: $0, selection: sel, in: &$1, renderer: $2) }
         SmartFilterUI.shared.remember(f, from: package)
     }
 

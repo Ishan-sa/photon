@@ -537,25 +537,4 @@ extension LibraryModel {
 
     /// ⇧[ / ⇧]: feather is hardness the other way round.
     func changeFeather(by d: Double) { brushHardness = min(100, max(0, brushHardness - d)) }
-
-    // MARK: Sheets and other apps
-
-    /// ⌥⌘E: opens the photo in another app (chosen once, remembered), like Lightroom's Edit In ▸
-    /// Edit in Other Application with "Edit Original".
-    func editInOtherApplication() {
-        guard let item = current, !refuseVideo("Edit In") else { return }
-        if LRSystem.harness { print("edit in other application:", item.master.lastPathComponent); return }
-        let p = NSOpenPanel()
-        p.title = "Edit “\(item.master.lastPathComponent)” in…"
-        p.prompt = "Edit"
-        p.directoryURL = URL(fileURLWithPath: "/Applications")
-        p.allowedContentTypes = [.applicationBundle]
-        p.canChooseDirectories = false
-        if let last = UserDefaults.standard.string(forKey: "lr.externalEditor") { p.directoryURL = URL(fileURLWithPath: last).deletingLastPathComponent() }
-        guard p.runModal() == .OK, let app = p.url else { return }
-        UserDefaults.standard.set(app.path, forKey: "lr.externalEditor")
-        NSWorkspace.shared.open([item.master], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            if let error { Task { @MainActor in self.alert = error.localizedDescription } }
-        }
-    }
 }

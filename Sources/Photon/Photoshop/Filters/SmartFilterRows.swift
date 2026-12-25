@@ -90,7 +90,8 @@ struct SmartFilterRows: View {
             Rectangle().fill(Color(white: 0.1)).frame(width: 1)
             HStack(spacing: 4) {
                 Color.clear.frame(width: CGFloat(depth) * 16 + 56, height: 1)
-                Text(f.kind.label)
+                if let n = f.plugInNotice ?? NeuralFilters.notice(layer, at: i, in: doc.document) { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(.yellow).help(n) }
+                Text(f.label)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { SmartFilterDialog.edit(layer: layer.id, index: i, in: doc) }
                     .help("Double-click to change the filter's settings")
@@ -117,7 +118,7 @@ struct SmartFilterRows: View {
                     doc.moveSmartFilter(layer.id, from: i, to: to)
                 })
             .contextMenu {
-                if f.kind.hasDialog { Button("Edit Smart Filter…") { SmartFilterDialog.edit(layer: layer.id, index: i, in: doc) } }
+                if f.hasDialog { Button("Edit Smart Filter…") { SmartFilterDialog.edit(layer: layer.id, index: i, in: doc) } }
                 Button("Edit Smart Filter Blending Options…") { SmartFilterDialog.blending(layer: layer.id, index: i, in: doc) }
                 Divider()
                 Button(f.enabled ? "Disable Smart Filter" : "Enable Smart Filter") { doc.toggleSmartFilter(layer.id, at: i) }

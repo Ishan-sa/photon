@@ -102,6 +102,8 @@ case "install-subject-model":
         try await SubjectModel.download { p in FileHandle.standardError.write(String(format: "\r%3.0f%%", p * 100).data(using: .utf8)!) }
     }
     print("\nInstalled:", SubjectModel.compiled.path, SubjectModel.engine() == nil ? "(failed to load)" : "")
+case ImageUnitHost.command:                      // Photon's own: an Image Unit's process (ImageUnitHost.swift)
+    exit(ImageUnitHost.serve(Array(args.dropFirst())))
 case let cmd? where Tools.command(cmd) != nil || cmd == "doc" || (cmd == "help" && args.count > 1):
     // agent commands: JSON out (export prints a summary unless --json)
     LibraryFile.onKept = { file, copy in

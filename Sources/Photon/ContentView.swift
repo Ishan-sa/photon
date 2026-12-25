@@ -322,6 +322,7 @@ private struct LibrarySheets: ViewModifier {
             .sheet(isPresented: Binding(get: { model.enhance != nil }, set: { if !$0, model.enhance?.running != true { model.enhance = nil } })) {
                 if let s = model.enhance { EnhanceSheet(model: model, session: s) }
             }
+            .modifier(ExternalEditSheets(model: model))
             .sheet(isPresented: Binding(get: { model.peopleSheetLayer != nil }, set: { if !$0 { model.peopleSheetLayer = nil } })) {
                 if let id = model.peopleSheetLayer { PeopleMaskSheet(model: model, layerID: id) }
             }

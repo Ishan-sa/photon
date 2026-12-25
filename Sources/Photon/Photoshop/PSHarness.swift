@@ -67,6 +67,8 @@ import PhotonCore
         await GenerativeSuite.run(a)                   // Generative Fill, Expand, Generate Image (Generative/GenerativeHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await BrushesSuite.run(a)                      // Brush Settings, Brushes, .abr, the erasers (Brushes/BrushesHarness.swift)
+        await PlugInsSuite.run(a)                      // Filter ▸ a plug-in, Plug-ins… (PlugIns/PlugInsHarness.swift)
+        await NeuralSuite.run(a)                       // Filter ▸ Neural Filters… (Neural/NeuralHarness.swift)
         await undoSuite(a, session: s)                 // every command undone and redone (History/UndoSuiteHarness.swift)
         await newTools(a, session: s)                  // Magnetic Lasso, Single Row/Column, brush tips… (NewToolsHarness.swift)
         await artboardsAndSlices(a, session: s)        // artboards, slices, Save for Web (Artboards/ArtboardsHarness.swift)

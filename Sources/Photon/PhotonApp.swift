@@ -337,10 +337,7 @@ struct StudioCommands: Commands {
             WebMenu(model: model)                                      // in the Web module (Web/)
         }
         CommandMenu("Photo") {
-            Button("Edit in Compose") { DocumentSession.shared.editInPhotoshop(from: model) }   // switches mode with it open
-                .keyboardShortcut("e").disabled(model.source == nil)
-            Button("Edit in Other Application…") { model.editInOtherApplication() }.keyboardShortcut("e", modifiers: [.command, .option])
-                .disabled(model.current == nil)
+            EditInMenu(model: model)                                   // Edit in Compose, Edit In ▸ (Lightroom/ExternalEditing/)
             Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r").disabled(model.current == nil)
             Button("Enhance…") { model.openEnhance() }.keyboardShortcut("i", modifiers: [.control, .option]).disabled(model.current == nil)
             Menu("Photo Merge") { PhotoMergeMenu(model: model) }
@@ -679,6 +676,7 @@ enum Debug {
             await PeopleHarness.run(a, model: model)       // --lr-people-suite: Library ▸ People
             await TetherHarness.run(a, model: model)       // --lr-tether-suite: Tethered Capture and Auto Import
             await FolderSyncHarness.run(a, model: model)   // --lr-sync-suite: Sync Through a Folder
+            await ExternalEditHarness.run(a, model: model) // --lr-external-suite: Photo ▸ Edit In
             await LRMouseHarness.run(a, model: model)
             await PSHarness.run(a, library: model)
             await PerfHarness.run(a, model: model)             // --perf-* measurements (PerfHarness.swift)

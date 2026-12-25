@@ -135,6 +135,10 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `filter.adaptiveWideAngle` | `photon_doc_filter` | `adaptive-wide-angle`; its window's constraints: `line=`, `polygon=`, `removeline=`, `removepolygon=`, `constraints=none`, `move=` |
 | `filter.liquify` · Load Mesh… · Load Last Mesh · Save Mesh… · Mask All · Invert All · Reconstruct… · Restore All | `photon_doc_liquify` | |
 | `filter.last` · Edit Smart Filter… · Edit Smart Filter Blending Options… · Delete Smart Filter · Disable Smart Filter · Enable Smart Filter · Disable Smart Filters · Enable Smart Filters · Clear Smart Filters · Add Filter Mask · Delete Filter Mask · Disable Filter Mask · Enable Filter Mask · Invert Filter Mask · Update | `photon_doc_filter` | Update (a filter saved by an older Photon): `exact=on` |
+| Neural Filters… · Picture… · Stop | `photon_doc_neural` | The five outputs, and `update` for the double-click on its Smart Filter. `reference` or `reference_layer` is the Reference menu. A run is stopped with ⌃C |
+| Plug-ins… · Install Plug-in… · Remove | `photon_plugins` | Filter ▸ a plug-in is `photon_doc_filter` `add <identifier>`. Installing leaves it off, as in the app, unless `on` is given |
+| Turn On | `photon_plugins` | An Image Unit: `on <its identifier>`, which runs its program |
+| Update to % | `photon_doc_filter` | A plug-in's filter made with another version: `set <n> update=on` |
 
 ### Paths, guides, artboards, slices
 
@@ -243,6 +247,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Reset | `lens_blur` | the Lens Blur panel: Apply, Blur Amount, Bokeh, Boost; `focus` (Subject Focus, Point/Area Focus), `focal_range`, `brush` (Refine), `depth_out` (Visualize Depth); `install_depth_model` installs the model |
 | Capture Frame · Set Poster Frame · Reset Trim | `photon_video` | `trim` is the trim handles; its settings go through `set_settings` and the rest |
 | Edit in Compose | `photon_doc_new` | `from` |
+| Edit in %… · Edit in Other Application… · Edit | `photon_edit_in` | Makes the copy (or checks that the original may be edited) and returns its path; starts the program only with `open` |
+| Use Compose · Save as New Preset · Delete Preset | `photon_external_editors` | Settings ▸ External Editing: the editors on ⌘E and ⌥⌘E, and the presets |
 
 ### Develop
 
@@ -285,7 +291,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | App | Tool | Why |
 | --- | --- | --- |
 | Undo · Redo · Clear History · Clear History Above This Step · Clear All · Copy History Step Settings to Before · Cut | — | History lives in the open window. An agent's change is one undo step there; a snapshot keeps a version |
-| Edit in Other Application… · Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
+| Show in Finder · Open… · Open in Compose · Reopen “%” | — | Opens a window or another app; tools return the path |
 | Select All Photos · Select None · Previous Photo · Next Photo · Set Active Photo as Reference · Show All Photographs | — | What's highlighted in the window: each command names its photos |
 | Open in Develop · Open in the Library · Open in Loupe · Library Module · Develop Module · Map Module · Slideshow Module · Print Module · Develop · Grid · Loupe · Compare · Survey · People · Reference View · Left / Right · Top / Bottom · Split Screen · Before Only · Info 1 · Info 2 · Cycle · Show Info Overlay · Hide Info Overlay · Show Info · Show Loupe Grid · Hide Loupe Grid · Lights On · Lights Dim · Lights Off · Next Light Mode · Full Screen Preview · Next Screen Mode · Show Top Panel · Hide Top Panel · Toolbar · Zoom In · Zoom Out · Toggle Zoom · Fit on Screen · Fit Screen · 100% · Reset View · Reset View Rotation · Mask Overlay · Show Mask Overlay · Overlay Colour · Masks Panel · Show Pins · Hide Pins · Photos Shortcuts | — | How the window looks |
 | Hide Tethered Capture Window · Show Tethered Capture Window · Show Session Photos · Connection Help · Dismiss | — | The tether bar's own: `photon_tether` says the same things in its answer |

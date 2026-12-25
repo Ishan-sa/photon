@@ -329,7 +329,7 @@ extension PhotonDocument {
             if let m = l.mask { mask(m.mask) }
             for f in l.backgroundFills ?? [] { mask(f.area) }
             if let m = l.filterMask { mask(m.mask) }
-            for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) } }
+            for f in l.filters { if let m = f.displaceMap { s.insert(m.assetID) }; if let a = f.neural?.assetID { s.insert(a) } }
             switch l.content {
             case .image(let i):
                 s.insert(i.assetID)

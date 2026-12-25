@@ -118,6 +118,10 @@ public enum PhotoScanner {
     public static let rasterExtensions: Set<String> = ["jpg", "jpeg", "heic", "tif", "tiff", "png"]
     public static let rawExtensions: Set<String> = ["arw", "dng", "cr2", "cr3", "nef", "raf", "orf", "rw2"]
 
+    /// Photoshop files, listed like Lightroom Classic does (their flat picture shows). Never a RAW's partner:
+    /// one with its name was made from it.
+    public static let layeredExtensions: Set<String> = ["psd"]
+
     /// Which raster file pairs with a RAW, best first.
     static let companionPreference = ["jpg", "jpeg", "heic", "tif", "tiff", "png"]
 
@@ -146,7 +150,7 @@ public enum PhotoScanner {
                 if raws[key] == nil { raws[key] = url } else { rasters[key, default: []].append(url) }   // 2nd RAW stands alone
             } else if rasterExtensions.contains(ext) {
                 rasters[key, default: []].append(url)
-            } else if videoExtensions.contains(ext) {
+            } else if videoExtensions.contains(ext) || layeredExtensions.contains(ext) {
                 clips.append(url)               // never half of a pair, also with a photo's name (a Live Photo's)
             }
         }

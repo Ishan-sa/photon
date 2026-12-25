@@ -43,7 +43,7 @@ public struct PhotoRef: Sendable {
     /// The photo itself when this is a virtual copy.
     public var original: PhotoItem { PhotoItem(master: item.master, companion: item.companion) }
 
-    static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.rawExtensions.sorted() + PhotoScanner.videoExtensions.sorted()).joined(separator: ", ")
+    static let supported = (PhotoScanner.rasterExtensions.sorted() + PhotoScanner.layeredExtensions.sorted() + PhotoScanner.rawExtensions.sorted() + PhotoScanner.videoExtensions.sorted()).joined(separator: ", ")
 
     public func settings() throws -> EditSettings {
         let e = try Sidecar.loadOrXMP(for: id) ?? EditSettings()

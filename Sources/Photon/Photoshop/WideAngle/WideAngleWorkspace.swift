@@ -17,7 +17,7 @@ import SwiftUI
     private var quiet: Bool { CommandLine.arguments.contains("--harness") || AppDelegate.targetScreen != nil }
 
     static func canOpen(_ doc: DocumentModel?) -> Bool {
-        doc?.canAddSmartFilter == true && current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
+        doc?.canAddSmartFilter == true && current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen && !NeuralWorkspace.isOpen && SmartFilterDialog.current == nil && !SelectAndMask.isOpen
     }
 
     static func open(in doc: DocumentModel?) {

@@ -304,6 +304,20 @@ With **Path Selection** or **Direct Selection** (A), drag the × where the text 
 
 **Glyphs.** Window ▸ Glyphs shows everything in a font. Double-click one to put it in the text; select a character first and choose *Alternates for Selection* to see its other forms. The Character panel's bottom row turns on ligatures, swashes, fractions and the rest, dimmed when the font doesn't have them. A variable font gets a slider for each of its axes.
 
+## Other programs
+
+**Photo ▸ Edit In** hands a photo to another program, as in Lightroom Classic. ⌘E is *Edit in Compose*, Photon's own Photoshop side, and ⌥⌘E is the additional editor; the first time it asks which program that is. A dialog asks what to edit:
+
+- **Edit a Copy with Photon Adjustments** makes a flat TIFF, PSD or JPEG with your edits in it, called `<name>-Edit`.
+- **Edit a Copy** copies the file as it is. Your edits stay beside the copy in Photon, and the other program doesn't see them.
+- **Edit Original** opens the file itself, and what the program saves replaces it.
+
+A camera RAW is never handed over: it only goes as a copy with its adjustments. The copy gets the original's stars, flag, label and keywords, and with *Stack With Original* it goes on top of it in a stack. When the other program saves the file, the photo in Photon is shown again by itself, usually within a few seconds.
+
+**Settings ▸ External Editing** chooses both programs, the file's format, colour space, bit depth, resolution, compression and name, and keeps presets, which are listed in the Edit In menu. You can put another program on ⌘E there too; Edit in Compose then stays in the menu.
+
+PSD files are listed in Photos mode like any other photo, and Photon keeps your edits to them beside the file. PSBs aren't. Edit in Compose opens a PSD with its layers, unless you edited it in Photos mode: then it comes over flat, with those edits.
+
 ## Photoshop files
 
 A photo opened in Compose with **File ▸ Open…** keeps its own profile, mode and bit depth, as in Photoshop: an 8-bit sRGB JPEG is an RGB/8 document in sRGB, a grey file a Grayscale one. A RAW, and any photo sent over from Photos with ⌘E, gets the Color Space and Bit Depth in **Settings ▸ External Editing** (ProPhoto RGB and 16 bits to begin with, Lightroom's defaults).
@@ -434,6 +448,20 @@ Compose's **Image ▸ Adjustments** also has Shadows/Highlights (a smart filter,
 
 X held zooms in for placing a corner. OK writes into the active pixel layer; with an empty layer active the result goes there and the photo stays as it was. The planes are saved with the document.
 
+**Filter ▸ Neural Filters…** in Compose lists Photoshop's neural filters with a switch each, runs them on your Mac and sends nothing anywhere. Fit shows the whole layer; **100%** shows its own pixels, which is where to judge the filters that work on fine detail (drag to look around).
+
+| Filter | How Photon does it |
+| --- | --- |
+| Skin Smoothing | On the skin of the faces macOS finds. Eyes, brows, lips and hair stay as they are |
+| Harmonization, Color Transfer | From the tones and colors of a reference: another layer, or a picture. There is no network in them, and Harmonization adds no shadows |
+| Super Zoom | Enhance's Super Resolution model. Drag the frame to choose the part that fills the layer; with New Document as the output the whole layer is enlarged |
+| Depth Blur | Lens Blur's depth model. It keeps the subject sharp, or the distance you set |
+| JPEG Artifacts Removal | Enhance's Denoise model |
+| Photo Restoration | Brings back faded tones, fills thin scratches and specks, evens out color noise. Noise Reduction uses Enhance's Denoise model. It doesn't rebuild faces, and torn or missing parts are for the Remove tool |
+| Smart Portrait, Makeup Transfer, Landscape Mixer, Style Transfer, Colorize | Not yet. Each is listed with the model it would need, where that comes from, its license and its size |
+
+**Output** puts the result on the current layer, a new layer (only what changed), a new layer with a mask, a Smart Filter or a new document. A selection limits it. The Smart Filter keeps its settings and its result in the document, so it looks the same on a Mac without the models. When the layer's own pixels change afterwards, or a filter before it does, the result no longer fits: it stops showing, and a yellow sign beside it in Layers says so. Double-click it and choose OK to run it again.
+
 Mask sources:
 - brush strokes
 - linear and radial gradients
@@ -444,6 +472,61 @@ Mask sources:
 Each mask can be inverted and has a density setting. The **±** beside each part of a mask sets whether it adds, subtracts or intersects, or inverts that part.
 
 **Intersect Mask With** (right-click a mask or its pin, or **Select ▾**) keeps a mask only where a second one is too, as in Lightroom: the subject, but only on the left side of a gradient. It offers Select Subject, Sky, Background, People and Object, Brush, Linear and Radial Gradient, Color Range and Luminance Range. With the brush, all your strokes together are what the mask is kept within, until you pick a mask tool again.
+
+## Plug-ins
+
+Filter ▸ Plug-ins… lists the plug-ins you have. Install Plug-in… takes a plug-in's folder (or drop it on the list), and a newer version of one you have takes its place. A new one is off: tick it and it appears at the bottom of the Filter menu, with a dialog made from its settings and a live preview. It works as a Smart Filter, through a selection or a filter mask, and on masks and alpha channels, in RGB and Grayscale documents. The trash removes it.
+
+A document keeps the plug-in's name, version, settings and its last result. When the plug-in isn't there, is off or can't run, the document opens and shows that result, with a yellow sign beside the filter in Layers and a line that says which plug-in it needs. When another version is installed, the filter stays as it was until you click Update in its dialog, since a new version can look different.
+
+A plug-in is a folder with two files, and Photon does the running, so it can't read your files or use the network:
+
+```json
+{
+  "format": 1,
+  "identifier": "com.example.duotone",
+  "name": "Duotone",
+  "version": "1.2",
+  "kind": "filter",
+  "file": "duotone.metal",
+  "reach": 0,
+  "author": "A name",
+  "license": "MIT",
+  "description": "One line for the dialog.",
+  "parameters": [
+    { "key": "amount", "label": "Amount", "min": 0, "max": 100, "default": 80, "unit": "%" },
+    { "key": "pair", "label": "Colors", "choices": ["Blue and Cream", "Green and Pink"], "default": 0 },
+    { "key": "swap", "label": "Swap Colors", "toggle": true, "default": 0 }
+  ]
+}
+```
+
+With `"kind": "lut"` the file is a `.cube` table, and the dialog has an Amount. With `"kind": "filter"` it is one function in a small part of Metal's language, run for every pixel:
+
+```metal
+float4 filter() {
+    float4 c = pixel(0, 0);
+    float l = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+    float3 t = mix(float3(0.05, 0.12, 0.4), float3(1.0, 0.94, 0.8), l);
+    return float4(mix(c.rgb, t, amount / 100), c.a);
+}
+```
+
+- `pixel(x, y)` is the color `x` px to the right and `y` px down, at 100%, as red, green, blue (0 to 1) and opacity. It reaches as far as `reach` says, up to 256 px.
+- `position` and `size` are the pixel's place and the layer's size in px. `noise(x, y)` is a number from 0 to 1 that is the same for the same place.
+- Settings go by their keys: a number is a `float`, a choice an `int` counted from 0, a tick box a `bool`.
+- Types are `float`, `int`, `uint`, `bool` and their vectors and `float2x2` to `float4x4`; the usual maths functions are there. You can write functions of your own above `filter()`.
+- A loop is `for (int i = 0; i < 9; i++)` with fixed numbers. There are no pointers, arrays, includes or macros. A filter may read 1024 pixels for each one it makes, and one that is too much work is refused before it runs.
+
+Photon refuses a folder whose files are links or lie outside it, says what is wrong and on which line, and turns a plug-in off when its files change after you turned it on. `photon-cli plugins check <folder>` tries one without installing it.
+
+### Image Units and Photoshop plug-ins
+
+The same window lists the Image Units in the Image Units folder of `~/Library/Graphics` and `/Library/Graphics`. They are Core Image's own plug-ins, and each is a program somebody else made. Photon reads only their names until you turn one on, and says so before it does. From then on it runs in a separate process that can't write files, read your folders, use the network or start other programs. If it crashes or takes longer than 30 seconds, Photon says so and the layer keeps its last result. Its number settings become the dialog; its colors stay as its maker set them. A unit's filters can't be used when they need a second picture or make one from nothing, and macOS no longer makes filters of a unit that holds only kernels.
+
+macOS lets a copy of Photon signed for distribution load only programs signed by the same maker or by Apple, so other makers' units can't be turned on there. Photon says so when you try.
+
+Photoshop plug-ins (`.8bf`, `.plugin`) can't run in Photon: they talk to Photoshop through Adobe's own interface. The window names the ones on this Mac and says why. If the maker also has a standalone app, use it through [Photo ▸ Edit In](#other-programs).
 
 ## Remove and Generative Fill
 
@@ -507,7 +590,8 @@ It should reply with the image itself, or with JSON like `{ "image": "<base64>" 
 | ⌘C / ⌘V | Copy and paste settings (Develop and layers) |
 | ⌥⌘S | Sync this photo's settings to the selected photos |
 | ⌥⇧⌘A | Auto Sync on or off |
-| ⌘E | Export |
+| ⇧⌘E | Export |
+| ⌘E / ⌥⌘E | Edit in Compose / in another program |
 
 You can double-click any slider's name to reset it. The mouse works as in Lightroom Classic too: right-click menus on photos, panels, presets, history and curve points, ⌥ for "Reset Tone" and friends, ↑ / ↓ over a slider, scrubbing the numbers, the Targeted Adjustment Tool; `docs/photos-mode-interaction-audit.md` has the list.
 

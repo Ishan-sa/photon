@@ -207,7 +207,7 @@ import SwiftUI
         case "filter.adaptiveWideAngle": return Action(enabled: { WideAngleWorkspace.canOpen(doc) }) { _ in WideAngleWorkspace.open(in: doc) }
         case "filter.liquify": return Action(enabled: { LiquifyWorkspace.canOpen(doc) }) { _ in LiquifyWorkspace.open(in: doc) }
         case "filter.lensCorrection":
-            return Action(enabled: { doc?.canRunFilter(.lensCorrection) == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen && !WideAngleWorkspace.isOpen }) { _ in
+            return Action(enabled: { doc?.canRunFilter(.lensCorrection) == true && SmartFilterDialog.current == nil && LiquifyWorkspace.current == nil && !VanishingWorkspace.isOpen && !WideAngleWorkspace.isOpen && !NeuralWorkspace.isOpen }) { _ in
                 SmartFilterDialog.open(.lensCorrection, in: doc)
             }
         case "filter.vanishingPoint": return Action(enabled: { doc?.editsWholePicture == true && VanishingWorkspace.canOpen(doc) }) { _ in VanishingWorkspace.open(in: doc) }

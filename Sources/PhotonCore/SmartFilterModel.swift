@@ -47,6 +47,10 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
     case blurGallery
     // Filter ▸ Adaptive Wide Angle (its own window; the constraints are in `SmartFilter.wideAngle`, WideAngle.swift)
     case adaptiveWideAngle
+    // Filter ▸ <a plug-in's name> (which one, and its settings, are in `SmartFilter.plugIn`; Plugins/)
+    case plugIn
+    // Filter ▸ Neural Filters… (its filters and their result are in `SmartFilter.neural`; Neural/)
+    case neural
 
     public var label: String {
         switch self {
@@ -109,6 +113,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .shadowsHighlights: "Shadows/Highlights"
         case .blurGallery: "Blur Gallery"
         case .adaptiveWideAngle: "Adaptive Wide Angle"
+        case .plugIn: "Plug-in"
+        case .neural: "Neural Filters"
         }
     }
 
@@ -129,6 +135,8 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
         case .shadowsHighlights: "Adjustments"
         case .blurGallery: "Blur Gallery"
         case .adaptiveWideAngle: "Adaptive Wide Angle"
+        case .plugIn: "Plug-ins"
+        case .neural: "Neural Filters"
         }
     }
 
@@ -235,7 +243,7 @@ public enum SmartFilterKind: String, Codable, CaseIterable, Sendable {
             return [P("angle", "Angle", -360, 360, 135, unit: "°"),
                     P("height", "Height", 1, 100, 3, unit: "Pixels", px: true),
                     P("amount", "Amount", 1, 500, 100, unit: "%")]
-        case .findEdges, .liquify, .puppetWarp:
+        case .findEdges, .liquify, .puppetWarp, .plugIn, .neural:
             return []
         case .shadowsHighlights:
             return ShadowsHighlights.params
@@ -364,6 +372,10 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var shear: ShearCurve?
     /// The colour channels it was run on; nil = all. See ColorChannels.swift.
     public var channels: ColorChannels?
+    /// The plug-in it runs (nil for Photon's own filters). See Plugins/PlugInLibrary.swift.
+    public var plugIn: PlugInUse?
+    /// Neural Filters' settings and what they made (nil for other kinds). See Neural/NeuralOutput.swift.
+    public var neural: NeuralUse?
     /// Which way of working the filter was made with. Box Blur, Motion Blur and Mosaic measured
     /// their settings wrongly in version 1 (see ExactBlurs.swift); one saved then says nothing, and
     /// keeps looking as it did until it's updated.
@@ -395,25 +407,28 @@ public struct SmartFilter: Codable, Equatable, Hashable, Sendable, Identifiable 
         shear = kind == .shear ? (try? c.decodeIfPresent(ShearCurve.self, forKey: .shear)) ?? nil : nil
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
         channels = try? c.decodeIfPresent(ColorChannels.self, forKey: .channels)
+        plugIn = kind == .plugIn ? (try? c.decodeIfPresent(PlugInUse.self, forKey: .plugIn)) ?? nil : nil
+        neural = kind == .neural ? (try? c.decodeIfPresent(NeuralUse.self, forKey: .neural)) ?? nil : nil
         lensProfile = kind == .lensCorrection ? (try? c.decodeIfPresent(LensProfileCorrection.self, forKey: .lensProfile)) ?? nil : nil
     }
 
     /// A setting (the kind's default when absent), clamped to its range.
     public func value(_ key: String) -> Double {
-        guard let p = kind.param(key) else { return values[key] ?? 0 }
+        guard let p = param(key) else { return values[key] ?? 0 }
         return p.clamp(values[key] ?? p.defaultValue)
     }
 
     public subscript(_ key: String) -> Double {
         get { value(key) }
-        set { values[key] = kind.param(key)?.clamp(newValue) ?? newValue }
+        set { values[key] = param(key)?.clamp(newValue) ?? newValue }
     }
 
     /// "Radius: 4.0 Pixels" style summary for lists and the CLI.
     public var summary: String {
         if kind == .liquify { return liquify?.summary ?? "no distortion" }
         if kind == .puppetWarp { return puppet?.summary ?? "no pins" }
-        let s = kind.params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
+        if kind == .neural { return neural?.summary ?? "no filters" }
+        let s = params.map { "\($0.label): \($0.format(value($0.key)))" }.joined(separator: ", ")
         if kind == .blurGallery { return (blurGallery?.summary ?? "no pins") + ", " + s }
         if kind == .adaptiveWideAngle { return (wideAngle ?? WideAngle()).summary + ", " + s }
         if let p = lensProfile { return "Profile: \(p.displayName), " + s }
@@ -467,12 +482,12 @@ public enum SmartFilterParams {
                 f.enabled = try bool(v)
                 continue
             case "blend", "mode":
-                if key == "mode", f.kind.param("mode") != nil { break }     // Diffuse's and Extrude's own; blend= is the blend mode
+                if key == "mode", f.param("mode") != nil { break }     // Diffuse's and Extrude's own; blend= is the blend mode
                 guard let m = BlendMode.parse(v)
                 else { throw BadValue("“\(v)”: blend is one of \(BlendMode.allCases.map(\.rawValue).joined(separator: ", "))") }
                 f.blend = m
                 continue
-            case "exact":                                     // off: the look of a filter saved before the sizes were right
+            case "exact" where f.kind != .plugIn:                                     // off: the look of a filter saved before the sizes were right
                 f.version = try bool(v) ? SmartFilter.currentVersion : 1
                 continue
             case "opacity":
@@ -513,11 +528,11 @@ public enum SmartFilterParams {
                 continue
             default: break
             }
-            guard let p = f.kind.params.first(where: {
+            guard let p = f.params.first(where: {
                 $0.key == key || $0.label.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".", with: "") == key
-            }) ?? alias(key, f.kind) else {
-                let keys = f.kind.params.map(\.key).joined(separator: ", ")
-                throw BadValue("\(f.kind.label) has no “\(k)” (keys: \(keys.isEmpty ? "none" : keys), enabled, blend, opacity)")
+            }) ?? (f.kind == .plugIn ? nil : alias(key, f.kind)) else {
+                let keys = f.params.map(\.key).joined(separator: ", ")
+                throw BadValue("\(f.label) has no “\(k)” (keys: \(keys.isEmpty ? "none" : keys), enabled, blend, opacity)")
             }
             if p.isToggle { f[p.key] = try bool(v) ? 1 : 0; continue }
             if !p.choices.isEmpty {
@@ -560,12 +575,13 @@ public enum SmartFilterParams {
     /// Key → shown value, for lists.
     public static func describe(_ f: SmartFilter) -> [String: String] {
         var o: [String: String] = [:]
-        for p in f.kind.params { o[p.key] = p.format(f.value(p.key)) }
+        for p in f.params { o[p.key] = p.format(f.value(p.key)) }
         if f.kind.usesColors { o["foreground"] = SmartFilter.hex(f.foreground); o["background"] = SmartFilter.hex(f.background) }
         if f.kind.isRandom, f.kind != .addNoise { o["seed"] = String(f.seed) }
         if f.kind == .clouds { o["stark"] = (f.values["stark"] ?? 0) >= 0.5 ? "on" : "off" }
         if f.kind == .custom { o["matrix"] = f.weightsText }
         if f.kind == .shear { o["points"] = (f.shear ?? .straight).text }
+        if f.kind == .neural { o["neural"] = f.summary }
         if f.kind == .displace { o["map"] = f.displaceMap?.name ?? "none" }
         if f.kind == .blurGallery { for (k, v) in f.blurGallery?.words ?? [:] { o[k] = v } }
         if f.kind == .adaptiveWideAngle { for (k, v) in f.wideAngle?.words ?? [:] { o[k] = v } }

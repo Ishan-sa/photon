@@ -161,7 +161,8 @@ public final class Exporter: @unchecked Sendable {
     }
 
     /// The photo with its edits, at its size and in its format.
-    func make(_ job: ExportJob) -> Made {
+    /// `encode`: writes the picture some other way (Photo ▸ Edit In's files).
+    func make(_ job: ExportJob, encode: ((CGImage, [CFString: Any]) -> Data?)? = nil) -> Made {
         var result = ExportResult(name: job.item.displayName)
         do {
             let src = try SourceImage(url: job.item.master, isRAW: job.item.isRAW)
@@ -214,6 +215,7 @@ public final class Exporter: @unchecked Sendable {
             }
             guard let cg = draw(Int(target.width), Int(target.height)) else { throw SourceError.unreadable(job.item.master) }
             result.size = CGSize(width: cg.width, height: cg.height); result.quality = options.quality
+            if let encode { return Made(result: result, data: encode(cg, meta(result.size))) }
             return Made(result: result, data: ImageWriter.encode(cg, format: options.format, quality: options.quality, metadata: meta(result.size), gainMap: gain(cg.width, cg.height)))
         } catch {
             result.error = error.localizedDescription

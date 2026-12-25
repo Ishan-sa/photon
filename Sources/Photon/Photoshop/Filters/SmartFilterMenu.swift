@@ -10,7 +10,7 @@ struct SmartFilterMenuTop: View {
 
     var body: some View {
         let last = SmartFilterUI.shared.last
-        PSMenuItem(id: "filter.last", title: last.map { $0.kind.label })
+        PSMenuItem(id: "filter.last", title: last.map { $0.label })
         Divider()
         // Photoshop greys it out on a smart object; here it says why
         Button(doc?.activeIsSmartObject == true ? "Convert for Smart Filters (Already a Smart Object)" : "Convert for Smart Filters") {
@@ -32,5 +32,7 @@ struct SmartFilterMenuItems: View {
             .disabled(!ok)
             if title == "Blur" { BlurGalleryMenu(doc: doc) }                  // Filters/BlurGalleryWorkspace.swift
         }
+        Divider()
+        PlugInMenuItems(doc: doc)                                                  // PlugIns/PlugInUI.swift
     }
 }

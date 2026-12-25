@@ -56,6 +56,7 @@ private struct ExternalEditingSettings: View {
                 Text("The document Photos ▸ Edit in Compose makes: the photo, developed with its edits, in this profile at this depth. ProPhoto RGB at 16 bits keeps every colour the camera caught; 8 bits/component documents are smaller. Lightroom's defaults are ProPhoto RGB and 16 bits/component.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            ExternalEditorsSettings()                                  // Lightroom/ExternalEditing/
         }
         .formStyle(.grouped)
     }
