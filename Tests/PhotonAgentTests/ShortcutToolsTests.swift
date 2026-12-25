@@ -23,7 +23,7 @@ import Testing
         let all = try #require(r["shortcuts"]?.array)
         #expect(all.count > 100 && all.allSatisfy { $0["keys"]?.array?.isEmpty == false })
         let hits = try #require(try await call(["search": "flatten"])["shortcuts"]?.array)
-        #expect(hits.compactMap { $0["id"]?.string } == ["layer.flatten"])            // a search finds the ones without a key
+        #expect(hits.compactMap { $0["id"]?.string } == ["file.flattenEffects", "file.flattenMasks", "layer.flatten"])            // a search finds the ones without a key
         #expect(try await call(["search": "⇧⌘N"])["shortcuts"]?.array?.contains { $0["id"]?.string == "layer.newDialog" } == true)
         #expect(!FileManager.default.fileExists(atPath: PSShortcutStore.defaultFolder.path))   // looking writes nothing
     }

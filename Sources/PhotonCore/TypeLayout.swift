@@ -647,12 +647,18 @@ public final class TypeLayout: @unchecked Sendable {
     /// direction). nil: the lines stay where the layout has them.
     func lineSnap(_ m: CGAffineTransform) -> ((CGFloat) -> CGFloat)? {
         guard content.antiAlias == .sharp || content.antiAlias == .none, !vertical, along == nil, content.warp == nil,
-              Self.upright(m) else { return nil }
-        return { y in ((y * m.d + m.ty).rounded() - m.ty) / m.d }
+              let (k, t) = Self.down(m) else { return nil }
+        // halfway goes the way the lines run, so a turned or flipped canvas has them in the same places
+        return { y in let v = y * k + t; return ((k > 0 ? (v + 0.5).rounded(.down) : (v - 0.5).rounded(.up)) - t) / k }
     }
 
-    /// Neither turned, skewed nor flipped.
-    static func upright(_ m: CGAffineTransform) -> Bool { abs(m.b) < 1e-9 && abs(m.c) < 1e-9 && m.a > 1e-6 && m.d > 1e-6 }
+    /// Where a height in the content falls along the canvas axis the lines are stacked on: y × scale +
+    /// offset. nil: turned by other than quarter turns, or skewed.
+    static func down(_ m: CGAffineTransform) -> (scale: CGFloat, offset: CGFloat)? {
+        if abs(m.b) < 1e-9, abs(m.c) < 1e-9, abs(m.a) > 1e-6, abs(m.d) > 1e-6 { return (m.d, m.ty) }
+        if abs(m.a) < 1e-9, abs(m.d) < 1e-9, abs(m.b) > 1e-6, abs(m.c) > 1e-6 { return (m.c, m.tx) }
+        return nil
+    }
 
     /// Draws the visible lines into a y-up context whose user space is content px with
     /// y flipped: a content point (x, y) lands at (x, flipHeight − y). `placed`: content px to canvas px
