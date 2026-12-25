@@ -79,7 +79,7 @@ To run a debug build without installing, use `swift build` and then `.build/debu
 
 ## Drive it from a script or an AI agent
 
-Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 200 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
+Photon comes with `photon-cli`, whose commands print JSON, and `photon-mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server with 212 tools. Both use the same code as the app, and a photo open in Photon updates as they work.
 
 ```bash
 CLI=/Applications/Photon.app/Contents/MacOS/photon-cli

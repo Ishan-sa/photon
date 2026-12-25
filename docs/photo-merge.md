@@ -37,6 +37,10 @@ default of Auto Crop was not confirmed.
 From the command line and MCP: `photon-cli photo-merge hdr|pano|hdr-pano <photos…>` (`photon_photo_merge`)
 with every option, and `photo-merge-test-set` (`photon_photo_merge_test_set`) to make test sets.
 
+Compose has Photoshop's own: **File ▸ Automate ▸ Photomerge…**, **Edit ▸ Auto-Align Layers…** and **Auto-Blend
+Layers…**. They use this matching, camera model and seam search, and leave a document of masked layers instead of
+a DNG (`AutoAlign*.swift`, `AutoBlend*.swift`, `LoadStack.swift`, `PhotomergeLayers.swift` in `Sources/PhotonCore`; see the guide).
+
 ## The merged file
 
 A DNG 1.4 file:

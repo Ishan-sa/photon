@@ -79,12 +79,12 @@ public enum PSCommandTable {
         .menu("Automate", [
             p("file.batch", "Batch…"), p("file.pdfPresentation", "PDF Presentation…"), p("file.cropAndStraighten", "Crop and Straighten Photos"), p("file.contactSheet", "Contact Sheet II…"),
             p("file.conditionalMode", "Conditional Mode Change…"), p("file.fitImage", "Fit Image…"), p("file.lensCorrectionBatch", "Lens Correction…"),
-            p("file.mergeToHDRPro", "Merge to HDR Pro…"),
+            p("file.mergeToHDRPro", "Merge to HDR Pro…"), p("file.photomerge", "Photomerge…"),
         ]),
         .menu("Scripts", [
             p("file.imageProcessor", "Image Processor…"),
             p("file.deleteEmptyLayers", "Delete All Empty Layers"), p("file.flattenEffects", "Flatten All Layer Effects"), p("file.flattenMasks", "Flatten All Masks"),
-            p("file.statistics", "Statistics…"),
+            p("file.loadFilesIntoStack", "Load Files into Stack…"), p("file.statistics", "Statistics…"),
         ]),
         k("file.print"),
     ]
@@ -101,6 +101,7 @@ public enum PSCommandTable {
             p("transform.perspective", "Perspective"), p("transform.warp", "Warp"), p("transform.rotate180", "Rotate 180°"), p("transform.rotateCW", "Rotate 90° Clockwise"),
             p("transform.rotateCCW", "Rotate 90° Counter Clockwise"), p("transform.flipH", "Flip Horizontal"), p("transform.flipV", "Flip Vertical"),
         ]),
+        p("edit.autoAlign", "Auto-Align Layers…"), p("edit.autoBlend", "Auto-Blend Layers…"),
         k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
     ]
 

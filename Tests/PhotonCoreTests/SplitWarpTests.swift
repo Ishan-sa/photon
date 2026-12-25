@@ -108,4 +108,15 @@ struct SplitWarpTests {
         let q = t.toCanvas(CGPoint(x: 37, y: 41), content: CGSize(width: 100, height: 100))
         #expect(close(space.normalised(q), CGPoint(x: 0.37, y: 0.41), 1e-5))
     }
+
+    /// A mask drawn on the canvas and taken into a split-warped layer: each patch reads its own part.
+    @Test func aCanvasMaskIsReadThroughEveryPatch() {
+        let size = CGSize(width: 300, height: 60), rect = CGRect(origin: .zero, size: size)
+        let ramp = PanoMerge.maskImage((0..<(300 * 60)).map { Float($0 % 300) / 300 }, w: 300, h: 60, to: size)
+        let out = MergePixels(DocPatchWarp.pull(ramp, mesh: WarpMesh.grid(columns: 3, rows: 2).scaled(to: size), destToUV: CGAffineTransform(scaleX: 1 / 300, y: 1 / 60),
+                                                contentToSource: .identity, extent: rect))
+        var worst: Float = 0
+        for y in 2..<58 { for x in 2..<298 { worst = max(worst, abs(out.px[(y * 300 + x) * 4] - Float(x) / 300)) } }
+        #expect(worst < 1.5 / 300, "\(worst * 300) px off")
+    }
 }

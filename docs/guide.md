@@ -708,6 +708,34 @@ A custom server receives `POST` JSON in this form:
 
 It should reply with the image itself, or with JSON like `{ "image": "<base64>" }`. For Generate Image there's no picture to send: it gets `{ "prompt": "…", "width": 1360, "height": 768 }`. For several variations it's asked several times.
 
+## Aligning and blending layers
+
+In Compose, select two or more layers with pictures of the same thing (pixel layers or smart objects).
+
+**Edit ▸ Auto-Align Layers…** moves them so that what they have in common lies on top of itself, to a fraction of a pixel. They should overlap by about 40%. *Projection* says what may happen to them:
+
+- **Auto** uses Perspective, or Cylindrical when the layers show a very wide view.
+- **Perspective** stretches and skews. One layer is the reference and stays as it is.
+- **Cylindrical** and **Spherical** bend every layer as if on the inside of a cylinder or a sphere, for wide panoramas and for those of several rows.
+- **Collage** moves, turns and resizes. **Reposition** only moves, by whole pixels, so nothing is resampled.
+
+The reference is the layer whose position is locked, or else the one with most in common with the others. The canvas grows to hold them all, and a Background becomes a layer. No pixel is changed: what Auto-Align does is a Free Transform or a Warp you can carry on with. A layer with nothing in common with the rest stays where it was, and Photon names it. Photoshop's Lens Correction boxes (Vignette Removal and Geometric Distortion) aren't there: Lens Corrections in Photos does both, before the photos come in.
+
+**Edit ▸ Auto-Blend Layers…** gives each layer a mask that shows it where it is the best of them:
+
+- **Panorama** hides the edges between pictures that overlap.
+- **Stack Images** shows the sharpest layer at each place. That is focus stacking.
+
+**Seamless Tones and Colors** evens out the layers' brightness and colour. This changes pixels, and a smart object it changes becomes a pixel layer; layers that already match keep theirs. **Content Aware Fill Transparent Areas** adds a merged layer on top with the canvas's empty edges filled, and leaves the filled part selected. The masks are ordinary ones: paint on them, or delete them.
+
+Both work on RGB and Grayscale documents of 8 or 16 bits.
+
+**File ▸ Scripts ▸ Load Files into Stack…** opens photos, documents or a folder of them as one document with a layer per file, the first on top, each named after its file. Photos come in with their edits. *Attempt to Automatically Align Source Images* runs Auto-Align on them, and *Create Smart Object after Loading Layers* puts them all in one smart object. For a focus stack, load the photos with aligning on, then use Auto-Blend Layers with Stack Images.
+
+**File ▸ Automate ▸ Photomerge…** does it all in one go: choose a layout and the photos, and the panorama opens as a new document with a masked layer per photo. *Blend Images Together* is Auto-Blend's Panorama with Seamless Tones and Colors. A photo that doesn't belong is kept as a hidden layer. **Photo ▸ Photo Merge ▸ Panorama…** in Photos makes one DNG instead.
+
+On the command line: `doc auto-align`, `doc auto-blend`, `doc load-stack` and `doc photomerge`.
+
 ## Other keys
 
 | Key | What it does |

@@ -68,6 +68,8 @@ import SwiftUI
             guard let s = LayerScript(rawValue: String(id.dropFirst(5))) else { return nil }
             return Action(enabled: { doc?.canRun(s) == true }, run: d { $0.run(s) })
         case "file.statistics": return Action { _ in StatisticsDialog.present() }
+        case "file.photomerge": return Action(enabled: { !PSDialog.isOpen }) { _ in PhotomergeDialog.present() }
+        case "file.loadFilesIntoStack": return Action(enabled: { !PSDialog.isOpen }) { _ in LoadStackDialog.present() }
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":
@@ -77,6 +79,8 @@ import SwiftUI
             return Action(enabled: { !PSDialog.isOpen && doc.map { $0.editsWholePicture && GenerativeDocument.refusal($0.canvas) == nil } != false }) { _ in GenerateImageDialog.present(doc) }
         case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
         case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
+        case "edit.autoAlign": return Action(enabled: { AutoAlignModel.canRun(doc) }, run: d { AutoAlignDialog.present($0) })
+        case "edit.autoBlend": return Action(enabled: { AutoBlendModel.canRun(doc) }, run: d { AutoBlendDialog.present($0) })
         case "edit.defineBrush": return on { DefineBrushDialog.run($0) }
         case "edit.definePattern": return on { DefinePatternDialog.run($0) }
         case "edit.defineShape": return Action(enabled: { doc?.canDefineCustomShape == true }) { _ in DefineCustomShapeDialog.run(doc) }

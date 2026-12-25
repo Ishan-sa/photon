@@ -233,7 +233,8 @@ enum DocPatchWarp {
         args += controlArgs(W)
         args += rows(P)
         let roi = img.extent.isInfinite ? extent.insetBy(dx: -1e5, dy: -1e5) : img.extent
-        return kernel("docPatchPull").apply(extent: extent, roiCallback: { _, _ in roi }, arguments: args)?.cropped(to: extent) ?? CIImage.empty()
+        // a pixel over, so that the crop is a real one: a kernel's own extent alone lets its edge run on over what is beside it
+        return kernel("docPatchPull").apply(extent: extent.insetBy(dx: -1, dy: -1), roiCallback: { _, _ in roi }, arguments: args)?.cropped(to: extent) ?? CIImage.empty()
     }
 
     /// Output px per content px of `P` near `p` (geometric mean).

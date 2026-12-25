@@ -33,6 +33,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Lens Correction… | `photon_doc_lens_correction` | File ▸ Automate's, on files; the filter of that name is `photon_doc_filter` |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
+| Photomerge… | `photon_doc_photomerge` | |
+| Load Files into Stack… | `photon_doc_load_stack` | `align` and `smart_object` are the dialog's two boxes |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
 | Insert Stop… · Delete Action · Delete Step · Duplicate · Rename… · Move Up · Move Down · Reset Actions | `photon_doc_action` | `show`, then `save` the changed steps, or `delete` |
 
@@ -51,6 +53,8 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Generate · Generate Similar | `photon_doc_variations` | A Generative Layer's Properties: `list`, `select`, `delete`, `generate`, `similar`. In the dialogs, Generate is `photon_doc_generative_fill`, `photon_doc_generate_image` or `photon_doc_crop` |
 | `edit.contentAwareScale` | `photon_doc_content_aware_scale` | |
 | Puppet Warp · `edit.puppetWarp` | `photon_doc_puppet_warp` | |
+| Auto-Align Layers… | `photon_doc_auto_align` | `reference` names the layer that stays, without locking it |
+| Auto-Blend Layers… | `photon_doc_auto_blend` | |
 | Define Pattern… | `photon_doc_patterns` | `define` |
 | Define Custom Shape… | `photon_doc_define_shape` | |
 | `edit.freeTransform` · `transform.free` · `transform.scale` · `transform.rotate` · Scale · Rotate | `photon_doc_set` | `transform.x`, `.scaleX`, `.rotation`…; an alpha channel: `photon_doc_channels` `transform` |

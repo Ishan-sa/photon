@@ -73,6 +73,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.lensCorrectionBatch")
                 Divider()
                 PSMenuItem(id: "file.mergeToHDRPro")
+                PSMenuItem(id: "file.photomerge")
             }
             Menu("Scripts") {                                                           // Scripts/
                 PSMenuItem(id: "file.imageProcessor")
@@ -81,6 +82,7 @@ struct PSCommands: Commands {
                 PSMenuItem(id: "file.flattenEffects")
                 PSMenuItem(id: "file.flattenMasks")
                 Divider()
+                PSMenuItem(id: "file.loadFilesIntoStack")
                 PSMenuItem(id: "file.statistics")
             }
         }
@@ -142,6 +144,7 @@ struct PSCommands: Commands {
                 PSMenuItems(["transform.flipH", "transform.flipV"])
             }
             .disabled(doc == nil)
+            PSMenuItems(["edit.autoAlign", "edit.autoBlend"])      // Automate/
             Divider()
             // pixels & colour agent: Edit ▸ Assign Profile… / Convert to Profile…
             PSMenuItem(id: "edit.colorSettings")

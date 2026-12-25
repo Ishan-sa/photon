@@ -58,7 +58,7 @@ import PhotonCore
 
         // the menus
         let scripts = titles("File", "Scripts"), automate = titles("File", "Automate")
-        check("File ▸ Scripts", scripts == ["Image Processor…", "Delete All Empty Layers", "Flatten All Layer Effects", "Flatten All Masks", "Statistics…"], "\(scripts)")
+        check("File ▸ Scripts", scripts == ["Image Processor…", "Delete All Empty Layers", "Flatten All Layer Effects", "Flatten All Masks", "Load Files into Stack…", "Statistics…"], "\(scripts)")
         check("File ▸ Automate", ["PDF Presentation…", "Conditional Mode Change…", "Fit Image…", "Lens Correction…"].allSatisfy(automate.contains), "\(automate)")
         let modes = titles("Layer", "Smart Objects", "Stack Mode")
         check("Stack Mode's twelve", modes == ["None"] + StackMode.allCases.map(\.label), "\(modes)")
