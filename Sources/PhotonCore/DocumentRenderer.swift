@@ -65,6 +65,10 @@ public final class DocumentRenderer: @unchecked Sendable {
             pass = DocumentRenderPass(self, doc, scale: k, prefixCache: false)
             guard let c = pass.content(l) else { return nil }
             img = c.placed
+        case .image where l.backgroundFills != nil, .paint where l.backgroundFills != nil:
+            pass = DocumentRenderPass(self, doc, scale: min(1, maxEdge / CGFloat(max(doc.canvas.width, doc.canvas.height))), prefixCache: false)
+            guard let c = pass.content(l) else { return nil }
+            img = c.placed
         default:
             let size = Self.contentSize(of: l, in: doc)
             pass = DocumentRenderPass(self, doc, scale: 1, prefixCache: false)
@@ -139,7 +143,8 @@ public final class DocumentRenderer: @unchecked Sendable {
     /// The canvas-space bounds of a layer's content (nil for full-canvas kinds).
     public static func bounds(of l: DocLayer, in doc: PhotonDocument) -> CGRect? {
         guard let t = l.content.transform else { return nil }
-        return t.bounds(content: contentSize(of: l, in: doc))
+        let b = t.bounds(content: contentSize(of: l, in: doc))
+        return l.backgroundFills == nil ? b : b.union(doc.canvasRect)
     }
 
     /// Raster px per content px for type: quarter-octave steps up to 8× (so scaled-up text is
@@ -879,7 +884,7 @@ final class DocumentRenderPass {
             guard let t = l.content.placement,
                   var ras = raster(l, need: s * Self.placementScale(t, content: DocumentRenderer.contentSize(of: l, in: doc))) else { return nil }
             ras.transform = t   // with Warp Text
-            return placed(ras)
+            return filled(l, placed(ras))
         }
     }
 

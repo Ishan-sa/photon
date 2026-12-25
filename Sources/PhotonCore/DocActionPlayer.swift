@@ -151,8 +151,10 @@ public enum DocActionPlayer {
             ctx.doc = DocumentOps.resizeImage(ctx.doc, width: width, height: height)
             if let ppi { ctx.doc.canvas.ppi = ppi }
 
-        case .canvasSize(let w, let h, let anchor):
-            ctx.doc = DocumentOps.resizeCanvas(ctx.doc, width: max(1, w), height: max(1, h), anchor: anchor)
+        case .canvasSize(let w, let h, let anchor, let color):
+            let m = DocumentOps.canvasSizeRemap(ctx.doc, width: max(1, w), height: max(1, h), anchor: anchor)
+            ctx.doc = m.apply(to: ctx.doc)
+            if let color { try DocumentLayerOps.extendBackground(in: &ctx.doc, after: m, color: color, renderer: ctx.renderer) }
 
         case .rotateCanvas(let q, let fh, let fv):
             ctx.doc = DocumentOps.rotateCanvas(ctx.doc, quarterTurns: q, flipHorizontal: fh, flipVertical: fv)

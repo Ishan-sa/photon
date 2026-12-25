@@ -196,6 +196,9 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
     public var clipped = false
     /// Photoshop's locked Background layer: no transparency, no moving, always at the bottom.
     public var isBackground = false
+    /// Colour over a Background that is a photo: holes cut in it, the canvas grown round it (canvas-normalised areas, in
+    /// order; BackgroundPixels.swift). nil = none.
+    public var backgroundFills: [PaintFill]?
     public var mask: LayerMask?
     public var vectorMask: VectorMask? { didSet { if vectorMask == nil { frame = nil } } }
     /// Set on a frame, whose outline is the vector mask (LayerFrames.swift).
@@ -236,6 +239,7 @@ public struct DocLayer: Codable, Equatable, Sendable, Identifiable {
         colorLabel = (try? c.decodeIfPresent(LayerColorLabel.self, forKey: .colorLabel)) ?? .none
         clipped = (try? c.decodeIfPresent(Bool.self, forKey: .clipped)) ?? false
         isBackground = (try? c.decodeIfPresent(Bool.self, forKey: .isBackground)) ?? false
+        backgroundFills = try? c.decodeIfPresent([PaintFill].self, forKey: .backgroundFills)
         mask = try? c.decodeIfPresent(LayerMask.self, forKey: .mask)
         vectorMask = try? c.decodeIfPresent(VectorMask.self, forKey: .vectorMask)
         frame = try? c.decodeIfPresent(LayerFrame.self, forKey: .frame)

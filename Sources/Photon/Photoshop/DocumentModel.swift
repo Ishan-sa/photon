@@ -236,6 +236,10 @@ final class DocumentModel: Identifiable {
         let l = label ?? gestureLabel ?? "Edit"
         gestureLabel = nil
         if start != document {
+            if document.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) {        // the Background made a layer
+                var d = document
+                do { try DocumentLayerOps.settleBackgroundFills(in: &d, renderer: renderer); document = d } catch { DocumentSession.shared.alert = error.localizedDescription }
+            }
             if !document.comps.isEmpty { var d = document; d.followComps(from: start); if d != document { document = d } }
             push(label: l, before: start, selection: gestureSelection)
             Self.stepObserver?(self, l, start, document, gestureActive)

@@ -228,6 +228,7 @@ extension CanvasRemap {
         }
         // Linked masks of placed layers live in the layer's space; the rest are canvas space.
         if let m = l.mask, !(hasPlacement && m.linked) { l.mask = apply(to: m) }
+        l.backgroundFills = l.backgroundFills?.map { var f = $0; f.area = apply(to: f.area); return f }
         if let m = l.filterMask, !(hasPlacement && m.linked) { l.filterMask = apply(to: m) }
         if var v = l.vectorMask, !(hasPlacement && v.linked) { v.path = v.path.applying(map); l.vectorMask = v }
         return l
@@ -259,7 +260,10 @@ extension PhotonDocument {
     /// Where a layer sits on the canvas (axis-aligned), from its transform; a group is the union
     /// of its children. nil for full-canvas kinds (adjustment, fill) and empty groups.
     public func bounds(of layer: DocLayer) -> CGRect? {
-        if let t = layer.content.placement { return t.bounds(content: DocumentRenderer.contentSize(of: layer, in: self)) }
+        if let t = layer.content.placement {
+            let b = t.bounds(content: DocumentRenderer.contentSize(of: layer, in: self))
+            return layer.backgroundFills == nil ? b : b.union(canvasRect)
+        }
         if layer.isGroup {
             return layer.children.compactMap { bounds(of: $0) }.reduce(nil) { acc, b in acc.map { $0.union(b) } ?? b }
         }

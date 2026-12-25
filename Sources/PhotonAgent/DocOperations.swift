@@ -39,6 +39,7 @@ public enum DocOperations {
     static func save(_ d: Doc) throws {
         var d = d
         try DocChannelTools.putMasksBack(in: &d)
+        if d.doc.allLayers.contains(where: { $0.backgroundFills != nil && !$0.isBackground }) { try DocumentLayerOps.settleBackgroundFills(in: &d.doc, renderer: DocumentRenderer(package: d.package)) }
         if let o = d.opened { d.doc.followComps(from: o) }
         let preview = preview(d.package, d.doc, maxEdge: previewEdge, flatten: true)
         try FileLock.hold(d.package.documentURL) {
@@ -1153,6 +1154,7 @@ public enum DocOperations {
         let action = try a.string("action")
         var d = try open(a)
         let before = d.doc.canvas
+        let grown = try a.optString("color").map(color) ?? .white            // the Background's new area
         switch action.replacingOccurrences(of: "-", with: "_") {
         case "canvas_size":
             let w = try a.optInt("width") ?? before.width, h = try a.optInt("height") ?? before.height
@@ -1161,7 +1163,9 @@ public enum DocOperations {
             guard let anchor = CanvasAnchor(rawValue: name) ?? CanvasAnchor.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased().replacingOccurrences(of: "-", with: "") }) else {
                 throw AgentError.badArgument("“anchor” is one of \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
-            d.doc = DocumentOps.resizeCanvas(d.doc, width: w, height: h, anchor: anchor)
+            let m = DocumentOps.canvasSizeRemap(d.doc, width: w, height: h, anchor: anchor)
+            d.doc = m.apply(to: d.doc)
+            try DocumentLayerOps.extendBackground(in: &d.doc, after: m, color: grown, renderer: DocumentRenderer(package: d.package))
         case "image_size":
             var w = try a.optInt("width"), h = try a.optInt("height")
             if let p = try a.optDouble("percent") {
@@ -1193,7 +1197,9 @@ public enum DocOperations {
                 // Image Rotation ▸ Arbitrary
                 guard let deg = Double(dir), deg.isFinite else { throw AgentError.badArgument("“direction” is cw, ccw, 180, flip-h, flip-v or degrees clockwise, such as -2.5.") }
                 try Operations.checkRange("direction", deg, -360...360)
-                d.doc = DocumentOps.arbitraryRotateRemap(d.doc, degrees: deg).apply(to: d.doc)
+                let m = DocumentOps.arbitraryRotateRemap(d.doc, degrees: deg)
+                d.doc = m.apply(to: d.doc)
+                try DocumentLayerOps.extendBackground(in: &d.doc, after: m, color: grown, renderer: DocumentRenderer(package: d.package))
             }
         default:
             throw AgentError.badArgument("“action” is canvas_size, image_size or rotate.")

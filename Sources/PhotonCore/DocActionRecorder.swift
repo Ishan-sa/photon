@@ -76,6 +76,31 @@ public struct DocActionRecorder: Sendable {
         candidates += [(1, false, false), (2, false, false), (3, false, false), (0, true, false), (0, false, true)]
             .map { .rotateCanvas(quarterTurns: $0.0, flipHorizontal: $0.1, flipVertical: $0.2) }
         for c in candidates where reproduces([c], before: b, after: a, active: nil) { return [c] }
+        // Canvas Size with a colour round the Background: the same apart from the Background's pixels
+        guard let color = extensionColor(before: b, after: a) else { return nil }
+        func bare(_ d: PhotonDocument) -> PhotonDocument { var d = d; d.layers[0].backgroundFills = nil; d.layers[0].content = .fill(FillContent(.solid(.black))); return d }
+        for anchor in CanvasAnchor.allCases {
+            // the area it filled tells the anchor, also with nothing but a Background
+            let grown = DocumentLayerOps.extensionFills(DocumentOps.canvasSizeRemap(b, width: W, height: H, anchor: anchor), color: color)
+            guard let grown, grown == added(a), reproduces([.canvasSize(width: W, height: H, anchor: anchor)], before: bare(b), after: bare(a), active: nil) else { continue }
+            return [.canvasSize(width: W, height: H, anchor: anchor, color: color)]
+        }
+        return nil
+    }
+
+    /// The last two fills of the Background: what its new area took, if it took any.
+    private static func added(_ d: PhotonDocument) -> [PaintFill] {
+        guard let l = d.layers.first else { return [] }
+        if let f = l.backgroundFills { return Array(f.suffix(2)) }
+        guard case .paint(let p) = l.content else { return [] }
+        return p.items.suffix(2).compactMap { if case .fill(let f) = $0 { return f }; return nil }
+    }
+
+    /// The colour the Background's new area took (`DocumentLayerOps.extendBackground`).
+    private static func extensionColor(before b: PhotonDocument, after a: PhotonDocument) -> RGB? {
+        guard let x = b.layers.first, let y = a.layers.first, x.id == y.id, x.isBackground, y.isBackground else { return nil }
+        if let f = y.backgroundFills, f.count > (x.backgroundFills?.count ?? 0) { return f.last?.color }
+        if case .paint(let p) = y.content, x.content != y.content, case .fill(let f)? = p.items.last { return f.color }
         return nil
     }
 

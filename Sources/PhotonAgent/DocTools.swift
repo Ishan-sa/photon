@@ -134,6 +134,7 @@ enum DocTools {
                 "doc": doc, "action": prop("string", "canvas_size, image_size or rotate.", ["enum": ["canvas_size", "image_size", "rotate"]]),
                 "width": prop("integer", "px."), "height": prop("integer", "px."), "percent": prop("number", "image_size: scale, percent."),
                 "ppi": prop("number", "image_size: the resolution, 1–10000."),
+                "color": prop("string", "canvas_size and rotate by degrees: Canvas extension color, what the Background takes where the canvas grows past it, #rrggbb (default white). Other layers are see-through there."),
                 "anchor": prop("string", "canvas_size: \(CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")).", ["enum": .array(CanvasAnchor.allCases.map { .string($0.rawValue) })]),
                 "direction": prop(["string", "number"], "rotate: cw, ccw, 180, flip-h, flip-v, or degrees clockwise (−360…360): the canvas grows to hold the picture."),
              ], required: ["doc", "action"], positionals: ["doc", "action"], aliases: [:], run: DocOperations.canvas),
@@ -215,7 +216,8 @@ enum DocTools {
         Tool(name: "doc_canvas_size", command: "doc canvas-size",
              summary: "Canvas Size: new --width/--height in px; layers stay put relative to --anchor (default center).",
              properties: ["doc": doc, "width": prop("integer", "px."), "height": prop("integer", "px."),
-                          "anchor": prop("string", CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", "))],
+                          "anchor": prop("string", CanvasAnchor.allCases.map(\.rawValue).joined(separator: ", ")),
+                          "color": prop("string", "Canvas extension color: what the Background takes in the new area, #rrggbb (default white). Other layers are see-through there.")],
              required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("canvas_size", $0)) }),
         Tool(name: "doc_image_size", command: "doc image-size",
              summary: "Image Size: scales the canvas and every layer to --width and/or --height (one keeps the aspect ratio) or --percent.",
@@ -223,7 +225,8 @@ enum DocTools {
              required: ["doc"], positionals: ["doc"], aliases: [:], run: { try DocOperations.canvas(action("image_size", $0)) }),
         Tool(name: "doc_rotate", command: "doc rotate",
              summary: "Image Rotation: cw, ccw, 180, flip-h, flip-v, or degrees clockwise (Arbitrary: the canvas grows to hold the picture).",
-             properties: ["doc": doc, "direction": prop(["string", "number"], "cw, ccw, 180, flip-h, flip-v or degrees, such as -2.5.")],
+             properties: ["doc": doc, "direction": prop(["string", "number"], "cw, ccw, 180, flip-h, flip-v or degrees, such as -2.5."),
+                          "color": prop("string", "By degrees: what the Background takes in the corners, #rrggbb (default white).")],
              required: ["doc", "direction"], positionals: ["doc", "direction"], aliases: [:], run: { try DocOperations.canvas(action("rotate", $0)) }),
     ]
 

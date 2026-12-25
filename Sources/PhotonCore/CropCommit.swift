@@ -13,9 +13,12 @@ public struct CropCommit: Sendable {
     public var fill: CropFill
     /// Generative Expand's engine, prompt and count.
     public var generative: GenerativeRequest?
+    /// What the Background takes where the box reaches past the picture, with Fill on Background (nil: nothing).
+    public var background: RGB?
 
     public init(rect: CGRect, angle: Double = 0, spec: CropSpec = CropSpec(), deletePixels: Bool = false, fill: CropFill = .background,
-                generative: GenerativeRequest? = nil) {
+                generative: GenerativeRequest? = nil, background: RGB? = nil) {
+        self.background = background
         self.rect = rect; self.angle = angle; self.spec = spec; self.deletePixels = deletePixels; self.fill = fill; self.generative = generative
     }
 
@@ -33,9 +36,10 @@ public struct CropCommit: Sendable {
     public var isSlow: Bool { deletePixels || fill.fills }
 
     /// The crop and its new size, no pixels touched.
-    public func geometry(_ doc: PhotonDocument) -> Result {
+    public func geometry(_ doc: PhotonDocument, renderer: DocumentRenderer? = nil) -> Result {
         let remap = DocumentOps.cropRemap(doc, to: rect, angle: angle)
         var d = remap.apply(to: doc)
+        if fill == .background, let background { try? DocumentLayerOps.extendBackground(in: &d, after: remap, color: background, renderer: renderer) }
         let out = spec.output(boxWidth: Double(rect.standardized.width), boxHeight: Double(rect.standardized.height), ppi: doc.canvas.ppi)
         if spec.mode == .size, !spec.isEmpty {
             d = DocumentOps.resizeImage(d, width: out.width, height: out.height)
@@ -45,7 +49,7 @@ public struct CropCommit: Sendable {
     }
 
     public func apply(to doc: PhotonDocument, renderer: DocumentRenderer) async throws -> Result {
-        var r = geometry(doc)
+        var r = geometry(doc, renderer: renderer)
         if fill == .contentAware, let hole = try Self.empty(after: r.remap, in: r.doc, renderer: renderer) {
             let fmt = r.doc.canvas.pixelFormat, settings = ContentAwareFillSettings()
             let comp = ContentAwareDocument.composite(r.doc, upTo: nil, renderer: renderer)

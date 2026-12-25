@@ -176,9 +176,9 @@ enum DocActionTools {
             guard let wd = int(0) else { throw AgentError.badArgument("image-size <width> [height] [ppi=…]") }
             return .imageSize(width: wd, height: int(1), ppi: kv(rest)["ppi"].flatMap(Double.init))
         case "canvas-size":
-            guard let wd = int(0), let h = int(1) else { throw AgentError.badArgument("canvas-size <w> <h> [anchor]") }
+            guard let wd = int(0), let h = int(1) else { throw AgentError.badArgument("canvas-size <w> <h> [anchor] [color=#rrggbb]") }
             let anchor = rest.count > 2 ? CanvasAnchor(rawValue: rest[2]) ?? .center : .center
-            return .canvasSize(width: wd, height: h, anchor: anchor)
+            return .canvasSize(width: wd, height: h, anchor: anchor, color: try kv(rest)["color"].map { try DocOperations.color($0) })
         case "rotate":
             let d = int(0) ?? 90
             return .rotateCanvas(quarterTurns: ((d / 90) % 4 + 4) % 4, flipHorizontal: false, flipVertical: false)

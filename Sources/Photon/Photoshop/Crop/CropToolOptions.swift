@@ -221,13 +221,13 @@ extension DocumentModel {
         guard isCropping, !CropToolOptions.shared.working else { return }
         let b = cropBox, s = CropToolOptions.shared.settings, before = document
         guard abs(b.width) >= 1, abs(b.height) >= 1 else { return }
-        var c = CropCommit(rect: b.uprightRect, angle: b.rotation, spec: s.spec, deletePixels: s.deletePixels, fill: s.fill)
+        var c = CropCommit(rect: b.uprightRect, angle: b.rotation, spec: s.spec, deletePixels: s.deletePixels, fill: s.fill, background: DocumentSession.shared.background)
         if s.fill == .generativeExpand {
             // past the picture: the dialog asks, and nothing is made before its Generate. On it: an ordinary crop
             if !CropBoxGeometry.isInside(b, document.canvasRect) { GenerativeFillDialog.presentExpand(self); return }
             c.fill = .background
         }
-        guard c.isSlow else { land(c.geometry(before)); return }
+        guard c.isSlow else { land(c.geometry(before, renderer: renderer)); return }
         let renderer = renderer, ui = ContentAwareUI.shared
         CropToolOptions.shared.working = true
         ui.busy = "Cropping…"

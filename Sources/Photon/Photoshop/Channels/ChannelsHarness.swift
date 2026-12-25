@@ -296,6 +296,22 @@ import SwiftUI
         if let folder { PSHarness.viewPNG(FillSheet(doc: d, opening: .contentAware), to: folder.appendingPathComponent("delete-fill.png"), label: "ps-channels-png:") }
         await key(53, "\u{1b}"); await pause(500)
         check("Escape leaves the photo alone", sheet == nil && d.document == photo)
+        // Cut, Layer via Cut and Canvas Size leave it the photo and the Background, with the background colour there
+        func isPhoto() -> Bool { if case .image = d.document.layers[0].content { return d.document.layers[0].isBackground && d.document.layers[0].mask == nil }; return false }
+        d.clearSelectedArea(); await settle(d)
+        check("Cut on a photo leaves the background colour", isPhoto() && d.document.layers.count == 1 && near(canvas(d, 450, 300), [0, 0, 255]) && near(canvas(d, 300, 300), [51, 102, 204]), "\(canvas(d, 450, 300)) \(canvas(d, 300, 300))")
+        d.undo(); await settle(d)
+        d.layerViaCut(); await settle(d)
+        let over = d.document.layers.last?.id
+        check("Layer via Cut: the piece on its own layer", isPhoto() && d.document.layers.count == 2 && near(canvas(d, 450, 300), [255, 0, 0]), "\(d.document.layers.map(\.name))")
+        if let over { d.change(label: "Hide") { $0.update(over) { $0.visible = false } } }; await settle(d)
+        check("and the background colour under it", near(canvas(d, 450, 300), [0, 0, 255]), "\(canvas(d, 450, 300))")
+        d.undo(); d.undo(); await settle(d)
+        d.resizeCanvas(width: 1000, height: 600, anchor: .left, color: RGB(0, 1, 0)); await settle(d)
+        check("Canvas Size: its colour round the photo", isPhoto() && near(canvas(d, 950, 300), [0, 255, 0]) && near(canvas(d, 890, 300), [51, 102, 204]), "\(canvas(d, 950, 300)) \(canvas(d, 890, 300))")
+        d.undo(); await settle(d)
+        check("undone", d.document == photo)
+        if let folder { PSHarness.viewPNG(CanvasSizeSheet(doc: d), to: folder.appendingPathComponent("canvas-size.png"), label: "ps-channels-png:") }
         await PSHarness.press("delete"); await pause(700)
         await key(36, "\r")
         for _ in 0..<200 where d.document.layers.count == 1 { await pause(50) }

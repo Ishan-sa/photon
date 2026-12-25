@@ -128,6 +128,7 @@ final class DocumentRenderCache: @unchecked Sendable {
     }
 
     func hashContent(_ l: DocLayer, into h: inout Hasher) {
+        if let f = l.backgroundFills { h.combine(f) }
         switch l.content {
         case .image(let i):
             h.combine(0); h.combine(i.assetID); h.combine(i.pixelWidth); h.combine(i.pixelHeight)

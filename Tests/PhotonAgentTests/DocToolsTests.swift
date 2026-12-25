@@ -432,6 +432,29 @@ enum DocProbe {
         #expect(try read(url).canvas.width == 200)
     }
 
+    /// The Background can't be see-through: what the canvas grows by, and what is cut from it, takes a colour.
+    @Test func theBackgroundTakesTheBackgroundColour() async throws {
+        let dir = Sandbox.dir(), photo = Sandbox.photo(dir, "b.jpg", w: 96, h: 64)
+        let made = try await cli(["doc", "new", "--from", photo.path])
+        let url = URL(fileURLWithPath: try #require(made["doc"]?.string)), name = try #require(try read(url).layers.first?.name)
+        func hex(_ x: Int, _ y: Int) async throws -> String? { try await cli(["doc", "sample-color", url.path, "\(x),\(y)"])["samples"]?.array?.first?["hex"]?.string?.lowercased() }
+        _ = try await cli(["doc", "area", url.path, name, "clear", "rect:10,10,20,20", "--color", "#0000ff"])
+        #expect(try await hex(20, 20) == "#0000ff")
+        _ = try await cli(["doc", "area", url.path, name, "cut-to-layer", "rect:40,10,20,20"])
+        #expect(try read(url).layers.count == 2 && read(url).layers[0].isBackground)
+        _ = try await cli(["doc", "delete-layer", url.path, try #require(try read(url).layers.last?.name)])
+        #expect(try await hex(50, 20) == "#ffffff")
+        _ = try await cli(["doc", "canvas-size", url.path, "--width", "120", "--anchor", "left", "--color", "#00ff00"])
+        #expect(try await hex(110, 30) == "#00ff00")
+        #expect(try await hex(20, 20) == "#0000ff")
+        #expect(try read(url).layers.map(\.isBackground) == [true])
+        // an ordinary layer is see-through there, so a colour makes no sense
+        _ = try await cli(["doc", "set", url.path, name, "isBackground=false"])
+        #expect(try read(url).layers[0].backgroundFills == nil)
+        #expect(try await hex(110, 30) == "#00ff00")
+        await #expect(throws: AgentError.self) { try await cli(["doc", "area", url.path, name, "clear", "rect:0,0,5,5", "--color", "#0000ff"]) }
+    }
+
     @Test func canvasArgumentsAreChecked() async throws {
         let url = try await newDoc(40, 20)
         await #expect(throws: AgentError.self) { try await cli(["doc", "rotate", url.path, "sideways"]) }
