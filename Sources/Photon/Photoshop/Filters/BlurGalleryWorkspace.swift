@@ -326,7 +326,7 @@ import SwiftUI
     static func isActive(_ doc: DocumentModel) -> Bool { session(doc) != nil }
     static func canOpen(_ doc: DocumentModel?) -> Bool {
         guard let doc else { return false }
-        return (doc.canAddSmartFilter || doc.filtersGreys(.blurGallery)) && !isActive(doc) && SmartFilterDialog.current == nil
+        return (doc.canAddSmartFilter || doc.filtersGreys(.blurGallery)) && !isActive(doc) && !PerspectiveWarpWorkspace.isActive(doc) && SmartFilterDialog.current == nil
     }
 
     static func begin(_ kind: BlurGallerySession.Kind, _ doc: DocumentModel?) {

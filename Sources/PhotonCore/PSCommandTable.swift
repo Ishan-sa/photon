@@ -95,7 +95,7 @@ public enum PSCommandTable {
         p("edit.clearArea", "Clear"), k("edit.search"), p("edit.checkSpelling", "Check Spelling…"), p("edit.findReplace", "Find and Replace Text…"),
         k("edit.fill"), p("selection.stroke", "Stroke…"), p("selection.contentAwareFill", "Content-Aware Fill…"),
         p("edit.generativeFill", "Generative Fill…"), p("edit.generateImage", "Generate Image…"), k("edit.contentAwareScale"),
-        p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.defineBrush", "Define Brush Preset…"), p("edit.definePattern", "Define Pattern…"),
+        p("edit.skyReplacement", "Sky Replacement…"), p("edit.puppetWarp", "Puppet Warp"), p("edit.perspectiveWarp", "Perspective Warp"), p("edit.defineBrush", "Define Brush Preset…"), p("edit.definePattern", "Define Pattern…"),
         p("edit.defineShape", "Define Custom Shape…"), k("edit.freeTransform"),
         .menu("Transform", [
             k("edit.transformAgain", "Again"), p("transform.scale", "Scale"), p("transform.rotate", "Rotate"), p("transform.skew", "Skew"), p("transform.distort", "Distort"),

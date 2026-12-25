@@ -176,7 +176,7 @@ enum FloatCommands {
         "image.bitmap", "image.duotone", "image.indexed", "image.cmykColor", "image.labColor", "image.multichannel", "image.colorTable",
         "image.curves", "image.colorBalance", "image.blackWhite", "image.colorLookup", "image.invert", "image.shadowsHighlights", "image.desaturate",
         "image.matchColor", "image.replaceColor", "image.equalize", "image.autoTone", "image.autoContrast", "image.autoColor", "image.applyImage", "image.calculations",
-        "edit.contentAwareScale", "edit.puppetWarp", "edit.skyReplacement", "edit.generativeFill", "edit.generateImage", "selection.contentAwareFill",
+        "edit.contentAwareScale", "edit.puppetWarp", "edit.perspectiveWarp", "edit.skyReplacement", "edit.generativeFill", "edit.generateImage", "selection.contentAwareFill",
         "filter.neuralFilters", "filter.adaptiveWideAngle", "filter.cameraRaw", "filter.lensCorrection", "filter.liquify", "filter.vanishingPoint", "filter.plugIns",
     ]
     static func allows(_ id: String) -> Bool {

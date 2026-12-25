@@ -812,12 +812,12 @@ extension PSHarness {
         func titles(_ p: CGPoint) -> [String] { CanvasContextMenuProbe.menu(d, session: session, at: p).items.filter { !$0.isSeparator }.map(\.title) }
         func pick(_ t: String, _ p: CGPoint) -> Bool { CanvasContextMenuProbe.pick(t, doc: d, session: session, at: p) }
         let transformMenu = ["Free Transform", "Scale", "Rotate", "Skew", "Distort", "Perspective", "Warp", "Split Warp Horizontally", "Split Warp Vertically",
-                             "Split Warp Crosswise", "Remove Warp Split", "Content-Aware Scale", "Puppet Warp",
+                             "Split Warp Crosswise", "Remove Warp Split", "Content-Aware Scale", "Puppet Warp", "Perspective Warp",
                              "Rotate 180°", "Rotate 90° Clockwise", "Rotate 90° Counter Clockwise", "Flip Horizontal", "Flip Vertical"]
         check("right-click (Move, in the box)", "Free Transform menu", titles(c) == transformMenu, "\(titles(c))")
         check("… ▸ Skew", "Free Transform in Skew mode", pick("Skew", c) && d.transformState.session?.mode == .skew)
         let r = await CanvasContextMenuProbe.rightClick(d, at: c)
-        check("right-click (Free Transform)", "the menu opens, nothing changes", r.hasPrefix("menu opened (18 items: Free Transform") && r.hasSuffix("document unchanged"), r)
+        check("right-click (Free Transform)", "the menu opens, nothing changes", r.hasPrefix("menu opened (19 items: Free Transform") && r.hasSuffix("document unchanged"), r)
         check("… ▸ Rotate 180°", "the box turns", pick("Rotate 180°", c) && abs(abs(d.transformState.session?.box.rotation ?? 0) - 180) < 0.5)
         check("… ▸ Distort", "mode switches", pick("Distort", c) && d.transformState.session?.mode == .distort)
         await press("esc")

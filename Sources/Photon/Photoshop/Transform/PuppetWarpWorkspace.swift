@@ -66,7 +66,7 @@ import SwiftUI
 
     /// Edit ▸ Puppet Warp needs one layer with pixels (image, pixel, text or shape), not locked.
     static func canOpen(_ doc: DocumentModel?) -> Bool {
-        guard let doc, !isActive(doc), doc.selectedLayerIDs.count == 1, let l = doc.activeLayer, !l.locks.all, !l.isBackground else { return false }
+        guard let doc, !isActive(doc), !PerspectiveWarpWorkspace.isActive(doc), doc.selectedLayerIDs.count == 1, let l = doc.activeLayer, !l.locks.all, !l.isBackground else { return false }
         switch l.content {
         case .image, .paint, .text, .shape: return LiquifyRender.meshRect(of: l, in: doc.document).width >= 2
         default: return false

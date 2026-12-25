@@ -91,6 +91,7 @@ import SwiftUI
             return Action(enabled: { !PSDialog.isOpen && doc.map { $0.editsWholePicture && GenerativeDocument.refusal($0.canvas) == nil } != false }) { _ in GenerateImageDialog.present(doc) }
         case "edit.skyReplacement": return Action(enabled: { doc?.editsWholePicture == true && SkyReplacementDialog.canOpen(doc) }) { _ in SkyReplacementDialog.present(doc) }
         case "edit.puppetWarp": return Action(enabled: { doc?.editsWholePicture == true && PuppetWarpWorkspace.canOpen(doc) }) { _ in PuppetWarpWorkspace.begin(doc) }
+        case "edit.perspectiveWarp": return Action(enabled: { doc?.editsWholePicture == true && PerspectiveWarpWorkspace.canOpen(doc) }) { _ in PerspectiveWarpWorkspace.begin(doc) }
         case "edit.autoAlign": return Action(enabled: { AutoAlignModel.canRun(doc) }, run: d { AutoAlignDialog.present($0) })
         case "edit.autoBlend": return Action(enabled: { AutoBlendModel.canRun(doc) }, run: d { AutoBlendDialog.present($0) })
         case "edit.defineBrush": return on { DefineBrushDialog.run($0) }
