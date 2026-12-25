@@ -132,6 +132,11 @@ enum InkSweep {
             c("smart_object", ["layers": ["Art", "Word"]]),
             c("stack_mode", ["layer": "Word", "mode": "median"], after: [stack]), c("stack_mode", ["layer": "Word", "mode": "maximum"], after: [stack]),
             c("stack_mode", ["layer": "Word", "mode": "variance"], .adds("how much the layers differ in each channel, not a picture in its inks"), after: [stack]),
+            c("statistics", ["doc": "$out/stack.photon", "files": ["$doc", "$other"], "mode": "mean"], look: "$out/stack.photon"),
+            c("statistics", ["doc": "$out/stack.photon", "files": ["$tif", "$jpg"], "mode": "minimum"], lab: .adds("the files are RGB"), look: "$out/stack.photon"),
+            c("script", ["script": "delete-empty-layers"], after: [("add_layer", ["paint": true])]),
+            c("script", ["script": "flatten-effects"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
+            c("script", ["script": "flatten-masks"], after: [("mask", ["layer": "Art", "spec": "selection:ellipse:20,20,150,100", "feather": 8])]),
             c("rasterize", ["kind": "all-layers"]), c("rasterize", ["layer": "Word", "kind": "type"]), c("rasterize", ["layer": "Box", "kind": "shape"]),
             c("rasterize", ["layer": "Word", "kind": "layer-style"], after: [("style", ["layer": "Word", "action": "add", "kind": "stroke", "set": ["color=$black", "size=4"]])]),
             c("type", ["layer": "Word", "action": "to-shape"]), c("type", ["layer": "Word", "action": "style", "text": "k", "set": ["color=$grey"]]),
@@ -315,6 +320,7 @@ enum InkSweep {
         [
             c("render", ["out": "$out/look.png"]), c("export", ["out": "$out/k.tif"]), c("export", ["out": "$out/k.jpg", "quality": 100]), c("export", ["out": "$out/k.tif", "width": 100]),
             c("export_psd", ["out": "$out/k.psd"]), c("export_psd", ["out": "$out/k.psb"]),
+            c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"]]), c("image_processor", ["files": ["$doc"], "out": "$out", "types": ["tiff", "psd"], "fit": "100x100", "no_icc": true]),
             c("slice", ["action": "export", "folder": "$out", "all": true], after: [("slice", ["action": "add", "rect": "20,20,90,90"])]),
             c("save_for_web", ["out": "$out/web.jpg", "format": "jpg"]),
         ]

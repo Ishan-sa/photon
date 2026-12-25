@@ -68,6 +68,15 @@ struct PSCommands: Commands {
                 Divider()
                 PSMenuItem(id: "file.mergeToHDRPro")
             }
+            Menu("Scripts") {                                                           // Scripts/
+                PSMenuItem(id: "file.imageProcessor")
+                Divider()
+                PSMenuItem(id: "file.deleteEmptyLayers")
+                PSMenuItem(id: "file.flattenEffects")
+                PSMenuItem(id: "file.flattenMasks")
+                Divider()
+                PSMenuItem(id: "file.statistics")
+            }
         }
         CommandGroup(replacing: .printItem) {
             PSMenuItem(id: "file.print")

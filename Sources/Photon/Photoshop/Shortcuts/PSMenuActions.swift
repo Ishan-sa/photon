@@ -57,6 +57,11 @@ import SwiftUI
         case "file.contactSheet": return Action { _ in ContactSheetDialog.present() }
         case "file.mergeToHDRPro": return Action { _ in HDRProDialog.present() }
         case "file.cropAndStraighten": return on { CropStraighten.run($0) }
+        case "file.imageProcessor": return Action { _ in ImageProcessorDialog.present() }
+        case "file.deleteEmptyLayers", "file.flattenEffects", "file.flattenMasks":
+            guard let s = LayerScript(rawValue: String(id.dropFirst(5))) else { return nil }
+            return Action(enabled: { doc?.canRun(s) == true }, run: d { $0.run(s) })
+        case "file.statistics": return Action { _ in StatisticsDialog.present() }
         // Edit
         case "selection.stroke": return Action(enabled: hasSelection) { _ in SelectionUI.shared.sheet = .stroke }
         case "selection.contentAwareFill":

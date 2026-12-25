@@ -356,6 +356,12 @@ A Grayscale file opens as a Grayscale document, and a Grayscale document is writ
 
 **Stack modes.** Select the layers of several shots, choose **Layer ▸ Smart Objects ▸ Convert to Smart Object**, then a mode in **Stack Mode**. **Median** takes away whatever is in fewer than half of the shots, like people walking by; **Mean** smooths noise; **Maximum** joins light trails; the others measure how much the shots differ. Each channel is worked out on its own, and transparent parts of a layer don't count. The mode can be changed or set back to **None** at any time, and the layers stay in the smart object. A PSD gets the result as pixels.
 
+**File ▸ Scripts ▸ Statistics…** does all of that from files: choose the mode, add files or a folder, and tick **Attempt to Automatically Align Source Images** for shots taken by hand.
+
+**File ▸ Scripts ▸ Image Processor…** saves every photo in a folder, or every open document, as a JPEG, a PSD and a TIFF, any or all of them. Each kind goes in a folder of its own (JPEG, PSD, TIFF) beside the photos or in a folder you choose. It can fit the pictures into a size, run an action on each and write a copyright notice. The originals aren't touched, and a name that's taken gets a number. TIFFs are flattened. With **Maximize Compatibility** off a PSD is smaller, but blank or wrong in programs that don't read layers, Finder and Preview among them.
+
+**File ▸ Scripts** also has **Delete All Empty Layers**, **Flatten All Layer Effects** and **Flatten All Masks**, for the whole document at once. Layers that are fully locked are left alone.
+
 ## Frame animation
 
 **Window ▸ Timeline** opens across the bottom of a Compose document. **Create Frame Animation** makes the first frame from the layers as they are. A frame keeps which layers show, where they are, and their opacity, blending and styles; pixels, text and masks are the same in every frame. The document shows the selected frame, and changing a layer changes that frame, so a simple animation is: New Frame (the plus), move something, New Frame, move it again.

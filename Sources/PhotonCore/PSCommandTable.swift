@@ -80,6 +80,11 @@ public enum PSCommandTable {
             p("file.batch", "Batch…"), p("file.contactSheet", "Contact Sheet II…"), p("file.cropAndStraighten", "Crop and Straighten Photos"),
             p("file.mergeToHDRPro", "Merge to HDR Pro…"),
         ]),
+        .menu("Scripts", [
+            p("file.imageProcessor", "Image Processor…"),
+            p("file.deleteEmptyLayers", "Delete All Empty Layers"), p("file.flattenEffects", "Flatten All Layer Effects"), p("file.flattenMasks", "Flatten All Masks"),
+            p("file.statistics", "Statistics…"),
+        ]),
         k("file.print"),
     ]
 

@@ -24,6 +24,9 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Create Frame Animation · New Frame · Delete Frame · Delete Animation · Copy Frame · Copy Frames · Paste Frame… · Paste Frames… · Tween… · Reverse Frames · Optimize Animation… · Make Frames From Layers · Flatten Frames Into Layers · Match Layer Across Frames… · No delay · Once · 3 times · Forever · Other… · First Frame · Last Frame · Next Frame · Previous Frame | `photon_doc_timeline` | A frame is shown with `select` (its number); copying and pasting is `copy`; delays with `set`, looping and Optimize Animation with `options`; `export` writes a GIF, an animated PNG or HEICS |
 | Create Video Timeline · Delete Timeline · Convert to Frame Animation · Convert to Video Timeline · Split at Playhead · Trim Start at Playhead · Trim End at Playhead · Move Layer In Point to Playhead · Move Layer End Point to Playhead · Fade… · Audio… · Add Media… · Add Audio… · Delete Audio Clip · Delete Keyframe · Set Start of Work Area · Set End of Work Area · Whole Timeline · Set Timeline Frame Rate… · New Video Layer from File… · Render Video… · Render… | `photon_doc_video_timeline` | the panel's moves and trims at the playhead are `set` with the times; Loop Playback and muting the playback are the app's alone |
 | Crop and Straighten Photos | `photon_doc_crop_straighten` | Also straight from a scan's photo file |
+| Image Processor… | `photon_doc_image_processor` | Every setting of the dialog; photos, folders or saved documents |
+| Statistics… | `photon_doc_statistics` | |
+| Delete All Empty Layers · Flatten All Layer Effects · Flatten All Masks | `photon_doc_script` | `delete-empty-layers`, `flatten-effects`, `flatten-masks` |
 | Contact Sheet II… | `photon_doc_contact_sheet` | Every setting of the dialog; photos, folders or saved documents |
 | Merge to HDR Pro… | `photon_doc_merge_hdr` | Every setting of the dialog |
 | Batch… · Play · Play From Here · Play This Step · Start Recording | `photon_doc_action` | `run`, on files or folders; `save` writes the steps instead of recording them |
@@ -206,7 +209,7 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | Show My Skies in Finder | — | `photon_skies` lists them |
 | Save Defaults | — | What the Shadows/Highlights dialog opens with; a tool names its values |
 | Reveal in Finder · Show in Finder | — | Tools return the path |
-| Browse… · Choose… · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
+| Browse… · Choose… · Select Folder… · Add Open Files · Create · Open Settings… · Done · None · White · Black · OK · Cancel · Reset All · Export… | — | Buttons inside dialogs, whose commands are above |
 
 ## Photos
 
