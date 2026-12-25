@@ -300,6 +300,8 @@ public enum PSShortcutTable {
           "Blend RGB Colors Using Gamma and Blend Text Colors Using Gamma, for every document. While type is edited ⇧⌘K is All Caps, as in Photoshop."),
         e("edit.keyboardShortcuts", "Edit", "Keyboard Shortcuts…", ["opt+shift+cmd+k"], row: "⌥⇧⌘K", .new,
           "Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder."),
+        e("edit.menus", "Edit", "Menus…", ["opt+shift+cmd+m"], row: "⌥⇧⌘M", .new,
+          "The same dialog's other side: which menu commands show, and their colours."),
     ]
 
     static let image: [PSShortcut] = [

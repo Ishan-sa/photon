@@ -13,7 +13,7 @@ one menu item per key, so after a mode switch a few items show no key (⌘, stay
 ⌥⌘S on Lightroom's Sync); the keys still do the Photoshop command. Checked on the LG with
 `--ps-shortcut-suite` (real key events through the app's event queue, 171 checks).
 
-Rows: 222 — works 100, fixed 13, new feature 109, not applicable 0
+Rows: 223 — works 100, fixed 13, new feature 110, not applicable 0
 
 ## Tools
 
@@ -105,6 +105,7 @@ Rows: 222 — works 100, fixed 13, new feature 109, not applicable 0
 | ⌘K | Preferences… | new feature | Compose's preferences: units, ruler units, history states, guide and grid colours. (Photon Settings stays in the app menu.) |
 | ⇧⌘K | Color Settings… | new feature | Blend RGB Colors Using Gamma and Blend Text Colors Using Gamma, for every document. While type is edited ⇧⌘K is All Caps, as in Photoshop. |
 | ⌥⇧⌘K | Keyboard Shortcuts… | new feature | Every menu command and tool with its key, to change, add or take away; the user's sets are files in Photon's support folder. |
+| ⌥⇧⌘M | Menus… | new feature | The same dialog's other side: which menu commands show, and their colours. |
 
 ## Image
 

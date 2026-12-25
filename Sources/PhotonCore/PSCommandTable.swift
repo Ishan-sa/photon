@@ -35,6 +35,10 @@ public enum PSCommandTable {
     public static let all: [PSCommand] = menus + tools
 
     public static func command(_ id: String) -> PSCommand? { byID[id] }
+    /// The command that shows a panel: some have one with a key in place of "window.…".
+    public static func command(panel id: String) -> String {
+        ["window." + id, "panels." + id].first { byID[$0] != nil } ?? (id == "colorPicker" ? "panels.color" : "window." + id)
+    }
     public static func isEditable(_ id: String) -> Bool { byID[id] != nil }
     public static func commands(_ area: PSCommand.Area) -> [PSCommand] { area == .menus ? menus : tools }
 
@@ -105,7 +109,8 @@ public enum PSCommandTable {
         ]),
         p("edit.autoAlign", "Auto-Align Layers…"), p("edit.autoBlend", "Auto-Blend Layers…"),
         .menu("Purge", [p("purge.undo", "Undo"), p("purge.clipboard", "Clipboard"), p("purge.histories", "Histories"), p("purge.all", "All")]),
-        k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.preferences"),
+        .menu("Presets", [p("edit.presetManager", "Preset Manager…"), p("edit.exchangePresets", "Export/Import Presets…")]),
+        k("edit.colorSettings"), p("edit.assignProfile", "Assign Profile…"), p("edit.convertProfile", "Convert to Profile…"), k("edit.keyboardShortcuts"), k("edit.menus"), p("edit.toolbar", "Toolbar…"), k("edit.preferences"),
     ]
 
     private static let image: [Item] = [

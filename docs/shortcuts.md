@@ -316,6 +316,7 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌘K | Preferences |
 | ⇧⌘K | Color Settings |
 | ⌥⇧⌘K | Keyboard Shortcuts |
+| ⌥⇧⌘M | Menus |
 
 ### Image
 | Keys | Action |
