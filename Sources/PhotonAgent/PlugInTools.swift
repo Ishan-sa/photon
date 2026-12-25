@@ -20,11 +20,12 @@ enum PlugInTools {
         Tool(name: "photon_plugins", command: "plugins",
              summary: """
              Filter ▸ Plug-ins…: Photon's own plug-ins, which appear under Filter and run as Smart Filters (photon_doc_filter add <identifier>). A plug-in is a folder with a plugin.json (format 1, identifier, name, version, kind filter or lut, file, reach, parameters) and the one file it names: a filter in a small, checked part of Metal, or a .cube table. Photon runs it itself, so it can't read files or use the network. \
-             list (default): what is installed, whether it's on, and why one can't be used. check: reads and compiles a folder without installing it. install: copies a folder in, or updates the one with the same identifier; it is off unless `on` is given. on, off: turns one on (it's compiled first) or off. remove: deletes Photon's copy; documents that use it keep its last result.
+             list (default): what is installed, whether it's on, and why one can't be used. check: reads and compiles a folder without installing it. install: copies a folder in, or updates the one with the same identifier; it is off unless `on` is given. on, off: turns one on (it's compiled first) or off. remove: deletes Photon's copy; documents that use it keep its last result. \
+             list also gives imageUnits (Core Image plug-ins in the Image Units folders of /Library/Graphics and ~/Library/Graphics) and photoshopPlugIns (which Photon can't run, with why). An Image Unit is another maker's program: nothing of it is loaded until `on <its identifier>`, which runs its code in a process without files or network.
              """,
              properties: [
                 "action": prop("string", "What to do.", ["enum": ["list", "check", "install", "on", "off", "remove"]]),
-                "plugin": prop("string", "check, install: the plug-in's folder. on, off, remove: its identifier, or its name."),
+                "plugin": prop("string", "check, install: the plug-in's folder. on, off, remove: its identifier, or its name; on and off also take an Image Unit's."),
                 "on": prop("boolean", "install: turn it on too."),
                 "older": prop("boolean", "install: also when a newer version is installed."),
              ], required: [], positionals: ["action", "plugin"], aliases: [:], run: run),
@@ -35,6 +36,15 @@ enum PlugInTools {
         if let m = p.manifest { o.merge(manifest(m)) { a, _ in a } }
         if let why = p.problem { o["problem"] = .string(why) }
         if p.changed { o["changed"] = .string("Its files have changed since it was turned on, so it's off.") }
+        return .object(o)
+    }
+
+    static func describe(_ u: PlugInLibrary.FoundUnit) -> JSON {
+        var o: [String: JSON] = ["identifier": .string(u.id), "name": .string(u.unit.name), "version": .string(u.unit.version), "path": .string(u.unit.url.path), "on": .bool(u.enabled), "classes": .array(u.unit.filters.map { .string($0) })]
+        if u.enabled { o["filters"] = .array(u.filters.map { .object(manifest($0)) }) }
+        if !u.left.isEmpty { o["left"] = .array(u.left.map { .string($0) }) }
+        if let why = u.unit.problem { o["problem"] = .string(why) }
+        if u.changed { o["changed"] = .string("Its files have changed since it was turned on, so it's off.") }
         return .object(o)
     }
 
@@ -60,7 +70,10 @@ enum PlugInTools {
             switch action {
             case "list":
                 lib.refresh()
-                return ToolOutput(["folder": .string(lib.folder.path), "plugins": .array(lib.installed().map(describe))])
+                let ps = lib.photoshopPlugIns()
+                return ToolOutput(["folder": .string(lib.folder.path), "plugins": .array(lib.installed().map(describe)),
+                                   "imageUnits": .array(lib.units().map(describe)), "imageUnitFolders": .array(lib.unitFolders.map { .string($0.path) }),
+                                   "photoshopPlugIns": .array(ps.map { ["name": .string($0.name), "path": .string($0.url.path), "why": .string($0.why)] })])
             case "check":
                 let p = try PlugInLibrary.check(Operations.path(which()))
                 var o = manifest(p.manifest)
@@ -73,8 +86,10 @@ enum PlugInTools {
                 guard case .object(var o) = describe(now) else { return ToolOutput(.null) }
                 if let old = r.replaced { o["replaced"] = JSON.string(old) }
                 return ToolOutput(.object(o))
-            case "on", "enable": return ToolOutput(describe(try lib.enable(which())))
-            case "off", "disable": return ToolOutput(describe(try lib.disable(which())))
+            case "on", "enable", "off", "disable":
+                let on = action == "on" || action == "enable", w = try which()
+                if (try? lib.named(w)) == nil || w.lowercased().hasPrefix("unit."), let u = try? lib.unit(named: w) { return ToolOutput(describe(on ? try lib.enable(unit: u.id) : try lib.disable(unit: u.id))) }
+                return ToolOutput(describe(on ? try lib.enable(w) : try lib.disable(w)))
             case "remove": let p = try lib.remove(which()); return ToolOutput(["removed": .string(p.id), "name": .string(p.name)])
             default: throw AgentError.badArgument("“\(action)”: say list, check, install, on, off or remove.")
             }
@@ -86,7 +101,11 @@ enum PlugInTools {
     /// A plug-in's filter for `doc filter add`, by identifier or name; nil when it's none.
     static func filter(_ name: String, in d: PhotonDocument) throws -> SmartFilter? {
         let lib = PlugInLibrary.current
-        guard let p = try? lib.named(name) else { return nil }
+        guard let p = try? lib.named(name) else {
+            // of an Image Unit that's off, so that nobody knows its filters yet
+            if let u = lib.units().first(where: { name.lowercased().hasPrefix($0.id) }) { throw AgentError.badArgument("The Image Unit “\(u.unit.name)” is turned off. plugins on \(u.id) runs its program and turns it on.") }
+            return nil
+        }
         if let why = PlugInLibrary.refusal(for: d.canvas.colorSpace) { throw AgentError.badArgument(why) }
         guard let m = p.manifest else { throw AgentError.badArgument("“\(p.name)” can't be used: \(p.problem ?? "it can't be read.")") }
         guard p.enabled else { throw AgentError.badArgument("“\(p.name)” is turned off. Turn it on with plugins on \(p.id).") }

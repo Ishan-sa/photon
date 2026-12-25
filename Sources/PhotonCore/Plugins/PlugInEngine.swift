@@ -28,6 +28,7 @@ enum PlugInEngine {
         return nil
     }
 
+    static func forget(_ digest: String) { lock.lock(); done[digest] = nil; lock.unlock() }
     static func fail(_ digest: String, _ why: String) { lock.lock(); done[digest] = .failure(PlugInError(why)); lock.unlock() }
 
     /// The compiled plug-in, made the first time it's asked for. Everybody waits for the one compile.
@@ -58,6 +59,7 @@ enum PlugInEngine {
     }
 
     private static func make(_ p: PlugInPackage) -> Result<Ready, PlugInError> {
+        if p.manifest.kind == .unit { return .success(Ready()) }
         if p.manifest.kind == .lut {
             do { return .success(Ready(table: .init(try ColorLUT.read(p.payload, format: .cube)))) } catch { return .failure(PlugInError(error.localizedDescription)) }
         }
@@ -84,6 +86,11 @@ enum PlugInEngine {
         let lib = PlugInLibrary.current
         guard let u = f.plugIn, lib.status(u) == .ready, let p = lib.find(u.identifier)?.package, case .success(let r) = prepare(p) else { return nil }
         let ext = ctx.extent
+        if p.manifest.kind == .unit {
+            guard let t = lib.unitFilter(u.identifier) else { return nil }
+            do { return try lib.unitRunner.render(t.unit, t.className, Dictionary(uniqueKeysWithValues: f.params.map { ($0.key, f.value($0.key)) }), img, ext, scale: ctx.scale) }
+            catch { fail(p.digest, error.localizedDescription); return nil }
+        }
         if let t = r.table {
             let straight = img.unpremultiplyingAlpha()
             let out = ColorLookupRender.apply(t, to: straight, dither: false).premultiplyingAlpha()

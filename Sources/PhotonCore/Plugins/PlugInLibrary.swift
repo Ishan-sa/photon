@@ -45,9 +45,12 @@ public final class PlugInLibrary: @unchecked Sendable {
     static let shared = PlugInLibrary()
 
     private let fixed: URL?
+    var unitRunner: any ImageUnitRunner = ImageUnitProcess()
     /// `support`: Photon's support folder, or a test's.
     public init(support: URL? = nil) { fixed = support }
-    private var support: URL { fixed ?? DocumentPackage.supportDirectory }
+    var support: URL { fixed ?? DocumentPackage.supportDirectory }
+    /// Not the person's own: a test's, or an automated run's.
+    var isOwn: Bool { fixed != nil || ProcessInfo.processInfo.environment["PHOTON_SUPPORT_DIR"] != nil }
     public var folder: URL { support.appendingPathComponent("Plug-ins", isDirectory: true) }
     var stateFile: URL { support.appendingPathComponent("Plug-ins.json") }
     static let maxInstalled = 200
@@ -96,19 +99,20 @@ public final class PlugInLibrary: @unchecked Sendable {
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    public func find(_ id: String) -> Installed? { installed().first { $0.id == id } }
+    /// A plug-in, or a filter of an Image Unit (ImageUnits.swift).
+    public func find(_ id: String) -> Installed? { id.hasPrefix(ImageUnit.prefix) ? unitFilter(id)?.installed : installed().first { $0.id == id } }
 
     /// By identifier, or by a name only one of them has.
     public func named(_ s: String) throws -> Installed {
         if let p = find(s.lowercased()) { return p }
-        let all = installed(), same = all.filter { $0.name.compare(s, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        let all = installed() + units().filter(\.enabled).flatMap(\.filters).compactMap { find($0.identifier) }, same = all.filter { $0.name.compare(s, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         if same.count == 1 { return same[0] }
         if same.count > 1 { throw PlugInError("More than one plug-in is called “\(s)”: use \(same.map(\.id).joined(separator: " or ")).") }
         throw PlugInError("There's no plug-in “\(s)”." + (all.isEmpty ? " None is installed." : " Installed: \(all.map(\.id).joined(separator: ", "))."))
     }
 
     /// The ones the Filter menu lists.
-    public var usable: [PlugInManifest] { installed().filter(\.enabled).compactMap(\.manifest) }
+    public var usable: [PlugInManifest] { installed().filter(\.enabled).compactMap(\.manifest) + units().filter(\.enabled).flatMap(\.filters) }
 
     public func status(_ u: PlugInUse) -> PlugInStatus {
         guard let i = find(u.identifier) else { return .missing }

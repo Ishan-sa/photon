@@ -80,8 +80,9 @@ public struct PlugInParameter: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct PlugInManifest: Codable, Equatable, Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable { case filter, lut
-        public var label: String { self == .lut ? "Color table" : "Filter" }
+    /// `unit`: a filter of an Image Unit (ImageUnits.swift); no plugin.json can say so.
+    public enum Kind: String, Codable, Sendable { case filter, lut, unit
+        public var label: String { self == .lut ? "Color table" : self == .unit ? "Image Unit" : "Filter" }
     }
     public var format = 1
     public var identifier: String
@@ -140,6 +141,7 @@ public struct PlugInManifest: Codable, Equatable, Hashable, Sendable {
     }
 
     private func check() throws {
+        guard kind != .unit, !identifier.hasPrefix(ImageUnit.prefix) else { throw PlugInError("plugin.json: “unit” is what Photon calls Image Units, so it can't be the kind, or the start of the identifier.") }
         guard Self.isIdentifier(identifier) else { throw PlugInError("plugin.json: “identifier” is small letters, digits, dots and hyphens, such as com.example.duotone.") }
         guard Self.isPlain(name, 1...60) else { throw PlugInError("plugin.json: “name” is one line of up to 60 letters.") }
         guard PlugInVersion(version) != nil else { throw PlugInError("plugin.json: “version” is numbers with dots, such as 1.2.") }
@@ -218,6 +220,9 @@ public struct PlugInPackage: Sendable {
     public let source: PlugInSource?
     /// Of everything it is: a plug-in is turned on for these bytes and no others.
     public let digest: String
+
+    /// A filter of an Image Unit, whose files are read by its own process.
+    init(unit m: PlugInManifest, digest d: String) { manifest = m; digest = d; manifestData = Data(); payload = Data(); source = nil }
 
     public init(folder: URL) throws {
         manifestData = try PlugInFiles.read(PlugInManifest.fileName, in: folder, max: PlugInManifest.maxBytes)

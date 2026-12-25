@@ -9,6 +9,11 @@ import UniformTypeIdentifiers
 @MainActor @Observable final class PlugInUI {
     static let shared = PlugInUI()
     private(set) var installed: [PlugInLibrary.Installed] = []
+    /// Image Units in macOS's folders, and Photoshop plug-ins, which can only be named.
+    private(set) var units: [PlugInLibrary.FoundUnit] = []
+    private(set) var photoshop: [ForeignPlugIn] = []
+    /// The Image Unit whose program the person is asked about.
+    var asking: PlugInLibrary.FoundUnit?
     /// Said in the dialog: what went wrong, or what was done.
     var message: (text: String, isError: Bool)?
     private(set) var busy = false
@@ -17,20 +22,23 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var active: NSObjectProtocol?
 
     private init() {
-        installed = PlugInLibrary.current.installed()
+        if QuietRun.on { PlugInLibrary.current.stubUnits() }                  // an automated run starts nothing
+        installed = PlugInLibrary.current.installed(); units = PlugInLibrary.current.units()
         // photon-cli may have changed them
         active = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } }
     }
 
     /// The Filter menu's.
-    var usable: [PlugInManifest] { installed.filter(\.enabled).compactMap(\.manifest) }
+    var usable: [PlugInManifest] { installed.filter(\.enabled).compactMap(\.manifest) + units.filter(\.enabled).flatMap(\.filters) }
 
     func reload(files: Bool = false) {
-        if files { PlugInLibrary.current.refresh() }
-        let now = PlugInLibrary.current.installed()
+        if files { PlugInLibrary.current.refresh(); photoshop = PlugInLibrary.current.photoshopPlugIns() }
+        let now = PlugInLibrary.current.installed(), found = PlugInLibrary.current.units()
+        func state(_ l: [PlugInLibrary.FoundUnit]) -> [String] { l.map { "\($0.unit) \($0.enabled) \($0.changed) \($0.filters)" } }
+        let same = state(found) == state(units)
         func key(_ l: [PlugInLibrary.Installed]) -> [String] { l.map { "\($0.id) \($0.package?.digest ?? $0.problem ?? "") \($0.enabled)" } }
-        guard key(now) != key(installed) else { return }
-        installed = now
+        guard key(now) != key(installed) || !same else { return }
+        installed = now; units = found
         // documents that use one are drawn again
         for d in DocumentSession.shared.documents where d.usesPlugIns { d.renderer.invalidate(); d.redraw() }
     }
@@ -50,6 +58,8 @@ import UniformTypeIdentifiers
     }
 
     func turn(_ p: PlugInLibrary.Installed, on: Bool) async { let id = p.id; await work { lib in if on { try lib.enable(id) } else { try lib.disable(id) }; return nil } }
+
+    func turn(unit u: PlugInLibrary.FoundUnit, on: Bool) async { let id = u.id; await work { lib in if on { try lib.enable(unit: id) } else { try lib.disable(unit: id) }; return nil } }
 
     func install(_ urls: [URL]) async {
         await work { lib in
@@ -143,7 +153,7 @@ struct PlugInFilterNotice: View {
         PlugInUI.shared.message = nil
         PlugInUI.shared.reload(files: true)
         if let p = panel { p.orderFrontRegardless(); return }
-        let p = QuietPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let p = QuietPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         p.title = "Plug-ins"
         p.isReleasedWhenClosed = false
         p.hidesOnDeactivate = false
@@ -172,6 +182,13 @@ struct PlugInsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if ui.installed.isEmpty { Text("No plug-ins are installed.").font(.system(size: 12)).foregroundStyle(.secondary).padding(12) }
                     ForEach(ui.installed) { p in PlugInRow(p: p); Divider() }
+                    header("Image Units", ui.units.isEmpty ? "None found. macOS keeps them in the Image Units folder of ~/Library/Graphics or /Library/Graphics."
+                        : "Plug-ins for Core Image. Each is another maker's program, so Photon loads nothing of one until you turn it on, and then runs it apart from itself, without your files or the network.")
+                    ForEach(ui.units) { u in ImageUnitRow(u: u); Divider() }
+                    if !ui.photoshop.isEmpty {
+                        header("Photoshop Plug-ins", "Photon can't run these. They are programs that only work inside Photoshop, through Adobe's own plug-in interface. If the maker of one has a standalone app, add it in Settings ▸ External Editing and use Photo ▸ Edit In.")
+                        Text(ui.photoshop.map(\.name).joined(separator: ", ")).font(.system(size: 11)).foregroundStyle(Color(white: 0.75)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.bottom, 10)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -196,6 +213,44 @@ struct PlugInsView: View {
             Button("Remove", role: .destructive) { if let p = ui.removing { ui.removing = nil; Task { await ui.remove(p) } } }
             Button("Cancel", role: .cancel) { ui.removing = nil }
         } message: { Text("Photon's copy of it is deleted. Documents that use it keep showing its last result.") }
+        .confirmationDialog(ui.asking.map { "Turn on “\($0.unit.name)”?" } ?? "", isPresented: Binding(get: { ui.asking != nil }, set: { if !$0 { ui.asking = nil } })) {
+            Button("Turn On") { if let u = ui.asking { ui.asking = nil; Task { await ui.turn(unit: u, on: true) } } }
+            Button("Cancel", role: .cancel) { ui.asking = nil }
+        } message: { Text(PlugInsView.unitWarning) }
+    }
+
+    static let unitWarning = "An Image Unit is a program somebody else made, and turning it on runs it. Photon runs it in a separate process that can't write files, read your folders or use the network, but only turn on units from makers you trust."
+
+    private func header(_ t: String, _ about: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(t).font(.system(size: 12, weight: .semibold))
+            Text(about).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 8)
+    }
+}
+
+private struct ImageUnitRow: View {
+    let u: PlugInLibrary.FoundUnit
+    private var ui: PlugInUI { .shared }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Toggle("", isOn: Binding(get: { u.enabled }, set: { on in if on { ui.asking = u } else { Task { await ui.turn(unit: u, on: false) } } })).toggleStyle(.checkbox).labelsHidden()
+                .disabled(u.unit.problem != nil || ui.busy).help(u.enabled ? "On: its filters are in the Filter menu" : "Off: nothing of it is loaded")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(u.unit.name).font(.system(size: 12, weight: .medium))
+                    Text("\(u.unit.version) · \(u.unit.filters.count == 1 ? "1 filter" : "\(u.unit.filters.count) filters")").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Text(u.enabled ? u.filters.map(\.name).joined(separator: ", ") : u.unit.filters.joined(separator: ", ")).font(.system(size: 11)).foregroundStyle(Color(white: 0.75)).lineLimit(3)
+                if let why = u.unit.problem { Text("Can't be used: \(why)").font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+                if !u.left.isEmpty { Text("Not used: \(u.left.joined(separator: " "))").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if u.changed { Text("Its files have changed since it was turned on, so it's off.").font(.system(size: 11)).foregroundStyle(.orange) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
     }
 }
 

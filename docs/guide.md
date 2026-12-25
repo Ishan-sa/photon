@@ -474,6 +474,14 @@ float4 filter() {
 
 Photon refuses a folder whose files are links or lie outside it, says what is wrong and on which line, and turns a plug-in off when its files change after you turned it on. `photon-cli plugins check <folder>` tries one without installing it.
 
+### Image Units and Photoshop plug-ins
+
+The same window lists the Image Units in the Image Units folder of `~/Library/Graphics` and `/Library/Graphics`. They are Core Image's own plug-ins, and each is a program somebody else made. Photon reads only their names until you turn one on, and says so before it does. From then on it runs in a separate process that can't write files, read your folders, use the network or start other programs. If it crashes or takes longer than 30 seconds, Photon says so and the layer keeps its last result. Its number settings become the dialog; its colors stay as its maker set them. A unit's filters can't be used when they need a second picture or make one from nothing, and macOS no longer makes filters of a unit that holds only kernels.
+
+macOS lets a copy of Photon signed for distribution load only programs signed by the same maker or by Apple, so other makers' units can't be turned on there. Photon says so when you try.
+
+Photoshop plug-ins (`.8bf`, `.plugin`) can't run in Photon: they talk to Photoshop through Adobe's own interface. The window names the ones on this Mac and says why. If the maker also has a standalone app, use it through [Photo ▸ Edit In](#other-programs).
+
 ## Remove and Generative Fill
 
 The Remove tool (Q) works with any of these engines, picked in its options bar:

@@ -198,6 +198,31 @@ import SwiftUI
         check("a damaged one is off and says why", w?.enabled == false && w?.problem != nil, w?.problem ?? "nothing")
         await save(PlugInsDialog.panel?.contentView, "10-damaged")
         PlugInsDialog.close()
+        // Image Units: listed, asked about, on; nothing of theirs is started in an automated run
+        let sup = PlugInLibrary.current.unitFolders[0], made = { (n: String, program: Bool) in
+            let u = sup.appendingPathComponent(n + ".plugin/Contents")
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            var i: [String: Any] = ["CFBundleIdentifier": "test.photon.\(n.lowercased())", "CFBundleName": n, "CFBundleShortVersionString": "1.2", "CIPlugInFilterList": [n + "Filter": [String: Any]()]]
+            if program { i["CFBundleExecutable"] = n }
+            try? PropertyListSerialization.data(fromPropertyList: i, format: .xml, options: 0).write(to: u.appendingPathComponent("Info.plist"))
+        }
+        made("Emboss", true); made("Ripples", false)
+        let shop = sup.deletingLastPathComponent().appendingPathComponent("Photoshop Plug-ins/Maker/Sharp.plugin/Contents")
+        try? FileManager.default.createDirectory(at: shop, withIntermediateDirectories: true)
+        try? PropertyListSerialization.data(fromPropertyList: ["CFBundlePackageType": "8BFM", "CFBundleName": "Sharp Maker 3"], format: .xml, options: 0).write(to: shop.appendingPathComponent("Info.plist"))
+        await choose(item("Filter", "Plug-ins…"))
+        check("Image Units are listed and off", ui.units.map(\.unit.name) == ["Emboss", "Ripples"] && ui.units.allSatisfy { !$0.enabled } && ui.units[1].unit.problem != nil)
+        check("a Photoshop plug-in is named, with why it can't run", ui.photoshop.map(\.name) == ["Sharp Maker 3"])
+        await save(PlugInsDialog.panel?.contentView, "11-units")
+        if let u = ui.units.first { await ui.turn(unit: u, on: true) }
+        await pause(600)
+        check("one that's on is in the Filter menu", item("Filter", "Stub EmbossFilter…") != nil, ui.message?.text ?? "")
+        await save(PlugInsDialog.panel?.contentView, "12-unit-on")
+        PlugInsDialog.close()
+        let b4 = bytes(again)
+        await choose(item("Filter", "Stub EmbossFilter…"))
+        check("and opens a dialog of its settings", SmartFilterDialog.current?.state.filter.params.map(\.label) == ["Radius"] && bytes(again) != b4)
+        SmartFilterDialog.current?.cancel()
         print("ps-plugins suite: \(passed) passed, \(failed) failed")
     }
 
