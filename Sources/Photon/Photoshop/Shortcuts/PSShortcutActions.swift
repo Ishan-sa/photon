@@ -113,6 +113,12 @@ import SwiftUI
         case "file.open", "file.openAs": return Action { _ in session.presentOpenPanel() }
         case "file.close": return Action { _ in if let x = doc { session.close(x) } else { NSApp.keyWindow?.performClose(nil) } }
         case "file.closeAll": return Action(enabled: { session.hasDocuments }) { _ in for x in session.documents { if !session.close(x) { break } } }
+        case "file.closeOthers": return Action(enabled: { session.documents.count > 1 }, run: d { session.closeOthers($0) })
+        case "file.revert": return Action(enabled: { doc.map { session.canRevert($0) } ?? false }, run: d { session.revert($0) })
+        case "file.info": return Action(enabled: { doc != nil && !PSDialog.isOpen }, run: d { FileInfoDialog.present($0) })
+        case "file.printOne": return Action(enabled: hasDoc, run: d { PSPrint.run($0, asking: false) })
+        case "layer.quickExport": return Action(enabled: { doc.map { !session.exportableLayers($0).isEmpty } ?? false }, run: d { session.quickExportLayers($0) })
+        case "layer.exportAs": return Action(enabled: { doc.map { !session.exportableLayers($0).isEmpty } ?? false }, run: d { session.sheet = .exportLayers(session.exportableLayers($0)) })
         case "file.save": return Action(enabled: hasDoc, run: d { session.save($0) })
         case "file.saveAs": return Action(enabled: hasDoc, run: d { session.saveAs($0) })
         case "file.saveCopyPSD": return Action(enabled: hasDoc, run: d { session.saveCopyAsPSD($0) })

@@ -412,6 +412,14 @@ final class DocumentModel: Identifiable {
         dropMissingSelection()
     }
 
+    /// File ▸ Revert: the saved state as one more step, with nothing left to save.
+    func revert(to saved: PhotonDocument) {
+        change(label: "Revert") { $0 = saved }
+        dropMissingSelection()
+        isDirty = false
+        DocumentPackage.clearRecovery(documentID: id)
+    }
+
     /// Edit ▸ Purge ▸ Histories: the steps go for good, and what they kept; the snapshots stay.
     func purgeHistory() {
         undoStack.removeAll(); redoStack.removeAll()

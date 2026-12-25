@@ -54,6 +54,7 @@ import SwiftUI
 @MainActor enum PSPrint {
     /// The last image prepared for printing (the harness checks it without opening the panel).
     private(set) static var lastPrepared: CGSize?
+    private(set) static var lastAsked = true
 
     static func image(_ doc: DocumentModel) -> CGImage? {
         let c = doc.document.canvas
@@ -64,13 +65,14 @@ import SwiftUI
         return DocCanvasNSView.context.createCGImage(flat, from: ext, format: .RGBA8, colorSpace: c.lookSpace.cgSpace)
     }
 
-    static func run(_ doc: DocumentModel) {
+    /// `asking`: false is File ▸ Print One Copy, which goes straight to the printer used last.
+    static func run(_ doc: DocumentModel, asking: Bool = true) {
         guard let cg = image(doc) else { NSSound.beep(); return }
         let c = doc.document.canvas
         // printed size in points from the document's ppi
         let size = NSSize(width: Double(c.width) / max(c.ppi, 1) * 72, height: Double(c.height) / max(c.ppi, 1) * 72)
         lastPrepared = CGSize(width: cg.width, height: cg.height)
-        if CommandLine.arguments.contains("--harness") { print("ps-print: prepared \(cg.width)x\(cg.height) at \(Int(size.width))x\(Int(size.height)) pt"); return }
+        if CommandLine.arguments.contains("--harness") { lastAsked = asking; print("ps-print: prepared \(cg.width)x\(cg.height) at \(Int(size.width))x\(Int(size.height)) pt"); return }
         let view = NSImageView(frame: NSRect(origin: .zero, size: size))
         view.image = NSImage(cgImage: cg, size: size)
         view.imageScaling = .scaleProportionallyUpOrDown
@@ -82,6 +84,7 @@ import SwiftUI
         info.orientation = size.width > size.height ? .landscape : .portrait
         let op = NSPrintOperation(view: view, printInfo: info)
         op.jobTitle = doc.title
+        op.showsPrintPanel = asking
         if let w = NSApp.mainWindow ?? NSApp.keyWindow {
             op.runModal(for: w, delegate: nil, didRun: nil, contextInfo: nil)
         } else {

@@ -150,6 +150,8 @@ enum PSSheet: Identifiable, Equatable {
     /// Image ▸ Image Rotation ▸ Arbitrary…
     case rotateArbitrary
     case exportAs
+    /// Layer ▸ Export As…: the layers as files of their own.
+    case exportLayers([UUID])
     case layerStyle(UUID)
     case colorRange
     case focusArea
@@ -168,6 +170,7 @@ enum PSSheet: Identifiable, Equatable {
         case .canvasSize: "canvasSize"
         case .rotateArbitrary: "rotateArbitrary"
         case .exportAs: "export"
+        case .exportLayers: "export-layers"
         case .layerStyle(let id): "style-\(id)"
         }
     }

@@ -49,7 +49,9 @@ public enum DocExporter {
     }
 
     public static func metadata(_ doc: PhotonDocument, size: CGSize) -> [CFString: Any] {
-        [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi, kCGImagePropertyOrientation: 1]
+        var p: [CFString: Any] = [kCGImagePropertyDPIWidth: doc.canvas.ppi, kCGImagePropertyDPIHeight: doc.canvas.ppi, kCGImagePropertyOrientation: 1]
+        doc.fileInfo?.write(into: &p)
+        return p
     }
 
     /// The exported file, and its size in pixels.

@@ -253,6 +253,9 @@ public enum PSShortcutTable {
         e("file.openAs", "File", "Open As…", ["opt+shift+cmd+o"], row: "⌥⇧⌘O", .fixed, "The Open panel; Photon reads the format from the file."),
         e("file.close", "File", "Close", ["cmd+w"], row: "⌘W"),
         e("file.closeAll", "File", "Close All", ["opt+cmd+w"], row: "⌥⌘W"),
+        e("file.closeOthers", "File", "Close Others", ["opt+cmd+p"], row: "⌥⌘P", .new),
+        e("file.revert", "File", "Revert", ["f12"], row: "F12", .new, "The document as it was last saved, as one step undo takes back."),
+        e("file.info", "File", "File Info…", ["opt+shift+cmd+i"], row: "⌥⇧⌘I", .new),
         e("file.save", "File", "Save", ["cmd+s"], row: "⌘S"),
         e("file.saveAs", "File", "Save As…", ["shift+cmd+s"], row: "⇧⌘S"),
         e("file.saveCopyPSD", "File", "Save a Copy as PSD…", ["opt+cmd+s"], row: "⌥⌘S"),
@@ -260,6 +263,7 @@ public enum PSShortcutTable {
           "Exports the slices as separate JPEG or PNG images (All User Slices, All Slices or the selected ones), into an “images” folder."),
         e("file.exportAs", "File", "Export As…", ["opt+shift+cmd+w"], row: "⌥⇧⌘W"),
         e("file.print", "File", "Print…", ["cmd+p"], row: "⌘P", .new, "Prints the flattened composite through the macOS print panel."),
+        e("file.printOne", "File", "Print One Copy", ["opt+shift+cmd+p"], row: "⌥⇧⌘P", .new, "On the printer used last, without the panel."),
         e("file.quit", "File", "Quit", ["cmd+q"], row: "⌘Q", dispatched: false, .works, "The app menu's Quit."),
     ]
 
@@ -330,6 +334,8 @@ public enum PSShortcutTable {
         e("layer.new", "Layer", "New Layer", ["opt+shift+cmd+n"], row: "⌥⇧⌘N", .fixed),
         e("layer.viaCopy", "Layer", "Layer via Copy", ["cmd+j"], row: "⌘J"),
         e("layer.viaCut", "Layer", "Layer via Cut", ["shift+cmd+j"], row: "⇧⌘J"),
+        e("layer.quickExport", "Layer", "Quick Export as PNG", ["shift+cmd+'"], row: "⇧⌘'", .new, "The selected layers, each as a file of its own."),
+        e("layer.exportAs", "Layer", "Export As…", ["opt+shift+cmd+'"], row: "⌥⇧⌘'", .new, "The selected layers, each as a file of its own."),
         e("layer.group", "Layer", "Group Layers", ["cmd+g"], row: "⌘G / ⇧⌘G"),
         e("layer.ungroup", "Layer", "Ungroup Layers", ["shift+cmd+g"], row: "⌘G / ⇧⌘G"),
         e("layer.clip", "Layer", "Create/Release Clipping Mask", ["opt+cmd+g"], row: "⌥⌘G"),

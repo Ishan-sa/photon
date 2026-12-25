@@ -281,9 +281,22 @@ public enum DocOperations {
             if let s = space, s.modeName != mode.modeName { throw AgentError.badArgument("\(s.profileName) isn't a profile for \(mode.modeCommand).") }
             space = space ?? mode
         }
+        if from == nil, a.has("smart_object") { throw AgentError.badArgument("“smart_object” goes with “from”.") }
         if let from {
             for k in ["width", "height", "background", "ppi", "preset", "artboards"] where a.has(k) {
                 throw AgentError.badArgument("“\(k)” doesn't go with “from”: the document takes the photo's size.")
+            }
+            if try a.bool("smart_object") {
+                for k in ["color_space", "mode", "bits"] where a.has(k) { throw AgentError.badArgument("“\(k)” doesn't go with smart_object: the document takes the picture's own; change it afterwards.") }
+                let file = Operations.path(from), layered = ["psd", "psb"].contains(file.pathExtension.lowercased())
+                let ref = layered ? nil : try PhotoRef.resolve(from)
+                do { doc = try DocumentFactory.openedAsSmartObject(ref?.master ?? file, settings: try ref?.settings() ?? EditSettings(), into: package) } catch {
+                    try? fm.removeItem(at: out)
+                    throw AgentError.badArgument("Couldn't open \(file.lastPathComponent) as a smart object: \(error.localizedDescription)")
+                }
+                let d = Doc(package: package, doc: doc)
+                try save(d)
+                return try result(d, ["created": true])
             }
             let light = Operations.path(from), isLight = FloatFiles.opens(light) && fm.fileExists(atPath: light.path)
             let ref = isLight ? nil : try PhotoRef.resolve(from), file = ref?.master ?? light
@@ -1398,9 +1411,49 @@ public enum DocOperations {
         return ToolOutput(.object(o), image: data, mimeType: mimeTypes[fmt.rawValue])
     }
 
+    /// Layer ▸ Quick Export as PNG and Export As….
+    private static func exportLayers(_ a: Arguments, _ d: Doc, out: URL?) throws -> ToolOutput {
+        let ids = try a.strings("layers").map { try resolve(d.doc, $0).id }
+        guard !ids.isEmpty else { throw AgentError.badArgument("Name the layers.") }
+        guard !d.doc.canvas.isFlat else { throw AgentError.badArgument("A \(d.doc.canvas.modeLabel) document has no layers to export.") }
+        let one = out.flatMap { ids.count == 1 && !$0.pathExtension.isEmpty && !$0.hasDirectoryPath ? $0 : nil }
+        var o = ExportOptions()
+        o.format = try format(a, out: one, default: .png)
+        try ExportArguments.apply(a, longEdge: "size", to: &o)
+        let existing = try ExportArguments.existing(a), renderer = DocumentRenderer(package: d.package)
+        do {
+            if let one {
+                try SafeFiles.checkOutput(one, madeFrom: d.doc.sourceFiles)
+                guard let alone = LayerExport.document(for: ids[0], in: d.doc, renderer: renderer) else { throw AgentError.badArgument("Nothing of the layer shows, so there is nothing to export.") }
+                guard let url = ExportArguments.place(one, existing) else {
+                    return ToolOutput(["doc": .string(d.url.path), "skipped": [.string(one.path)], "files": []])
+                }
+                let size = try DocExporter.write(alone, renderer: renderer, options: o, to: url)
+                return ToolOutput(["doc": .string(d.url.path), "files": [file(url, size)], "format": .string(o.format.rawValue)])
+            }
+            let folder = out ?? d.url.deletingLastPathComponent().appendingPathComponent(d.url.deletingPathExtension().lastPathComponent + "-layers")
+            var sizes: [CGSize] = []
+            let done = try ExportArguments.deliver(existing, to: folder, madeFrom: d.doc.sourceFiles) { tmp in
+                let made = try LayerExport.files(ids, of: d.doc, renderer: renderer, options: o, to: tmp)
+                sizes = made.map(\.size)
+                return made.map(\.url)
+            }
+            var r: [String: JSON] = ["doc": .string(d.url.path), "folder": .string(folder.path), "format": .string(o.format.rawValue),
+                                     "files": .array(zip(done.files, sizes).compactMap { u, s in u.map { file($0, s) } })]
+            if !done.skipped.isEmpty { r["skipped"] = .array(done.skipped.map { .string($0.path) }) }
+            if sizes.count < ids.count { r["note"] = .string("\(ids.count - sizes.count) of the layers show nothing and were left out.") }
+            return ToolOutput(.object(r))
+        } catch let e as DocExporter.Failure { throw AgentError.badArgument(e.localizedDescription) }
+    }
+
+    private static func file(_ url: URL, _ size: CGSize) -> JSON {
+        ["path": .string(url.path), "width": .number(Double(size.width)), "height": .number(Double(size.height))]
+    }
+
     static func export(_ a: Arguments) throws -> ToolOutput {
         let d = try open(a)
         let out = try a.optString("out").map(Operations.path)
+        if a.has("layers") { return try exportLayers(a, d, out: out) }
         var o = ExportOptions()
         o.format = try format(a, out: out, default: .jpeg)
         try ExportArguments.apply(a, longEdge: "size", to: &o)

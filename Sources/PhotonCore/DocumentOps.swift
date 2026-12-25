@@ -225,7 +225,7 @@ public enum DocumentOps {
         return r == c || r.isEmpty ? nil : r
     }
 
-    private static func contentRect(_ doc: PhotonDocument, renderer: DocumentRenderer, basis: TrimBasis) -> CGRect? {
+    static func contentRect(_ doc: PhotonDocument, renderer: DocumentRenderer, basis: TrimBasis) -> CGRect? {
         let maxEdge = CGFloat(max(doc.canvas.width, doc.canvas.height))
         // a reduced render finds the edges to a pixel or two, then each is looked at in full
         let scale = min(1, 2048 / maxEdge)

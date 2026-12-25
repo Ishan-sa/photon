@@ -72,6 +72,7 @@ import PhotonCore
         await LayerMenuSuite.run(a)                    // the Select and Layer menus' smaller commands (Layers/LayerMenuSuite.swift)
         await ViewMenuSuite.run(a)                     // the View menu (View/ViewMenuSuite.swift)
         await EditMenuSuite.run(a)                     // the Edit and Type menus' text commands, Purge, Search (Edit/EditMenuSuite.swift)
+        await FileMenuSuite.run(a)                     // File Info, Revert, Close Others, layers as files (Files/FileMenuSuite.swift)
         await GenerativeSuite.run(a)                   // Generative Fill, Expand, Generate Image (Generative/GenerativeHarness.swift)
         await SwatchesSuite.run(a)                     // the Color, Swatches and Gradients panels (Swatches/SwatchesHarness.swift)
         await BrushesSuite.run(a)                      // Brush Settings, Brushes, .abr, the erasers (Brushes/BrushesHarness.swift)

@@ -69,7 +69,8 @@ public enum PSCommandTable {
                                      ("Filter", filter), ("View", view), ("Window", window)].flatMap { flat($0.1, in: [$0.0]) }
 
     private static let file: [Item] = [
-        k("file.new"), k("file.open"), k("file.openAs"), k("file.close"), k("file.closeAll"), k("file.save"), k("file.saveAs"), k("file.saveCopyPSD"),
+        k("file.new"), k("file.open"), k("file.openAs"), p("file.openAsSmartObject", "Open as Smart Object…"), k("file.close"), k("file.closeAll"), k("file.closeOthers"),
+        k("file.save"), k("file.saveAs"), k("file.saveCopyPSD"), k("file.revert"),
         p("file.placeEmbedded", "Place Embedded…"), p("file.placeLinked", "Place Linked…"),
         .menu("Export", [
             p("file.quickExport", "Quick Export as PNG"), k("file.exportAs"), k("file.saveForWeb"), p("file.artboardsToFiles", "Artboards to Files…"),
@@ -87,7 +88,7 @@ public enum PSCommandTable {
             p("file.loadFilesIntoStack", "Load Files into Stack…"), p("file.statistics", "Statistics…"),
         ]),
         .menu("Import", [p("file.importDataSets", "Variable Data Sets…")]),
-        k("file.print"),
+        k("file.info"), k("file.print"), k("file.printOne"),
     ]
 
     private static let edit: [Item] = [
@@ -145,7 +146,7 @@ public enum PSCommandTable {
         ]),
         p("layer.copyCSS", "Copy CSS"), p("layer.copySVG", "Copy SVG"),
         p("layer.duplicate", "Duplicate Layer…"), .menu("Delete", [p("layer.delete", "Layer"), p("layer.deleteHidden", "Hidden Layers")]),
-        p("layer.rename", "Rename Layer…"),
+        p("layer.rename", "Rename Layer…"), k("layer.quickExport"), k("layer.exportAs"),
         .menu("Layer Style", [p("style.blending", "Blending Options…")] + LayerStyleKind.allCases.map { p("style.\($0.rawValue)", $0.label + "…") } + [
             p("style.copy", "Copy Layer Style"), p("style.paste", "Paste Layer Style"), p("style.clear", "Clear Layer Style"),
             p("style.globalLight", "Global Light…"), p("style.createLayers", "Create Layers"), p("style.toggleAll", "Hide All Effects"),

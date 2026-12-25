@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 // Files/FolderDocuments.swift; harness flags in Files/FilesHarness.swift.
 
 extension DocumentSession {
-    private var files: DocumentFileState { .shared }
+    var files: DocumentFileState { .shared }
 
     // MARK: New / Open
 

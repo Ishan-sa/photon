@@ -52,6 +52,7 @@ public enum PSDImport {
         doc.canvas.floatPreview = FloatPSD.preview(file)
         if let duotone { doc.canvas.special = .duotone(duotone) }
         if let gl = PSDEffects.globalLight(file) { doc.globalLightAngle = gl.angle; doc.globalLightAltitude = gl.altitude }
+        doc.fileInfo = file.resource(PSDExport.xmpResource).flatMap(FileInfo.init(packet:)).flatMap { $0.isEmpty ? nil : $0 }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
         if let s = PSDType.record(file)?.styles, !s.isEmpty { doc.typeStyles = s }

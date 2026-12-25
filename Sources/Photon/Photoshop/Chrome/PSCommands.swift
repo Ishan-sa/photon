@@ -38,14 +38,17 @@ struct PSCommands: Commands {
                 if session.recentDocuments.isEmpty { Text("No Recent Documents") }
             }
             PSMenuItem(id: "file.openAs")
+            PSMenuItem(id: "file.openAsSmartObject")
             Divider()
             PSMenuItem(id: "file.close")
             PSMenuItem(id: "file.closeAll")
+            PSMenuItem(id: "file.closeOthers")
         }
         CommandGroup(replacing: .saveItem) {
             PSMenuItem(id: "file.save")
             PSMenuItem(id: "file.saveAs")
             PSMenuItem(id: "file.saveCopyPSD")                                     // PSD agent
+            PSMenuItem(id: "file.revert")                                          // Files/
         }
         CommandGroup(replacing: .importExport) {
             PSMenuItem(id: "file.placeEmbedded")
@@ -89,7 +92,10 @@ struct PSCommands: Commands {
             Menu("Import") { PSMenuItem(id: "file.importDataSets") }                      // ImageMenu/
         }
         CommandGroup(replacing: .printItem) {
+            PSMenuItem(id: "file.info")
+            Divider()
             PSMenuItem(id: "file.print")
+            PSMenuItem(id: "file.printOne")
         }
         // Edit
         CommandGroup(replacing: .undoRedo) {
@@ -238,6 +244,8 @@ struct PSMenus: Commands {
             PSMenuItem(id: "layer.duplicate")
             Menu("Delete") { PSMenuItems(["layer.delete", "layer.deleteHidden"]) }
             PSMenuItem(id: "layer.rename")
+            Divider()
+            PSMenuItems(["layer.quickExport", "layer.exportAs"])                                   // Files/
             Divider()
             Menu("Layer Style") { LayerStyleMenuItems(doc: doc) }   // styles agent
             Menu("Smart Filter") {

@@ -57,7 +57,7 @@ extension ArtboardOps {
                 guard let cg = InkFiles.picture(d, renderer: renderer, format: type.imageFormat ?? .png) ?? renderer.cgImage(img, colorSpace: d.canvas.lookSpace) else {
                     throw DocumentError.unreadable(url, "the artboard couldn't be rendered")
                 }
-                let meta: [CFString: Any] = [kCGImagePropertyDPIWidth: d.canvas.ppi, kCGImagePropertyDPIHeight: d.canvas.ppi]
+                let meta = DocExporter.metadata(d, size: CGSize(width: cg.width, height: cg.height))
                 try ImageWriter.encode(cg, format: type.imageFormat ?? .png, quality: quality, metadata: meta).write(to: url, options: .atomic)
             }
             out.append(url)

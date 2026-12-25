@@ -140,6 +140,7 @@ enum InkSweep {
             c("variables", ["action": "apply", "data_set": "One"], lab: .adds("the file is RGB"), after: [("variables", ["action": "define", "layer": "Art", "pixels": "art", "method": "fill", "clip": true]),
                                                                                                           ("variables", ["action": "add", "name": "One", "values": ["art": "$tif"]])]),
             c("variables", ["action": "export", "out": "$out"], after: [("variables", ["action": "define", "layer": "Word", "text": "word"]), ("variables", ["action": "add", "name": "One", "values": ["word": "Other"]])]),
+            c("file_info", ["set": ["title=Ink"], "rating": 3]),
             c("trap", ["width": 2], lab: .refuses("CMYK")),
             c("measurement", ["doc": "$doc", "action": "record", "selection": ["rect:10,10,40,30"]]),
             c("measurement", ["doc": "$doc", "action": "marker", "length": 40], .within(CGRect(x: 0, y: 130, width: 80, height: 100), "the marker")),

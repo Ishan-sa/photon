@@ -95,6 +95,7 @@ public enum DocumentFactory {
         if opened, settings.isDefault, let d = try InkFiles.document(photo, into: package) {
             var d = d
             d.source = VirtualCopy.master(of: photo).path
+            d.fileInfo = FileInfo.of(photo)
             return d
         }
         // OpenEXR, Radiance, 32-bit TIFF: 32 Bits/Channel (Float32/FloatFiles.swift)
@@ -111,13 +112,37 @@ public enum DocumentFactory {
                                                  pixelWidth: w, pixelHeight: h, transform: .centred(in: canvas))),
                              name: backgroundName)
         lockAsBackground(&layer)
-        return PhotonDocument(canvas: canvas, layers: [layer], source: VirtualCopy.master(of: photo).path)
+        var doc = PhotonDocument(canvas: canvas, layers: [layer], source: VirtualCopy.master(of: photo).path)
+        doc.fileInfo = FileInfo.of(photo)
+        return doc
+    }
+
+    /// File ▸ Open as Smart Object…: a document the picture's size, whose one layer is the picture as a smart
+    /// object, named after it. A photo keeps its edits, which stay changeable (Edit Contents).
+    public static func openedAsSmartObject(_ file: URL, settings: EditSettings, into package: DocumentPackage) throws -> PhotonDocument {
+        if layeredExtensions.contains(file.pathExtension.lowercased()) {
+            var l = try smartObject(psd: file, canvas: DocCanvas(width: 1, height: 1), into: package)
+            guard case .image(let i) = l.content else { throw DocumentError.unreadable(file, "it isn't a Photoshop file Photon can read") }
+            var canvas = try DocumentPackage(directory: package.assetURL(i.assetID)).read().canvas
+            canvas.special = nil
+            l.content.transform = .centred(in: canvas)
+            return PhotonDocument(canvas: canvas, layers: [l])
+        }
+        var doc = try fromPhoto(file, settings: settings, into: package, opened: false)
+        doc.source = nil
+        for i in doc.layers.indices {
+            doc.layers[i].isBackground = false
+            doc.layers[i].locks = LayerLocks()
+            doc.layers[i].name = file.deletingPathExtension().lastPathComponent
+        }
+        return doc
     }
 
     /// `fromPhoto`, but a CMYK picture without edits makes a CMYK document of its inks, as File ▸ Open does.
     public static func fromFile(_ photo: URL, settings: EditSettings, into package: DocumentPackage, editing: ComposeEditing? = nil) throws -> PhotonDocument {
         if editing == nil, settings.isDefault, !PhotoScanner.isVideo(photo), var d = try InkFiles.document(photo, into: package) {
             d.source = VirtualCopy.master(of: photo).path
+            d.fileInfo = FileInfo.of(photo)
             return d
         }
         if editing == nil, settings.isDefault, let d = try FloatFiles.document(photo, into: package) { return d }

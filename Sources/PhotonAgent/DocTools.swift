@@ -37,6 +37,7 @@ enum DocTools {
                 "mode": prop("string", "New Document's Color Mode: rgb (default), grayscale (Gray Gamma 2.2 unless color_space says otherwise), cmyk (the working CMYK space unless color_space names a profile) or lab.", ["enum": ["rgb", "grayscale", "cmyk", "lab"]]),
                 "bits": prop("integer", "Bits per channel, 8 (default), 16 or 32 (Photoshop's Image ▸ Mode; with “from”, Lightroom's External Editing Bit Depth, and OpenEXR, Radiance, PFM and floating-point TIFF files open at 32 by themselves).", ["enum": [8, 16, 32]]),
                 "from": prop("string", "A photo to open as a document (its edits apply; the photo becomes the Background). A CMYK TIFF or JPEG without edits makes a CMYK document with its inks as they are."),
+                "smart_object": prop("boolean", "With “from”: File ▸ Open as Smart Object…: the picture is the document's one layer, a smart object whose edits stay changeable. Takes a PSD or PSB too."),
                 "replace": prop("boolean", "Start over if the document exists (the old one goes to the Trash)."),
                 "artboards": prop("boolean", "Photoshop's Artboards checkbox: the document is one artboard, Artboard 1, holding an empty Layer 1; the background becomes the artboard's colour."),
              ], required: [], positionals: ["doc"], aliases: [:], run: DocOperations.new),
@@ -187,6 +188,7 @@ enum DocTools {
              properties: [
                 "doc": doc, "out": prop("string", "Output file (its extension picks the format unless `format` is given)."),
                 "format": prop("string", "jpeg (default), png, tiff, heic, avif or pdf; from a 32 Bits/Channel document also exr (OpenEXR), hdr (Radiance) and pfm (Portable Bit Map)."), "quality": prop("integer", "1–100 (default 90)."),
+                "layers": prop(["array", "string"], "Layer ▸ Quick Export and Export As…: these layers (names, ids or #n; a group as one picture), each as a file of its own, named after it and cut to what shows of it, with its mask, styles and filters. `out` is then a folder (default <document>-layers beside the document), or a file for one layer.", ["items": ["type": "string"]]),
                 "size": prop("integer", "Long edge, px (default: full size)."),
              ].merging(ExportArguments.common) { x, _ in x }, required: ["doc"], positionals: ["doc"], aliases: ["long-edge": "size"], run: DocOperations.export),
     ]

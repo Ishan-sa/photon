@@ -15,10 +15,12 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 | `file.new` | `photon_doc_new` | Presets, artboards, Color Mode, profile and bit depth too |
 | `file.saveAs` · Save As… | `photon_doc_save_as` | |
 | `file.saveCopyPSD` | `photon_doc_export_psd` | `photon_doc_import_psd` opens one |
-| `file.exportAs` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3 |
+| `file.exportAs` · `layer.exportAs` · `layer.quickExport` · Export As… · Quick Export as PNG | `photon_doc_export` | Size, quality, file size limit, sRGB or Display P3; `layers`: each as its own file |
 | `file.saveForWeb` · Save… | `photon_doc_save_for_web` | `dry_run` gives the sizes the dialog shows |
 | Artboards to Files… · Run | `photon_doc_artboard` | `export` |
 | Place Embedded… | `photon_doc_add_layer` | `image` |
+| Open as Smart Object… | `photon_doc_new` | `from` + `smart_object` |
+| `file.info` | `photon_doc_file_info` | |
 | Place Linked… | `photon_doc_place_linked` | |
 | Layer Comps to Files… · Layer Comps to PDF… · Apply Layer Comp · Update Layer Comp · Duplicate Layer Comp · Delete Layer Comp · Layer Comp Options… | `photon_doc_layer_comp` | `export` with a format, or `pdf` for one PDF; Last Document State is `restore` |
 | Define… · Data Sets… · Apply Data Set… · Variable Data Sets… · Data Sets as Files… · Import… · Select File… · Do Not Replace · Previous · Next | `photon_doc_variables` | `define`; `add`, `set` and `delete`; `apply`; `import`; `export`. An empty value is Do Not Replace |
@@ -218,11 +220,12 @@ What the check can't see: sliders and pickers (Develop's are all keys of `set_se
 
 | App | Tool | Why |
 | --- | --- | --- |
-| `file.open` · `file.openAs` · `file.close` · `file.closeAll` · Open · Close · Close Others | — | Windows and tabs: every tool names the document's file |
+| `file.open` · `file.openAs` · `file.close` · `file.closeAll` · `file.closeOthers` · Open · Close · Close Others | — | Windows and tabs: every tool names the document's file |
 | `file.save` · Save | — | Every tool saves what it changes |
 | Add Open Files | — | Adds the pictures of open windows: name the files instead (`photon_doc_export` makes one from a document) |
 | Stop | — | Stops a contact sheet being made: end the command instead |
-| `file.print` | — | Needs the print dialog and a printer; export instead |
+| `file.revert` | — | The tools save as they go, so there is no earlier saved state; History in the app, or a copy of the document |
+| `file.print` · `file.printOne` | — | Needs the print dialog and a printer; export instead |
 | `edit.undo` · `edit.redo` · Undo · Redo · Undo % · Redo % · `edit.toggleLastState` · New Snapshot · Rename Snapshot… · Delete Snapshot · New Document · Set History Brush Source · `tool:historyBrush` | — | History lives in the open window. An agent's change is one undo step there; `photon_doc_save_as` keeps a version |
 | `edit.transformAgain` | — | Repeats the last transform made on screen: give the same values again |
 | `select.deselect` · `select.reselect` · Clear Selection | — | There's no current selection to drop: each command names its own |

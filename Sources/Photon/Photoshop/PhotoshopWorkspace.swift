@@ -132,6 +132,7 @@ struct PSSheetView: View {
         case .canvasSize: if let d = session.active { CanvasSizeSheet(doc: d) }
         case .rotateArbitrary: if let d = session.active { RotateCanvasSheet(doc: d) }
         case .exportAs: if let d = session.active { DocExportSheet(doc: d) }
+        case .exportLayers(let ids): if let d = session.active { DocExportSheet(doc: d, layers: ids) }
         case .layerStyle(let id): if let d = session.active { LayerStyleSheet(doc: d, layerID: id) }
         case .colorPicker(let fg): PSColorPickerSheet(session: session, foreground: fg)
         case .colorRange: if let d = session.active { ColorRangeSheet(doc: d) }

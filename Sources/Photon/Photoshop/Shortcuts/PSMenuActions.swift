@@ -47,6 +47,7 @@ import SwiftUI
         switch id {
         // File
         case "file.placeEmbedded": return on { session.placeEmbedded(into: $0) }
+        case "file.openAsSmartObject": return Action { _ in session.presentOpenAsSmartObject() }
         case "file.placeLinked": return on { session.placeLinked(into: $0) }
         case "file.quickExport": return on { session.quickExportPNG($0) }
         case "file.renderVideo": return Action(enabled: { doc?.document.video != nil || doc?.document.animation != nil }, run: d { RenderVideoDialog.present($0) })

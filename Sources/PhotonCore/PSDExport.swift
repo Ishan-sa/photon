@@ -125,6 +125,9 @@ public enum PSDExport {
         }
     }
 
+    /// File Info, as an XMP packet.
+    static let xmpResource = 0x0424
+
     static func resources(_ doc: PhotonDocument, layerIDs: [UUID: Int] = [:]) -> [(id: Int, data: Data)] {
         var res = PSDBytes()
         let fixed = UInt32(min(max(doc.canvas.ppi, 1), 30_000) * 65536)
@@ -134,6 +137,7 @@ public enum PSDExport {
         var out: [(Int, Data)] = [(0x03ED, res.data), (0x0421, version.data)]
         if !doc.canvas.isLab, let icc = (doc.canvas.isFloat ? doc.canvas.isGray ? CGColorSpace(name: CGColorSpace.linearGray)! : doc.canvas.colorSpace.lightSpace : doc.canvas.colorSpace.fileSpace).copyICCData() as Data? { out.append((0x040F, icc)) }
         out.append((0x0422, exifResolution(doc.canvas.ppi)))
+        if let i = doc.fileInfo, !i.isEmpty { out.append((xmpResource, i.packet())) }
         out.append((PSDSlices.resourceID, PSDSlices.resource(doc, layerIDs: layerIDs)))      // slices (PSDSlices.swift)
         return out
     }

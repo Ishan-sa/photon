@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// (PSD agent) a layered Photoshop file.
 struct DocExportSheet: View {
     @Bindable var doc: DocumentModel
+    /// Layer ▸ Export As…: these layers, each as its own file, instead of the whole picture.
+    var layers: [UUID] = []
     @Environment(\.dismiss) private var dismiss
     @AppStorage("ps.exportOptions") private var optionsData = Data()
     @State private var options = ExportOptions()
@@ -39,6 +41,7 @@ struct DocExportSheet: View {
                 if options.format.isFloat { options.format = .jpeg }
                 if options.bitDepth == 32 { options.bitDepth = nil }
             }
+            if !layers.isEmpty { psd = false }
             if opening == nil { opening = (options, psd) }
         }
     }
@@ -52,7 +55,7 @@ struct DocExportSheet: View {
                         if let f = ExportOptions.Format(rawValue: v) { options.format = f }
                     })) {
                         ForEach(ExportOptions.Format.cases(for: doc.document.canvas), id: \.self) { Text($0.label).tag($0.rawValue) }
-                        Text("PSD").tag("psd")
+                        if layers.isEmpty { Text("PSD").tag("psd") }
                     }
                     .modifier(FormatPickerStyle(menu: doc.document.canvas.isFloat))
                     if psd {
@@ -117,15 +120,21 @@ struct DocExportSheet: View {
                             TextField("", value: $options.resizeValue, format: .number.grouping(.never)).frame(width: 80)
                         }
                     }
-                    LabeledContent("Image size") {
-                        Text("\(Int(outputSize.width)) × \(Int(outputSize.height)) px").monospacedDigit().foregroundStyle(.secondary)
+                    if layers.isEmpty {
+                        LabeledContent("Image size") {
+                            Text("\(Int(outputSize.width)) × \(Int(outputSize.height)) px").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    } else {
+                        LabeledContent(layers.count == 1 ? "Layer" : "\(layers.count) layers") {
+                            Text(layers.compactMap { doc.document.layer($0)?.name }.joined(separator: ", ")).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 }
             }
             .formStyle(.grouped)
             .frame(height: psd ? 200 : options.format.isLossy ? 330 : 280)
-            if doc.document.hasArtboards {                                          // artboards (Artboards/)
+            if doc.document.hasArtboards, layers.isEmpty {                                          // artboards (Artboards/)
                 Toggle("Export each artboard as its own file (\(doc.document.artboards.count))", isOn: $eachArtboard)
                     .help("Named after the artboards, into a folder you choose")
             }
@@ -155,6 +164,7 @@ struct DocExportSheet: View {
 
     private func export() {
         optionsData = (try? JSONEncoder().encode(options)) ?? Data()
+        if !layers.isEmpty { exportLayers(); return }
         if doc.document.hasArtboards, eachArtboard { exportArtboards(); return }
         if psd { exportPSD(); return }
         let p = NSSavePanel()
@@ -170,6 +180,41 @@ struct DocExportSheet: View {
             switch await DocExporter.export(document, renderer: renderer, options: options, to: url) {
             case .success(let size): done = (url, size)
             case .failure(let e): problem = e.localizedDescription
+            }
+            running = false
+        }
+    }
+
+    /// Layers: one into a file, several into a chosen folder (Files/FileMenuActions.swift).
+    private func exportLayers() {
+        let options = options, ids = layers
+        var url: URL?, folder: URL?
+        if ids.count == 1 {
+            let p = NSSavePanel()
+            p.allowedContentTypes = [options.format.utType]
+            p.nameFieldStringValue = ArtboardOps.fileName(doc.document.layer(ids[0])?.name ?? doc.title) + "." + options.format.fileExtension
+            p.directoryURL = DocumentSession.shared.defaultDirectory(for: doc)
+            guard p.runModal() == .OK, let u = p.url else { return }
+            url = u
+        } else {
+            guard let f = ArtboardExportAs.chooseFolder(doc) else { return }
+            folder = f
+        }
+        running = true
+        problem = nil
+        Task {
+            if let url {
+                switch await DocumentSession.exportLayer(ids[0], of: doc, options: options, to: url) {
+                case .success(let size): done = (url, size)
+                case .failure(let e): problem = e.localizedDescription
+                }
+            } else if let folder {
+                switch await DocumentSession.exportLayers(ids, of: doc, options: options, to: folder) {
+                case .success(let files):
+                    done = files.first
+                    problem = "\(files.count) layer\(files.count == 1 ? "" : "s") exported to \(folder.lastPathComponent)."
+                case .failure(let e): problem = e.localizedDescription
+                }
             }
             running = false
         }

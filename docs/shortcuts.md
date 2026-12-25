@@ -285,12 +285,16 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥⇧⌘O | Open As |
 | ⌘W | Close |
 | ⌥⌘W | Close All |
+| ⌥⌘P | Close Others |
 | ⌘S | Save |
 | ⇧⌘S | Save As |
 | ⌥⌘S | Save a Copy (PSD) |
+| F12 | Revert |
 | ⌥⇧⌘S | Save for Web (Legacy) |
 | ⌥⇧⌘W | Export As |
+| ⌥⇧⌘I | File Info |
 | ⌘P | Print |
+| ⌥⇧⌘P | Print One Copy |
 | ⌘Q | Quit |
 
 ### Edit
@@ -341,6 +345,8 @@ Edit ▸ Keyboard Shortcuts… changes them.
 | ⌥⇧⌘N | New Layer (no dialog) |
 | ⌘J | Layer via Copy |
 | ⇧⌘J | Layer via Cut |
+| ⇧⌘' | Quick Export as PNG (the selected layers) |
+| ⌥⇧⌘' | Export As (the selected layers) |
 | ⌘G / ⇧⌘G | Group / Ungroup |
 | ⌥⌘G | Create/Release Clipping Mask |
 | ⌘] / ⌘[ | Bring forward / send backward |

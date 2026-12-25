@@ -108,6 +108,7 @@ enum PSDSpecial {
             doc.layers = [Multichannel.paper(doc.canvas)]
         }
         if file.colorMode != 0 { doc.savedSelections = try PSDChannels.read(file, into: package) }
+        doc.fileInfo = file.resource(PSDExport.xmpResource).flatMap(FileInfo.init(packet:)).flatMap { $0.isEmpty ? nil : $0 }
         if let g = file.resource(PSDExtras.guidesResource) { doc.guides = PSDExtras.guides(g) }
         PSDExtras.readPaths(file, into: &doc)
         if let n = file.globalBlocks.first(where: { $0.key == PSDNotes.blockKey }) { doc.notes = PSDNotes.notes(n.data) }

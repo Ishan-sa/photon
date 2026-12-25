@@ -873,8 +873,8 @@ struct LayerContextMenu: View {
         Button("Copy CSS", action: on { PSShortcutActions.perform("layer.copyCSS") }).disabled(l.map(LayerWebCode.canCopy) != true)
         Button("Copy SVG", action: on { PSShortcutActions.perform("layer.copySVG") }).disabled(l.map(LayerWebCode.canCopy) != true)
         Divider()
-        Button("Quick Export as PNG", action: on { DocumentSession.shared.quickExportPNG(doc) })
-        Button("Export As…", action: on { DocumentSession.shared.sheet = .exportAs })
+        Button("Quick Export as PNG", action: on { DocumentSession.shared.quickExportLayers(doc) }).disabled(!ids.contains { LayerExport.can($0, in: doc.document) })
+        Button("Export As…", action: on { DocumentSession.shared.sheet = .exportLayers(DocumentSession.shared.exportableLayers(doc)) }).disabled(!ids.contains { LayerExport.can($0, in: doc.document) })
         SmartObjectContextItems(doc: doc, layerID: layerID)                                // linked agent
         Divider()
         Button("Rasterize Layer", action: on { if l?.isTextLayer == true { doc.rasterizeTypeLayer() } else if l?.isShapeLayer == true { doc.rasterizeShape() } else { doc.rasterize(.layer, layer: layerID) } })
